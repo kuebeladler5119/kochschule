@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011715 */
+/* Fitomat-Build 202612011808 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -1055,7 +1055,10 @@ document.addEventListener('click', ev => {
 function preise() { D.preise = arr(D.preise); return D.preise; }
 function preisGueltig(p) { if (p.angebot && p.gueltig_bis && p.gueltig_bis < heute()) return { ok: false, grund: 'Angebot abgelaufen' }; const alt = p.datum ? -tageBis(p.datum) : 999; return { ok: true, alt: alt > 90, tage: alt }; }
 // Gleiches Produkt = gleiche Zutat, gleicher Händler, gleiche Produktbezeichnung. Gerechnet wird nur der neueste Preis je Produkt; ältere bleiben als Verlauf.
-const preisSchluessel = p => [p.zutat, String(p.haendler || '').toLowerCase(), String(p.name || '').trim().toLowerCase()].join('|');
+const preisSchluessel = p => [p.ref || p.zutat, String(p.haendler || '').toLowerCase(), String(p.name || '').trim().toLowerCase()].join('|');
+// Preise für eigene Produkte (ref „lm:<id>“) und Katalog-Markenprodukte (ref „prod:<id>“), z. B. Proteinmilch oder Whey – neuester gültiger je Produktname, davon der günstigste je Einheit
+function preisFuerRef(ref, einheit) { const l = preise().filter(p => p.ref === ref && (p.einheit || 'g') === einheit && preisGueltig(p).ok && preisAktuell(p) && Number(p.preis) > 0 && Number(p.packung) > 0); return l.sort((a, b) => a.preis / a.packung - b.preis / b.packung)[0] || null; }
+const preisRefName = ref => { const [art, id] = String(ref || '').split(':'); if (art === 'lm') { const l = arr(D.lebensmittel).find(x => x.id === id); return l ? [l.marke, l.name].filter(Boolean).join(' ') : id; } if (art === 'prod') { const p = arr(K.produkte).find(x => x.id === id); return p ? [p.marke, p.name].filter(Boolean).join(' ') : id; } return ''; };
 function preisAktuell(p) { if (p.ersetzt) return false; const k = preisSchluessel(p); return !preise().some(x => x !== p && !x.ersetzt && preisSchluessel(x) === k && String(x.datum) > String(p.datum)); }
 function preisFuer(zid, einheit, haendler) {
   const passt = p => p.zutat === zid && (!haendler || haendler === 'beide' || p.haendler === haendler) && preisGueltig(p).ok && preisAktuell(p) && Number(p.preis) > 0 && Number(p.packung) > 0;
@@ -1099,7 +1102,7 @@ function kostenHtml(liste, budget, haendler, vorratAbziehen) {
 }
 function vPreise() {
   const l = preise().slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))); const e = D.preise_einst || {};
-  const zeile = p => { const g = preisGueltig(p); return `<li><span><b>${esc(p.name || (Z[p.zutat] || {}).name || '?')}</b> · ${esc({ rewe: 'REWE', lidl: 'Lidl' }[p.haendler] || p.haendler || '')} · ${euro(Number(p.preis))} für ${zahlDE(p.packung)} ${esc(p.einheit || 'g')}${p.packung ? ` <span class="leise">(${euro(p.preis / p.packung * (p.einheit === 'stk' ? 1 : 1000))}/${p.einheit === 'stk' ? 'Stück' : p.einheit === 'ml' ? 'l' : 'kg'})</span>` : ''}${p.pfand ? ` + Pfand ${euro(Number(p.pfand))}` : ''}<br><span class="leise klein">${esc(datumDE(p.datum))} · ${esc(p.quelle || 'Quelle?')}${p.angebot ? ` · <span class="chip warn">Angebot${p.gueltig_bis ? ' bis ' + esc(datumDE(p.gueltig_bis)) : ''}</span>` : ''}${p.bedingung ? ' · Bedingung: ' + esc(p.bedingung) : ''}${!g.ok ? ` · <span class="chip warn">${g.grund} – wird nicht gerechnet</span>` : !preisAktuell(p) ? ` · <span class="chip">Verlauf – ${p.ersetzt ? 'ersetzt' : 'neuerer Preis vorhanden'}, nicht gerechnet</span>` : g.alt ? ' · <span class="chip warn">älter als 90 Tage</span>' : ''}${p.zutat ? '' : ' · <span class="chip warn">keiner Zutat zugeordnet – wird nicht gerechnet</span>'}</span></span><button class="klein still" data-a="preis-weg" data-v="${esc(p.id)}" aria-label="Preis löschen">×</button></li>`; };
+  const zeile = p => { const g = preisGueltig(p); return `<li><span><b>${esc(p.name || (Z[p.zutat] || {}).name || preisRefName(p.ref) || '?')}</b> · ${esc({ rewe: 'REWE', lidl: 'Lidl', aldi: 'Aldi Süd', esn: 'ESN' }[p.haendler] || p.haendler || '')}${p.markt ? ' (' + esc(p.markt) + ')' : ''} · ${euro(Number(p.preis))} für ${zahlDE(p.packung)} ${esc(p.einheit || 'g')}${p.packung ? ` <span class="leise">(${euro(p.preis / p.packung * (p.einheit === 'stk' ? 1 : 1000))}/${p.einheit === 'stk' ? 'Stück' : p.einheit === 'ml' ? 'l' : 'kg'})</span>` : ''}${p.pfand ? ` + Pfand ${euro(Number(p.pfand))}` : ''}<br><span class="leise klein">${esc(datumDE(p.datum))} · ${esc(p.quelle || 'Quelle?')}${p.angebot ? ` · <span class="chip warn">Angebot${p.gueltig_bis ? ' bis ' + esc(datumDE(p.gueltig_bis)) : ''}</span>` : ''}${p.bedingung ? ' · Bedingung: ' + esc(p.bedingung) : ''}${!g.ok ? ` · <span class="chip warn">${g.grund} – wird nicht gerechnet</span>` : !preisAktuell(p) ? ` · <span class="chip">Verlauf – ${p.ersetzt ? 'ersetzt' : 'neuerer Preis vorhanden'}, nicht gerechnet</span>` : g.alt ? ' · <span class="chip warn">älter als 90 Tage</span>' : ''}${p.zutat || p.ref ? '' : ' · <span class="chip warn">keiner Zutat zugeordnet – wird nicht gerechnet</span>'}</span></span><button class="klein still" data-a="preis-weg" data-v="${esc(p.id)}" aria-label="Preis löschen">×</button></li>`; };
   return `<h1>Einkauf</h1>${planTabs('preise')}
   <p class="leise">Dein privater Preisbestand – nur auf diesem Gerät, im Export enthalten, nie veröffentlicht. Die App erfindet keine Preise und rechnet fehlende nicht als 0. Es gibt bewusst keinen allgemeinen Startbestand: Händler zeigen marktunabhängige Preise nicht frei bzw. untersagen die Übernahme durch KI-Werkzeuge.</p>
   ${preisCodeVorschauHtml() || `<div class="karte preis-uebernahme"><h2 style="margin-top:0">Preise übernehmen</h2><p class="klein">Preis-Code (z. B. vom Laptop) oder Zeilen einfügen – du siehst zuerst eine Vorschau mit Abgleich gegen deine gespeicherten Preise.</p>
@@ -1122,7 +1125,7 @@ function vPreise() {
 function preisAbgleich(t) {
   const erg = { neu: [], gleich: [], aktualisiert: [], aelter: [], konflikt: [], fehler: [] }; const vorh = preise().filter(x => !x.ersetzt);
   String(t || '').split(/\r?\n/).map(z => z.trim()).filter(Boolean).forEach((z, i) => { const s = z.split(';').map(x => x.trim());
-    const { p, fehler } = preisAusFeldern({ zutat: s[0], name: s[1], haendler: s[2], preis: s[3], packung: s[4], einheit: s[5], datum: s[6], quelle: s[7], gueltig_bis: s[8], bedingung: s[9], pfand: s[10] });
+    const { p, fehler } = preisAusFeldern({ zutat: s[0], name: s[1], haendler: s[2], preis: s[3], packung: s[4], einheit: s[5], datum: s[6], quelle: s[7], gueltig_bis: s[8], bedingung: s[9], pfand: s[10], markt: s[11], ref: s[12] });
     if (fehler.length) { erg.fehler.push(`Zeile ${i + 1} (${s[0] || '?'}): ${fehler.join(', ')}`); return; }
     const gl = vorh.filter(x => preisSchluessel(x) === preisSchluessel(p));
     if (gl.some(x => x.datum === p.datum && Number(x.preis) === p.preis && Number(x.packung) === p.packung)) erg.gleich.push(p);
@@ -1139,7 +1142,7 @@ function preiseUebernehmen(t) {
     d.preise = arr(d.preise); a.konflikt.forEach(({ alt, p }) => { const x = d.preise.find(y => y.id === alt.id); if (x) { x.ersetzt = p.id; x.ersetzt_am = heute(); } }); rein.forEach(p => d.preise.push(p)); });
 }
 function preisAbgleichHtml(text) {
-  const a = preisAbgleich(text); const z = (p, extra = '') => `<li>${esc((Z[p.zutat] || {}).name || p.zutat)}: ${esc(p.name)} – ${euro(p.preis)} / ${zahlDE(p.packung)} ${esc(p.einheit)} · ${esc(datumDE(p.datum))}${extra}</li>`;
+  const a = preisAbgleich(text); const z = (p, extra = '') => `<li>${esc((Z[p.zutat] || {}).name || preisRefName(p.ref) || p.zutat)}: ${esc(p.name)}${p.angebot ? ' <span class="chip warn">Angebot</span>' : ''} – ${euro(p.preis)} / ${zahlDE(p.packung)} ${esc(p.einheit)} · ${esc(datumDE(p.datum))}${extra}</li>`;
   const block = (titel, liste, html, offen) => liste.length ? `<details class="klein"${offen ? ' open' : ''}><summary><b>${titel} (${liste.length})</b></summary><ul>${html}</ul></details>` : '';
   return `<div class="abgleich">${block('Neu', a.neu, a.neu.map(p => z(p)).join(''))}${block('Aktualisiert – neuer als dein gespeicherter Preis', a.aktualisiert, a.aktualisiert.map(x => z(x.p, ` <span class="leise">(bisher ${euro(Number(x.alt.preis))} vom ${esc(datumDE(x.alt.datum))}, bleibt als Verlauf)</span>`)).join(''), true)}
     ${block('Konflikt – gleiches Produkt und Datum, anderer Preis', a.konflikt, a.konflikt.map(x => z(x.p, ` <span class="chip warn">ersetzt ${euro(Number(x.alt.preis))}</span>`)).join(''), true)}
@@ -1172,9 +1175,11 @@ function preisCodeVorschauHtml() {
     <div class="knopfreihe"><button class="haupt" data-a="preis-code-ok">Preise übernehmen</button>${preisImportCode ? '<button data-a="preis-code-kopieren">Code kopieren</button>' : ''}<button class="still" data-a="preis-code-weg">Verwerfen</button></div></section>`;
 }
 function preisAusFeldern(o) {
-  const z = K.zutaten.find(x => x.name.toLowerCase() === String(o.zutat || '').trim().toLowerCase()); const zahl = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
-  const p = { id: uid('preis'), zutat: z ? z.id : null, name: String(o.name || '').trim() || (z ? z.name : String(o.zutat || '')), haendler: String(o.haendler || '').toLowerCase().replace('rewe', 'rewe').trim() || 'andere', preis: zahl(o.preis), packung: zahl(o.packung), einheit: /^(g|ml|stk)$/.test(String(o.einheit || '').trim()) ? String(o.einheit).trim() : 'g', datum: String(o.datum || '').trim(), quelle: String(o.quelle || '').trim(), angebot: !!o.gueltig_bis || !!o.angebot, gueltig_bis: String(o.gueltig_bis || '').trim() || null, bedingung: String(o.bedingung || '').trim(), pfand: zahl(o.pfand), erfasst: heute() };
-  const fehler = []; if (!p.zutat) fehler.push('Zutat unbekannt'); if (!(p.preis > 0)) fehler.push('Preis fehlt'); if (!(p.packung > 0)) fehler.push('Packung fehlt'); if (!/^\d{4}-\d\d-\d\d$/.test(p.datum)) fehler.push('Datum fehlt (JJJJ-MM-TT)');
+  const zs = String(o.zutat || '').trim(); const z = K.zutaten.find(x => x.id === zs || x.name.toLowerCase() === zs.toLowerCase()); const zahl = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
+  const ref = /^(lm|prod):[\w-]+$/.test(String(o.ref || '').trim()) ? String(o.ref).trim() : null;
+  const p = { id: uid('preis'), zutat: z ? z.id : null, ref, markt: String(o.markt || '').trim().slice(0, 120), name: String(o.name || '').trim() || (z ? z.name : String(o.zutat || '')), haendler: String(o.haendler || '').toLowerCase().replace('rewe', 'rewe').trim() || 'andere', preis: zahl(o.preis), packung: zahl(o.packung), einheit: /^(g|ml|stk)$/.test(String(o.einheit || '').trim()) ? String(o.einheit).trim() : 'g', datum: String(o.datum || '').trim(), quelle: String(o.quelle || '').trim(), angebot: !!o.gueltig_bis || !!o.angebot, gueltig_bis: String(o.gueltig_bis || '').trim() || null, bedingung: String(o.bedingung || '').trim(), pfand: zahl(o.pfand), erfasst: heute() };
+  if (!p.markt) delete p.markt; if (!p.ref) delete p.ref;
+  const fehler = []; if (!p.zutat && !p.ref) fehler.push('Zutat unbekannt'); if (!(p.preis > 0)) fehler.push('Preis fehlt'); if (!(p.packung > 0)) fehler.push('Packung fehlt'); if (!/^\d{4}-\d\d-\d\d$/.test(p.datum)) fehler.push('Datum fehlt (JJJJ-MM-TT)');
   return { p, fehler };
 }
 document.addEventListener('submit', ev => { if (ev.target.id !== 'preis-form') return; ev.preventDefault(); const f = ev.target;

@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011715 */
+/* Fitomat-Build 202612011808 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -686,7 +686,7 @@ document.addEventListener('click', ev => {
       aendere(`${kurztitel(e0.titel)} als gegessen bestätigt`, d => { const e = d.tagebuch.find(x => x.id === v); delete e.geplant; e.gegessen_am = new Date().toISOString(); if (e.datum === heute()) e.zeit = new Date().toTimeString().slice(0, 5); }); break; }
     case 'tb-slot-gegessen': case 'tb-tag-gegessen': { const tag = a === 'tb-tag-gegessen' ? v : tbDatum; if (tag > heute()) return;
       const ids = D.tagebuch.filter(e => e.datum === tag && e.geplant && (a === 'tb-tag-gegessen' || eintragSlot(e) === v)).map(e => e.id); if (!ids.length) return;
-      aendere(`${ids.length} geplante ${ids.length === 1 ? 'Eintrag' : 'Einträge'} als gegessen bestätigt`, d => { d.tagebuch.forEach(e => { if (ids.includes(e.id)) { delete e.geplant; e.gegessen_am = new Date().toISOString(); } }); }); break; }
+      aendere(`${ids.length} ${ids.length === 1 ? 'geplanter Eintrag' : 'geplante Einträge'} als gegessen bestätigt`, d => { d.tagebuch.forEach(e => { if (ids.includes(e.id)) { delete e.geplant; e.gegessen_am = new Date().toISOString(); } }); }); break; }
     case 'tb-vollstaendig': aendere(null, d => { d.tage = d.tage || {}; d.tage[tbDatum] = Object.assign({}, d.tage[tbDatum], { vollstaendig: b.checked }); }); break;
     case 'tb-rezept': { const r = R[v]; aendere(`${kurztitel(r.titel)} eingetragen`, d => d.tagebuch.push(rezeptEintrag(r, Number(b.dataset.p) || 1))); break; }
     case 'tb-lm': { const z = Z[v]; const g = Number(String(($(`[data-gramm="${v}"]`) || {}).value || '').replace(',', '.')); if (!(g > 0)) { toast('Bitte eine Menge größer als 0 eingeben'); return; } const einh = ($(`[data-einheit="${v}"]`) || {}).value || 'g'; aendere(`${z.name} eingetragen`, d => d.tagebuch.push(lebensmittelEintrag(z, g, einh))); break; }
