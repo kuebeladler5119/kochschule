@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011940 */
+/* Fitomat-Build 202612012029 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -224,11 +224,11 @@ function vergleichbareEinheiten(uebungId, variante, ausser) {
 // Ohne RIR-Angabe ist die Anstrengung unbekannt – dann erst bei mindestens 2 Wdh. über der Obergrenze (Trainingswissenschaft 14.7).
 function zielErreicht(h, bis) {
   if (!h.saetze.length || h.saetze.length < h.geplant) return false;
-  return h.saetze.every(s => { const ohneRir = s.rir === '' || s.rir == null; return (Number(s.kg) || 0) === h.top && Number(s.wdh) >= bis + (ohneRir ? 2 : 0) && (ohneRir || s.rir === '5+' || s.rir === '4+' || Number(s.rir) >= 1); });
+  return h.saetze.every(s => { const ohneRir = !rirBestaetigt(s); return (Number(s.kg) || 0) === h.top && Number(s.wdh) >= bis + (ohneRir ? 2 : 0) && (ohneRir || s.rir === '5+' || s.rir === '4+' || Number(s.rir) >= 1); });
 }
 // Geführter Modus: RIR mit einem Tipp (4+ fasst „4 oder mehr“ zusammen; ältere Einträge 4 und 5+ bleiben gültig)
 const RIR_CHIPS = [0, 1, 2, 3, '4+'];
-const rirText = l => { const r = l.map(s => s.rir === '' || s.rir == null ? '?' : s.rir); return r.every(x => x === '?') ? 'RIR nicht eingetragen' : 'RIR ' + r.join('/'); };
+const rirText = l => { const r = l.map(s => s.rir === '' || s.rir == null ? '?' : s.rir_bestaetigt === false ? s.rir + '?' : s.rir); return r.every(x => x === '?') ? 'RIR nicht eingetragen' : 'RIR ' + r.join('/') + (l.some(s => s.rir_bestaetigt === false) ? ' (x? = nur Ziel, nicht bestätigt)' : ''); };
 const sitzungText = h => h.saetze.some(s => s.sek != null && s.sek !== '') ? `${datumDE(h.datum)}: ${h.saetze.map(s => s.sek != null && s.sek !== '' ? sekTeil(s) : (s.wdh || '?') + ' Wdh.').join(', ')}` : `${datumDE(h.datum)}: ${h.saetze.map(s => (s.wdh || '?') + '×' + (s.kg !== '' && s.kg != null ? zahlDE(Number(s.kg), 2) : '–')).join(', ')} kg (${rirText(h.saetze)})${h.saetze.length < h.geplant ? `, ${h.geplant - h.saetze.length} Satz ausgelassen` : ''}`;
 function progressionsVorschlag(u, eId) {
   const info = ueb(u.uebung); const hist = vergleichbareEinheiten(u.uebung, u.variante, eId).slice(0, 3);
@@ -246,8 +246,8 @@ function progressionsVorschlag(u, eId) {
   if (l.beschwerde) return { art: 'beschwerde', titel: 'Nicht steigern – zuletzt Beschwerden notiert', begruendung: 'Last halten oder senken bzw. eine schmerzfreie Alternative wählen. Bei anhaltenden Beschwerden ärztlich oder physiotherapeutisch abklären lassen.', daten: sitzungText(l), unsicherheit: '' };
   if (l.qualitaet === 'unsauber') return { art: 'halten', titel: 'Gewicht halten', begruendung: 'Ausführung zuletzt als unsauber markiert – erst die Technik festigen.', daten: sitzungText(l), unsicherheit: '' };
   if (!von) return { art: 'manuell', titel: 'Kein Wiederholungsbereich hinterlegt', begruendung: 'In der Routine „Wdh. von/bis“ eintragen, dann gibt es Vorschläge.', daten: sitzungText(l), unsicherheit: '' };
-  const rirUnbekannt = l.saetze.every(s => s.rir === '' || s.rir == null);
-  const unsicher = rirUnbekannt ? 'RIR nicht eingetragen – die Anstrengung ist unbekannt; der Vorschlag stützt sich nur auf Gewicht und Wiederholungen.' : 'RIR ist eine grobe Selbsteinschätzung (im Mittel etwa ±1 Wiederholung).';
+  const rirUnbekannt = l.saetze.every(s => !rirBestaetigt(s)); const nurZiel = l.saetze.some(s => s.rir_bestaetigt === false);
+  const unsicher = (rirUnbekannt ? 'RIR nicht bestätigt – die Anstrengung ist unbekannt; der Vorschlag stützt sich nur auf Gewicht und Wiederholungen.' : 'RIR ist eine grobe Selbsteinschätzung (im Mittel etwa ±1 Wiederholung).') + (nurZiel ? ' Sätze ohne angetippte RIR (nur Zielwert vorbelegt) zählen als unbekannt.' : '');
   if (hist.length >= 2 && zielErreicht(hist[0], bis) && zielErreicht(hist[1], bis) && hist[0].top === hist[1].top && hist[0].top > 0) {
     const neu = schritt ? hist[0].top + schritt : null;
     // Großer Gewichtssprung (> ca. 10 %): erst Wiederholungen über die Obergrenze hinaus aufbauen (Trainingswissenschaft 14.5)
@@ -255,7 +255,7 @@ function progressionsVorschlag(u, eId) {
     return { art: 'steigern', kg: neu, titel: neu ? `Gewicht auf ${kgText(neu)} erhöhen` : 'Kleinste verfügbare Gewichtsstufe erhöhen', begruendung: `In den letzten 2 vergleichbaren Einheiten alle Arbeitssätze mit ${bis} Wdh. bei ${kgText(hist[0].top)} geschafft. Danach wieder Wiederholungen aufbauen; Sätze und Anstrengung bleiben gleich.`, daten: hist.slice(0, 2).map(sitzungText).join(' · '), unsicherheit: unsicher + (eigenerSchritt ? '' : schritt ? ` Schritt ${zahlDE(schritt, 2)} kg ist ein allgemeiner Vorschlag aus der Übungsbibliothek – an deinem Gerät kann er anders sein (Routine: „Gewichtsschritt“).` : ' Kleinster Gewichtsschritt nicht hinterlegt (Routine: „Gewichtsschritt“).') + (hist[0].vorschlag && hist[0].vorschlag.art === 'steigern' && hist[0].vorschlag.entscheidung === 'beibehalten' ? ' Beim letzten Mal hast du „Beibehalten“ gewählt.' : '') };
   }
   const wdhErreicht = l.saetze.length >= l.geplant && l.saetze.length && l.saetze.every(s => Number(s.wdh) >= bis && (Number(s.kg) || 0) === l.top);
-  if (wdhErreicht && !zielErreicht(l, bis)) { const amLimit = l.saetze.some(s => String(s.rir) === '0');
+  if (wdhErreicht && !zielErreicht(l, bis)) { const amLimit = l.saetze.some(s => rirBestaetigt(s) && String(s.rir) === '0');
     return { art: 'halten', titel: 'Gewicht halten', begruendung: amLimit ? `Alle Sätze mit ${bis} Wdh., aber mindestens einer mit RIR 0 (am Limit). Weniger RIR ist kein Ziel an sich – erst wenn das Ziel mit etwas Reserve gelingt, steigern.` : `Alle Sätze mit ${bis} Wdh., aber nicht in jedem Satz ist die RIR eingetragen – die Reserve ist dort unbekannt. Ohne RIR gilt das Ziel erst bei mindestens ${bis + 2} Wdh. als sicher erreicht; mit RIR-Angabe (≥ 1) schon bei ${bis}.`, daten: sitzungText(l), unsicherheit: unsicher }; }
   if (zielErreicht(l, bis)) return { art: 'halten', titel: 'Gewicht halten, Ziel bestätigen', begruendung: `Zuletzt alle Sätze mit ${bis} Wdh. – gelingt das ein zweites Mal, kommt der Vorschlag zur nächsten Stufe.`, daten: sitzungText(l), unsicherheit: unsicher };
   const unter = h => h.saetze.length && h.saetze.some(s => Number(s.wdh) < von);
@@ -1384,6 +1384,15 @@ function trEntwurf(e, f) {
 function stepperHtml(id, label, wert, schritt, einheit) {
   return `<div class="fz-feld"><label for="${id}">${label}${einheit ? ` <span class="leise">(${esc(einheit)})</span>` : ''}</label><div class="fz-stepper"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${-schritt}" aria-label="${label} verringern">−</button><input id="${id}" data-tr-f-feld="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(wert ?? '')}"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${schritt}" aria-label="${label} erhöhen">+</button></div></div>`;
 }
+// 2.34: RIR direkt unter Gewicht/Wdh. (ohne Scrollen sichtbar). Vorbelegtes Ziel nur umrandet („Ziel“), nicht gefüllt –
+// erst ein Tipp bestätigt; gespeichert wird zusätzlich rir_bestaetigt (true/false), Vorschläge werten nur bestätigte RIR.
+function rirWahlHtml(ent, lrModus) {
+  const vor = ent.rir_vorbelegt && ent.rir != null && ent.rir !== '';
+  return `<p class="klein fz-label fz-rir-label"><b>RIR</b> <span class="leise">Wdh. in Reserve${vor ? ` · Ziel ${esc(ent.rir)} markiert – tippe, wie es war` : ''}${lrModus ? ' · beide Seiten' : ''}</span></p>
+    <div class="fz-chips fz-rir" role="group" aria-label="RIR – Wiederholungen in Reserve">${[['', '?', 'unbekannt'], ...RIR_CHIPS.map(x => [x, x, 'RIR ' + x])].map(([k, n, al]) => { const gleich = String(ent.rir ?? '') === String(k);
+      const ziel = vor && gleich; return `<button type="button" class="filterchip${ziel ? ' ziel' : ''}" data-a="tr-f-wert" data-feld="rir" data-v="${esc(k)}" aria-pressed="${gleich && !vor}" aria-label="${esc(al)}${ziel ? ' (Ziel, noch nicht bestätigt)' : ''}">${esc(n)}</button>`; }).join('')}</div>`;
+}
+const rirBestaetigt = s => s && s.rir !== '' && s.rir != null && s.rir_bestaetigt !== false;
 const chipsHtml = (feld, liste, wert, unbekannt) => `<div class="fz-chips" role="group">${unbekannt ? `<button type="button" class="filterchip" data-a="tr-f-wert" data-feld="${feld}" data-v="" aria-pressed="${wert == null || wert === ''}">${unbekannt}</button>` : ''}${liste.map(([k, n]) => `<button type="button" class="filterchip" data-a="tr-f-wert" data-feld="${feld}" data-v="${esc(k)}" aria-pressed="${String(wert) === String(k)}">${esc(n)}</button>`).join('')}</div>`;
 /* Routine-Prüfung: dieselben Regeln wie im Planer; ungültige Routinen lassen sich nicht starten */
 function routineProbleme(r) {
@@ -1465,16 +1474,16 @@ function trFuehrungHtml() {
     <div class="fz-zeile"><span class="fz-satz">${esc(satzLabel(u, f.si))}</span>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
     ${punkte}
     <div class="fz-ziel"><span class="leise">Ziel</span><b>${esc([zielKg, istZeit(u) ? (so.ziel || '') : (so.ziel ? '× ' + so.ziel : '')].filter(Boolean).join(' '))}</b><span class="leise">${u.je_seite ? 'je Seite' : ''}${so.rir ? `${u.je_seite ? ' · ' : ''}RIR ${esc(so.rir)}` : ''}</span></div>
-    ${s.art !== 'arbeit' ? '' : so.letzter ? `<span class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</span>` : so.letzte ? `<span class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</span>` : ''}
-    <p class="leise klein fz-herkunft">${esc(so.herkunft || (istZeit(u) ? 'Haltezeit selbst wählen – nur so lange die Ausführung sauber bleibt' : so.kg === '' ? 'Kein Startwert – Gewicht selbst wählen' : ''))} · ${esc(so.einheit)}${/kabel/.test(arr(info.geraet).join()) ? ' · Kabelgewichte nur am selben Turm vergleichen' : ''}</p>
-    ${hinw.length ? `<p class="hinweis klein">${hinw.map(esc).join('<br>')}</p>` : ''}${vsKurz}
     <div class="fz-eingabe"><p class="fz-ist">Tatsächlich – bestätigen oder ändern:</p>
       ${lrModus ? `${seitenSteuerHtml(u, f.ui)}<p class="klein fz-label"><b>Absolviert</b></p>${chipsHtml('umfang', [['beide', 'beide Seiten'], ['l', 'nur links'], ['r', 'nur rechts']], ent.umfang || 'beide')}
         ${(ent.umfang || 'beide') === 'beide' ? `<label class="klein"><input type="checkbox" data-a="tr-f-getrennt" ${ent.getrennt ? 'checked' : ''}> Seiten unterschiedlich (Gewicht, ${istZeit(u) ? 'Sekunden' : 'Wdh. oder RIR'})</label>` : ''}` : ''}
       ${lrGetrennt ? `<div class="fz-seiten">${seitenFolge(u).filter(x => (ent.umfang || 'beide') === 'beide' || ent.umfang === x).map(x => { const X = x.toUpperCase(); return `<div><b>${SEITE_NAME[x][0].toUpperCase() + SEITE_NAME[x].slice(1)}</b>${stepperHtml('fz-kg' + X, istZeit(u) ? 'Zusatzgewicht' : 'Gewicht', ent['kg' + X], schritt)}${stepperHtml('fz-wdh' + X, istZeit(u) ? 'Sekunden' : 'Wdh.', ent['wdh' + X], istZeit(u) ? 5 : 1)}${istZeit(u) ? '' : `<p class="klein fz-label"><b>RIR ${SEITE_K[x]}</b></p>${chipsHtml('rir' + X, RIR_CHIPS.map(r => [r, r]), ent['rir' + X], '?')}`}</div>`; }).join('')}</div>`
-        : `<div class="fz-paar">${stepperHtml('fz-kg', 'Gewicht', ent.kg, schritt, so.einheit)}${istZeit(u) ? stepperHtml('fz-wdh', u.je_seite ? 'Sekunden je Seite' : 'Sekunden gehalten', ent.wdh, 5) : stepperHtml('fz-wdh', u.je_seite ? 'Wdh. je Seite' : 'Wiederholungen', ent.wdh, 1)}</div>`}
+        : `<div class="fz-paar fz-paar-zwei">${stepperHtml('fz-kg', 'Gewicht', ent.kg, schritt, so.einheit)}${istZeit(u) ? stepperHtml('fz-wdh', u.je_seite ? 'Sekunden je Seite' : 'Sekunden gehalten', ent.wdh, 5) : stepperHtml('fz-wdh', u.je_seite ? 'Wdh. je Seite' : 'Wiederholungen', ent.wdh, 1)}</div>`}
       ${istZeit(u) ? '<p class="leise klein fz-label">Bei Halteübungen gibt es keine RIR-Angabe: Halte nur so lange, wie die Ausführung sauber bleibt. Variante und Zusatzgewicht werden getrennt gespeichert.</p>' : ''}
-      ${s.art === 'arbeit' && !istZeit(u) && !lrGetrennt ? `<p class="klein fz-label"><b>RIR</b> – Wiederholungen in Reserve${ent.rir_vorbelegt && ent.rir != null && ent.rir !== '' ? ' <span class="leise">(mit deinem Ziel vorbelegt – antippen, wenn es anders war)</span>' : ' <span class="leise">(leer = unbekannt)</span>'}${lrModus ? ' – gilt für beide Seiten' : ''}</p>${chipsHtml('rir', RIR_CHIPS.map(x => [x, x]), ent.rir, 'unbekannt')}` : ''}
+      ${s.art === 'arbeit' && !istZeit(u) && !lrGetrennt ? rirWahlHtml(ent, lrModus) : ''}
+      ${s.art !== 'arbeit' ? '' : so.letzter ? `<p class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</p>` : so.letzte ? `<p class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</p>` : ''}
+      <p class="leise klein fz-herkunft">${esc(so.herkunft || (istZeit(u) ? 'Haltezeit selbst wählen – nur so lange die Ausführung sauber bleibt' : so.kg === '' ? 'Kein Startwert – Gewicht selbst wählen' : ''))} · ${esc(so.einheit)}${/kabel/.test(arr(info.geraet).join()) ? ' · Kabelgewichte nur am selben Turm vergleichen' : ''}</p>
+      ${hinw.length ? `<p class="hinweis klein">${hinw.map(esc).join('<br>')}</p>` : ''}${vsKurz}
       ${s.art === 'arbeit' && !istZeit(u) ? `<details class="fz-optional"${ent.methode ? ' open' : ''}><summary>Satzmethode <span class="leise">(optional: Dropsatz, Teilwiederholungen)</span></summary>
         <label class="feld"><span>Methode</span><select id="fz-methode">${METHODEN.map(([k, n]) => `<option value="${k}" ${(ent.methode || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         ${ent.methode === 'drop' ? `<div class="fz-seiten"><div><b>Stufe 2</b>${stepperHtml('fz-d0kg', 'Gewicht', ent.d0kg ?? '', schritt)}${stepperHtml('fz-d0wdh', 'Wdh.', ent.d0wdh ?? '', 1)}</div><div><b>Stufe 3 (optional)</b>${stepperHtml('fz-d1kg', 'Gewicht', ent.d1kg ?? '', schritt)}${stepperHtml('fz-d1wdh', 'Wdh.', ent.d1wdh ?? '', 1)}</div></div>` : ''}
@@ -1514,7 +1523,7 @@ document.addEventListener('click', ev => {
     case 'tr-f-plus': { const el = document.getElementById(b.dataset.feld); if (!el) return; const alt = Number(String(el.value).replace(',', '.')) || 0; el.value = Math.max(0, Math.round((alt + Number(b.dataset.d)) * 100) / 100); el.dispatchEvent(new Event('input', { bubbles: true })); break; }
     case 'tr-f-wert': { const feld = b.dataset.feld; const val = b.dataset.v === '' ? null : b.dataset.v;
       if (feld === 'k-rir') { f.korrektur.rir = val == null ? '' : val; } else trSpeichernStill(() => { f.entwurf = Object.assign(trEntwurf(e, f), trFEntwurfLesen(f), { [feld]: val }, feld === 'rir' ? { rir_vorbelegt: false } : {}); });
-      b.parentElement.querySelectorAll('.filterchip').forEach(c => c.setAttribute('aria-pressed', String(c === b)));
+      b.parentElement.querySelectorAll('.filterchip').forEach(c => { c.setAttribute('aria-pressed', String(c === b)); c.classList.remove('ziel'); });
       if (feld === 'umfang') route(); break; }
     case 'tr-f-ok': {
       // Doppeltippen und veraltete Ansicht abfangen: nur der aktuelle, noch offene Satz kann bestätigt werden
@@ -1531,6 +1540,7 @@ document.addEventListener('click', ev => {
       trFSperre = Date.now(); b.disabled = true;
       aendere(null, d => { const e2 = trEinheit(); const f2 = e2.fuehrung; const u2 = e2.uebungen[f2.ui]; const s2 = u2.saetze[f2.si];
         Object.assign(s2, { soll: { kg: so.kg, wdh: so.wdh, ziel: so.ziel, rir: so.rir }, kg: kg === '' ? '' : Number(kg), wdh: Number(wdh), rir: ent.rir == null ? '' : ent.rir, erledigt: true, zeit: new Date().toISOString() });
+        if (s2.art === 'arbeit' && s2.rir !== '') s2.rir_bestaetigt = !(ent.rir_vorbelegt && !(seiten && getr)); else delete s2.rir_bestaetigt;
         if (istZeit(u2)) { s2.sek = Number(wdh); s2.wdh = ''; s2.soll.sek = so.wdh; s2.soll.wdh = ''; }
         if (seiten) { s2.seiten = seiten; seitenZusammen(s2, istZeit(u2)); } else { delete s2.seiten; delete s2.nur_seite; }
         delete s2.methode; delete s2.stufen; delete s2.teil_wdh;
@@ -1551,7 +1561,7 @@ document.addEventListener('click', ev => {
     case 'tr-f-korr-ok': { const k = f.korrektur; const s = e.uebungen[k.ui].saetze[k.si]; const v = id => { const el = document.getElementById(id); return el && el.value !== '' ? Number(String(el.value).replace(',', '.')) : ''; };
       const uk = e.uebungen[k.ui]; const zk = istZeit(uk) ? 'sek' : 'wdh';
       if (s.seiten && s.seiten.l && !seitWert(v('fz-k-wdhL')) && !seitWert(v('fz-k-wdhR'))) { toast('Mindestens eine Seite braucht einen Wert'); return; }
-      aendere('Satz korrigiert', () => { if (s.seiten && s.seiten.l) { const alt = s.seiten; s.seiten = { l: { kg: v('fz-k-kgL'), [zk]: v('fz-k-wdhL'), rir: alt.l.rir ?? '' }, r: { kg: v('fz-k-kgR'), [zk]: v('fz-k-wdhR'), rir: alt.r.rir ?? '' } }; if (k.rir !== undefined) { s.seiten.l.rir = k.rir; s.seiten.r.rir = k.rir; } seitenZusammen(s, zk === 'sek'); } else if (s.sek != null && s.sek !== '') { s.kg = v('fz-k-kg'); s.sek = v('fz-k-wdh'); } else { s.kg = v('fz-k-kg'); s.wdh = v('fz-k-wdh'); } if (k.rir !== undefined) s.rir = k.rir; s.korrigiert = new Date().toISOString(); delete f.korrektur; }); break; }
+      aendere('Satz korrigiert', () => { if (s.seiten && s.seiten.l) { const alt = s.seiten; s.seiten = { l: { kg: v('fz-k-kgL'), [zk]: v('fz-k-wdhL'), rir: alt.l.rir ?? '' }, r: { kg: v('fz-k-kgR'), [zk]: v('fz-k-wdhR'), rir: alt.r.rir ?? '' } }; if (k.rir !== undefined) { s.seiten.l.rir = k.rir; s.seiten.r.rir = k.rir; } seitenZusammen(s, zk === 'sek'); } else if (s.sek != null && s.sek !== '') { s.kg = v('fz-k-kg'); s.sek = v('fz-k-wdh'); } else { s.kg = v('fz-k-kg'); s.wdh = v('fz-k-wdh'); } if (k.rir !== undefined) s.rir = k.rir; if (k.rir !== undefined) { if (s.rir !== '') s.rir_bestaetigt = true; else delete s.rir_bestaetigt; } s.korrigiert = new Date().toISOString(); delete f.korrektur; }); break; }
     case 'tr-f-skip-satz': aendere('Satz übersprungen – zählt nicht', () => { const s = e.uebungen[f.ui].saetze[f.si]; if (s && trOffen(s)) s.uebersprungen = true; trFWeiter(f, e); }); break;
     case 'tr-f-satz-plus': aendere('Zusätzlicher Arbeitssatz', () => { const ui0 = f.phase === 'fertig' && f.letzter ? f.letzter.ui : f.ui; const u = e.uebungen[ui0]; u.saetze.push({ art: 'arbeit', kg: '', wdh: '', rir: '', erledigt: false, extra: true }); if (f.phase === 'fertig') { f.ui = ui0; f.si = u.saetze.length - 1; f.phase = 'satz'; } }); break;
     case 'tr-f-skip-uebung': aendere('Übung übersprungen – offene Sätze zählen nicht', () => { const u = e.uebungen[f.ui]; u.saetze.forEach(s => { if (trOffen(s)) s.uebersprungen = true; }); u.heute_ausgelassen = 'übersprungen'; f.si = u.saetze.length; trFWeiter(f, e); }); break;

@@ -1023,3 +1023,30 @@ button, .knopf { font-weight: 550; }
 /* Feste Aktionsleiste im Tagebuch; beim Tippen in ein Feld ausgeblendet (Tastatur offen) */
 .tb-leiste .gross-plus { margin: 0; }
 #app:has(input:not([type="checkbox"]):not([type="radio"]):focus, select:focus, textarea:focus) .tb-leiste { display: none; }
+
+/* ===================== 2.34 ===================== */
+/* Geführter Satz: Gewicht und Wdh. nebeneinander, RIR direkt darunter – alles über der Aktionsleiste ohne Scrollen */
+.fz-eingabe { padding: 8px 10px; margin: 8px 0; }
+.fz-ist { font-size: .9rem; margin: 0 0 4px; }
+@media (min-width: 350px) {
+  .fz-paar.fz-paar-zwei { grid-template-columns: 1fr 1fr; gap: var(--s2); }
+  .fz-paar-zwei .fz-stepper { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 4px; }
+  .fz-paar-zwei .fz-stepper button { min-height: 52px; font-size: 1.4rem; }
+  .fz-paar-zwei .fz-stepper input { min-height: 52px; font-size: 1.35rem; padding: 0 2px; }
+  .fz-paar-zwei .fz-feld label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+.fz-rir-label { margin: 8px 0 2px; }
+.fz-chips.fz-rir { flex-wrap: nowrap; gap: 6px; margin: 2px 0 4px; }
+.fz-chips.fz-rir .filterchip { flex: 1 1 0; min-width: 44px; padding: 0 4px; font-size: 1.05rem; font-weight: 650; }
+.fz-chips .filterchip.ziel { border: 2px dashed var(--akzent); background: transparent; color: var(--tinte); }
+.fz-vorher { display: flex; width: fit-content; max-width: 100%; margin: 8px 0 2px; }
+.fz-ziel { margin-bottom: var(--s2); }
+.fz-satzpunkte { margin: 4px 0 var(--s2); }
+.fz-zeile { margin: 6px 0; }
+/* Vorlagen-Kacheln: einheitliches „…“-Menü */
+.vk > .am { position: absolute; top: 2px; right: 2px; }
+.hb-plan.ohne { border-left-color: var(--linie); }
+/* Sammelliste: Name oben, Menge und Entfernen darunter (auch bei 320 px lesbar) */
+.korb-liste li { grid-template-columns: 1fr; }
+.korb-liste li > span:last-child { justify-content: flex-start; flex-wrap: wrap; }
+.gericht-karte { margin: 0 0 var(--s3); }

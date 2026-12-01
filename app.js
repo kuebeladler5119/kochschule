@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.33.0';
-const APP_BUILD = '202612011940';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.34.0';
+const APP_BUILD = '202612012029';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -1129,18 +1129,31 @@ function importiere(obj) {
     const neuer = (alt, neu) => (Number(alt.version) || 1) < (Number(neu.version) || 1);
     const mzUpd = arr(obj.mahlzeiten).filter(m => m && m.id && arr(D.mahlzeiten).some(x => x.id === m.id && neuer(x, m))); const lmUpd = arr(obj.lebensmittel).filter(l => l && l.id && arr(D.lebensmittel).some(x => x.id === l.id && neuer(x, l)));
     const abNeu = Object.entries(e.abneigungen || {}).filter(([k]) => (D.einstellungen.abneigungen || {})[k] == null);
+    // 2.34: „passt zu“-Mahlzeiten einer Vorlage nur ergänzen, wenn dort noch keine gewählt sind (eigene Änderungen bleiben)
+    const mzSlots = arr(obj.mahlzeiten).filter(m => m && m.id && arr(m.slots).length && !mzUpd.includes(m) && arr(D.mahlzeiten).some(x => x.id === m.id && !arr(x.slots).length));
+    // 2.34: Preise reisen mit den Vorlagen-Codes (Zeilenformat wie Einkauf › Preise); gleiche Preise werden übersprungen
+    const pAb = arr(obj.preise_zeilen).length && typeof preisAbgleich === 'function' ? preisAbgleich(arr(obj.preise_zeilen).join('\n')) : null;
+    const pRein = pAb ? [...pAb.neu, ...pAb.aktualisiert.map(x => x.p), ...pAb.aelter, ...pAb.konflikt.map(x => x.p)] : [];
+    // Personenangaben nur melden, wenn sie sich von den gespeicherten unterscheiden (Doppelscan → „nichts Neues“)
+    const P_FELDER = ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'protein_gkg', 'protein_bezug'];
+    const personNeu = !!pe && (P_FELDER.some(k => pe[k] != null && pe[k] !== '' && JSON.stringify(pe[k]) !== JSON.stringify(alt[k])) || (!alt.gewicht && !!pe.gewicht));
     const teile = [mzNeu.length ? `${mzNeu.length} Mahlzeit-${mzNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} (${mzNeu.map(m => m.name).join(', ')})` : '', lmNeu.length ? `${lmNeu.length} eigene${lmNeu.length === 1 ? 's Lebensmittel' : ' Lebensmittel'} (${lmNeu.map(l => l.name).join(', ')})` : '',
       mzUpd.length ? `${mzUpd.length} ${mzUpd.length === 1 ? 'Vorlage' : 'Vorlagen'} aktualisiert (${mzUpd.map(m => m.name).join(', ')}; schon gebuchte Einträge bleiben)` : '', lmUpd.length ? `${lmUpd.length} ${lmUpd.length === 1 ? 'Produkt' : 'Produkte'} aktualisiert (${lmUpd.map(l => l.name).join(', ')}; deine Preise daran bleiben)` : '', abNeu.length ? `Abneigungen: ${abNeu.map(([k, v]) => ((typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k) + ' – ' + ((typeof ABNEIGUNG !== 'undefined' && ABNEIGUNG[v]) || v)).join(', ')} (nur, wo du noch nichts gewählt hast)` : '',
-      e.ausschluesse ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
-    return { text: `Profil-Import: ${teile.join(', ') || (pe ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personText}${pe && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} Vorrat, Tagebuch, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
+      mzSlots.length ? `Mahlzeit-Zuordnung für ${mzSlots.map(m => m.name).join(', ')}` : '',
+      pRein.length ? `${pRein.length} ${pRein.length === 1 ? 'Preis' : 'Preise'} (${[...new Set(pRein.map(p => p.haendler))].join(', ')})${pAb.gleich.length ? `, ${pAb.gleich.length} schon vorhanden` : ''}` : '',
+      e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
+    const ziel0 = !D.einstellungen.ziele || !D.einstellungen.ziele.modus || D.einstellungen.ziele.modus === 'keine';
+    return { nichtsNeu: !teile.length && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} Vorrat, Tagebuch, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
       if (rgh) d.einstellungen.rezept_geraetehinweise = Object.assign({}, d.einstellungen.rezept_geraetehinweise || {}, rgh);
       // Vorlagen und eigene Lebensmittel nur ergänzen, nie überschreiben (eigene Änderungen bleiben)
       mzNeu.forEach(m => { d.mahlzeiten = d.mahlzeiten || []; if (!d.mahlzeiten.some(x => x.id === m.id)) d.mahlzeiten.push(JSON.parse(JSON.stringify(m))); });
       lmNeu.forEach(l => { d.lebensmittel = d.lebensmittel || []; if (!d.lebensmittel.some(x => x.id === l.id)) d.lebensmittel.push(JSON.parse(JSON.stringify(l))); });
       mzUpd.forEach(m => { const i = arr(d.mahlzeiten).findIndex(x => x.id === m.id); if (i >= 0 && neuer(d.mahlzeiten[i], m)) d.mahlzeiten[i] = JSON.parse(JSON.stringify(m)); });
+      mzSlots.forEach(m => { const x = arr(d.mahlzeiten).find(y => y.id === m.id); if (x && !arr(x.slots).length) x.slots = m.slots.slice(); });
       lmUpd.forEach(l => { const i = arr(d.lebensmittel).findIndex(x => x.id === l.id); if (i < 0 || !neuer(d.lebensmittel[i], l)) return; const alt = d.lebensmittel[i]; const n = JSON.parse(JSON.stringify(l));
         if (alt.preis != null && alt.preis !== '') { n.preis = alt.preis; n.preis_datum = alt.preis_datum; if (alt.haendler) n.haendler = alt.haendler; } d.lebensmittel[i] = n; });
       abNeu.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; if (d.einstellungen.abneigungen[k] == null) d.einstellungen.abneigungen[k] = v; });
+      if (pRein.length) { d.preise = arr(d.preise); pAb.konflikt.forEach(({ alt: a0, p }) => { const x = d.preise.find(y => y.id === a0.id); if (x) { x.ersetzt = p.id; x.ersetzt_am = heute(); } }); pRein.forEach(p => { if (!d.preise.some(y => y.id === p.id)) d.preise.push(p); }); }
       // Standardprofil: Einrichtung nicht erneut erzwingen; berechnete Ziele nur einschalten, wenn noch keine Ziele gewählt waren
       if (d.einstellungen.einrichtung == null) d.einstellungen.einrichtung = 'importiert';
       if (pe && pe.ziel && pe.ziel !== 'keins' && (!d.einstellungen.ziele || !d.einstellungen.ziele.modus || d.einstellungen.ziele.modus === 'keine')) d.einstellungen.ziele = { modus: 'auto' };
@@ -1181,7 +1194,7 @@ function teilImportVorbereiten(obj) {
   const keys = DATEN_BEREICHE.filter(b => obj.bereiche.includes(b[0])).flatMap(b => b[2]); const daten = {}; keys.forEach(k => { if (obj.daten[k] !== undefined) daten[k] = x[k]; });
   teilImport = { obj: Object.assign({}, obj, { daten }), wahl: {} }; location.hash = '#/daten'; route(); setTimeout(() => { const el = $('#teil-import'); if (el) el.scrollIntoView({ block: 'start' }); }, 30);
 }
-function importAnwenden(obj) { if (obj && obj.art === 'fitomat-teilexport') { teilImportVorbereiten(obj); return; } const plan = importiere(obj); frageZeigen(plan.text + '\n\nFortfahren?', () => { zwischenstand('vor Import'); aendere('Import übernommen', plan.anwenden); }, { jaText: 'Ja, übernehmen' }); }
+function importAnwenden(obj) { if (obj && obj.art === 'fitomat-teilexport') { teilImportVorbereiten(obj); return; } const plan = importiere(obj); if (plan.nichtsNeu) { toast('Profil-Code: nichts Neues – alles schon übernommen'); return; } frageZeigen(plan.text + '\n\nFortfahren?', () => { zwischenstand('vor Import'); aendere('Import übernommen', plan.anwenden); }, { jaText: 'Ja, übernehmen' }); }
 function vInfo() {
   const n = K.rezepte.length;
   return `<h1>Über diese App</h1><div class="karte"><p>Katalog ${esc(K.version)} (${esc(K.erstellt)}) · ${n} Rezepte · ${K.techniken.length} Techniken · ${K.zutaten.length} Zutaten · App ${APP_VERSION}</p>
