@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.31.0';
-const APP_BUILD = '202612011808';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.32.0';
+const APP_BUILD = '202612011903';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -117,6 +117,12 @@ let speicherFehler = false;
    bis sie mit „✓ gegessen“ bestätigt werden (auch nicht, wenn ihr Tag erreicht oder vorbei ist). */
 function planNormalisieren(d) { const h = heute(); (d.tagebuch || []).forEach(e => { if (e.datum > h && !e.geplant) e.geplant = true; }); }
 const istGegessen = e => !e.geplant;
+/* „Heute planen“ (2.32): Ist der Schalter für heute an, werden ALLE neu entstandenen Einträge von heute als geplant gebucht –
+   zentral nach jeder Änderung, damit jeder Buchungsweg (Suche, Marken, eigene Produkte, Vorlagen, Liste, „erneut“, frei) gleich behandelt wird.
+   Ausnahmen: Restportionen und „Fertig gekocht“ sind tatsächlich gegessen. */
+const heutePlanenAn = d => !!(d && d.einstellungen && d.einstellungen.heute_planen === heute());
+function heutePlanenAnwenden(d, vorherIds) { if (!heutePlanenAn(d)) return; const h = heute();
+  (d.tagebuch || []).forEach(e => { if (!vorherIds.has(e.id) && e.datum === h && !e.restportion && !e.kochprotokoll && !['restportion', 'kochen', 'fertig'].includes(e.quelle) && !e.gegessen_am) e.geplant = true; }); }
 function speichern() {
   if (schreibschutz) { toast('Nicht gespeichert: Bitte zuerst die App aktualisieren (Mehr).'); navZaehler(); return; }
   D.geschrieben_von = { version: APP_VERSION, build: APP_BUILD };
@@ -128,7 +134,8 @@ const undoStapel = [];
 function aendere(text, fn, { neuZeichnen = true } = {}) {
   undoStapel.push(JSON.stringify(D)); if (undoStapel.length > 25) undoStapel.shift();
   const zs = zwischenstaende(); if (!zs.length || tagVon(zs[0].zeit) !== heute()) zwischenstand('automatisch: erste Änderung des Tages');
-  fn(D); speichern();
+  const vorherIds = new Set((D.tagebuch || []).map(e => e.id));
+  fn(D); heutePlanenAnwenden(D, vorherIds); speichern();
   /* Erfolg erst melden, wenn die Ansicht tatsächlich aufgebaut wurde (route() liefert false bei einem Darstellungsfehler) */
   const ok = neuZeichnen ? route() !== false : true;
   if (text && ok && !speicherFehler) toast(text, true);

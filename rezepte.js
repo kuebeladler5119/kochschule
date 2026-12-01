@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011808 */
+/* Fitomat-Build 202612011903 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -1117,6 +1117,8 @@ function vPreise() {
     <datalist id="preis-zutaten">${K.zutaten.filter(z => z.bls && Object.keys(z.bls).length).map(z => `<option value="${esc(z.name)}">`).join('')}</datalist>
     <button class="haupt" type="submit">Speichern</button></form></details>
   <div class="karte"><label class="feld"><span>Deine Märkte / Region (privat, optional)</span><input id="preis-region" value="${esc(e.region || '')}" maxlength="80" placeholder="z. B. deine zwei Stammmärkte"></label><p class="leise klein">Hilft dir beim Notieren, weil Preise je Markt abweichen können. Bleibt auf diesem Gerät.</p></div>
+  ${typeof preisVerlauf === 'function' && l.length ? (() => { const gruppen = new Map(); l.forEach(p => { const k = p.ref || ('z:' + p.zutat); if (!gruppen.has(k)) gruppen.set(k, { ref: p.ref || null, zutat: p.zutat, name: p.ref ? (preisRefName(p.ref) || p.name) : ((Z[p.zutat] || {}).name || p.name) }); });
+    return `<details class="karte"><summary><b>Preisverlauf je Produkt</b> <span class="leise klein">– letzter Preis, günstigster der letzten 90 Tage, „alt“ ab 60 Tagen</span></summary><ul class="eintraege">${[...gruppen.values()].sort((a, b) => a.name.localeCompare(b.name, 'de')).map(g => `<li><span><b>${esc(g.name)}</b>${preisVerlaufHtml(g)}</span></li>`).join('')}</ul></details>`; })() : ''}
   <h2>Hinterlegt (${l.length})</h2>${l.length ? `<ul class="eintraege">${l.map(zeile).join('')}</ul>` : '<p class="leer">Noch keine Preise. Ohne Preise schlägt die App trotzdem Gerichte vor, bestätigt aber kein Budget.</p>'}`;
 }
 /* Preise als Textzeilen „Zutat;Produkt;Händler;Preis;Packung;Einheit;Datum;Quelle;gültig bis;Bedingung;Pfand“ übernehmen (ohne Dubletten) */

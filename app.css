@@ -908,3 +908,30 @@ body:has(.aktionsleiste) .toast { bottom: calc(var(--nav-h) + var(--timer-h, 0px
 .melden textarea { width: 100%; box-sizing: border-box; }
 .meld-liste li { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .meld-liste li > span { min-width: 0; overflow-wrap: anywhere; }
+/* 2.32 – Vorlagen-Kacheln, „Was fehlt heute noch?“, Woche füllen, Preis-Dialog */
+.vorlagen-kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 4px; }
+.vk { position: relative; border: 1px solid var(--linie); border-radius: var(--r-m, 12px); background: var(--flaeche, transparent); min-width: 0; }
+.vk-haupt { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; min-height: 72px; padding: 10px 40px 10px 12px; text-align: left; border: 0; background: none; border-radius: inherit; font: inherit; color: inherit; }
+.vk-haupt b { overflow-wrap: anywhere; line-height: 1.25; }
+.vk-zahlen { font-size: .8rem; color: var(--leise); font-variant-numeric: tabular-nums; }
+.vk-mehr { position: absolute; top: 2px; right: 2px; }
+.vk-mehr > summary { list-style: none; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: 700; color: var(--leise); }
+.vk-mehr > summary::-webkit-details-marker { display: none; }
+.vk-mehr[open] .vk-menue { position: absolute; right: 0; top: 44px; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--papier); border: 1px solid var(--linie); border-radius: var(--r-s, 8px); box-shadow: 0 6px 18px rgba(0,0,0,.15); min-width: 140px; }
+.was-fehlt { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-s, 8px); background: var(--flaeche2); }
+.was-fehlt-knoepfe { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.was-fehlt-knoepfe button { text-align: left; justify-content: flex-start; white-space: normal; }
+.heute-planen { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 2px; }
+.wf-tabelle td, .wf-tabelle th { vertical-align: top; }
+.wf-tabelle tr.wf-warn { background: color-mix(in srgb, var(--warn, #d9a400) 12%, transparent); }
+.woche-fuellen .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+#preis-dlg .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+#preis-dlg .filterchip:has(input:checked) { background: var(--tinte); color: var(--papier); border-color: var(--tinte); }
+.wie-zutat { align-items: flex-end; }
+.was-fehlt-knoepfe button { flex-direction: column; align-items: flex-start; gap: 2px; }
+.vk-mehr > summary::before, .vk-mehr > summary::after { content: none !important; display: none !important; }
+.wf-tage { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.wf-tage li { padding: 10px 12px; border: 1px solid var(--linie); border-radius: var(--r-s, 8px); }
+.wf-tage li.wf-warn { border-color: var(--warn, #d9a400); }
+.wf-kopf { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin-bottom: 4px; }
+.wf-zahlen { margin-left: auto; font-variant-numeric: tabular-nums; font-size: .85rem; }

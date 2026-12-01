@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011808 */
+/* Fitomat-Build 202612011903 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -54,7 +54,7 @@ function eintragZeile(e) {
   return `<li class="${e.geplant ? 'geplant' : ''}"><span><b>${titel}</b>${e.geplant ? ' <span class="chip plan">geplant</span>' : ''}</span><span class="kcal">${e.naehr && e.naehr.kcal != null ? zahlDE(e.naehr.kcal) + ' kcal' : '? kcal'}</span>
     <span class="unter"><span>${esc(e.zeit || '')}</span>
       <span class="stepper"><button data-a="tb-menge" data-v="${esc(e.id)}" data-d="-1" aria-label="weniger">−</button><output>${mengeText(e)}</output><button data-a="tb-menge" data-v="${esc(e.id)}" data-d="1" aria-label="mehr">+</button></span>
-      ${e.naehr ? `<span>P ${zahlDE(e.naehr.protein, 1)} · KH ${zahlDE(e.naehr.kh, 1)} · F ${zahlDE(e.naehr.fett, 1)}</span>` : ''}${e.status === 'unvollstaendig' ? '<span class="chip warn">unvollständig</span>' : ''}${e.quelle === 'restportion' ? '<span class="chip">Restportion</span>' : ''}${e.produkt_pruefstatus === 'ungeprueft' ? '<span class="chip warn">Produktwerte ungeprüft</span>' : /^katalog-(wahrscheinlich|naeherung)$/.test(e.produkt_pruefstatus || '') ? '<span class="chip warn">Variante nicht bestätigt</span>' : ''}
+      ${e.naehr ? `<span>P ${zahlDE(e.naehr.protein, 1)} · KH ${zahlDE(e.naehr.kh, 1)} · F ${zahlDE(e.naehr.fett, 1)}</span>` : ''}${e.status === 'unvollstaendig' ? '<span class="chip warn">unvollständig</span>' : ''}${e.quelle === 'restportion' ? '<span class="chip">Restportion</span>' : ''}${e.produkt_pruefstatus === 'ungeprueft' ? '<span class="chip warn">Produktwerte ungeprüft</span>' : e.produkt_pruefstatus === 'etikett-fehlt' ? '<span class="chip warn">Etikett fehlt – allgemeiner Wert</span>' : /^katalog-(wahrscheinlich|naeherung)$/.test(e.produkt_pruefstatus || '') ? '<span class="chip warn">Variante nicht bestätigt</span>' : ''}
       ${e.geplant && e.datum <= heute() ? `<button class="klein" data-a="tb-gegessen" data-v="${esc(e.id)}">${ico('haken', 'klein')} gegessen</button>` : ''}<button class="still klein" data-a="tb-edit" data-v="${esc(e.id)}">bearbeiten</button><button class="still klein" data-a="tb-kopie" data-v="${esc(e.id)}">erneut</button><button class="still klein" data-a="tb-weg" data-v="${esc(e.id)}">löschen</button></span></li>`;
 }
 /* Schnellwahl: eigene Mahlzeiten und zuletzt gebuchte Einträge */
@@ -181,7 +181,7 @@ function planEinkauf(n = ekPlanTage) {
 // Preis je Posten: 1) eigenes Produkt mit Packung + Preis, 2) eigenes Produkt derselben Zutat, 3) Preisbestand (D.preise) für die Zutat
 // Kandidaten: eigenes Produkt (Packung + Preis am Produkt), Preisbestand für dieses Produkt (ref), für die Zutat, Stückpreise mit Stückgewicht.
 // Gerechnet wird der günstigste gültige Preis je Einheit (abgelaufene Angebote zählen nicht); Herkunft und Datum werden angezeigt.
-function planPreis(p) {
+function planPreis(p, nurHaendler) {
   const ausLm = l => l && Number(l.preis) > 0 && Number(l.packung) > 0 && (l.packung_einheit || 'g') === p.einheit ? { preis: Number(l.preis), packung: Number(l.packung), datum: l.preis_datum || null, haendler: l.haendler || '', name: [l.marke, l.name].filter(Boolean).join(' '), angebot: false } : null;
   const ausP = (q, um) => q ? { preis: Number(q.preis), packung: Number(q.packung), datum: q.datum || null, haendler: { rewe: 'REWE', aldi: 'Aldi Süd', lidl: 'Lidl', esn: 'ESN' }[q.haendler] || q.haendler || '', markt: q.markt || '', name: q.name || '', angebot: !!q.angebot, gueltig_bis: q.gueltig_bis || null, umgerechnet: um || q.umgerechnet || '' } : null;
   const k = [];
@@ -192,7 +192,7 @@ function planPreis(p) {
     // Stückpreis (z. B. Eier 10er) für Mengen in Gramm: eigenes Stückgewicht vor belegtem Mittelwert
     if (p.einheit === 'g' && typeof preise === 'function') { const eig = typeof eigenesStueck === 'function' ? eigenesStueck(p.zutat) : null; const sb = typeof STUECK_BELEG !== 'undefined' ? STUECK_BELEG[p.zutat] : null; const sg = eig ? eig.g : sb ? (sb.min + sb.max) / 2 : null;
       if (sg) preise().filter(q => q.zutat === p.zutat && q.einheit === 'stk' && preisGueltig(q).ok && preisAktuell(q) && Number(q.preis) > 0 && Number(q.packung) > 0).forEach(q => k.push(ausP(Object.assign({}, q, { packung: q.packung * sg }), `${zahlDE(q.packung)} Stück × ca. ${zahlDE(sg)} g ${eig ? '(dein Stückgewicht)' : '(Mittelwert ohne Schale, ' + sb.quelle.split(':')[0] + ')'}`))); } }
-  const x = k.filter(Boolean).sort((a, b) => a.preis / a.packung - b.preis / b.packung)[0]; if (!x) return null;
+  const x = k.filter(Boolean).filter(c => !nurHaendler || String(c.haendler).toLowerCase().startsWith(nurHaendler)).sort((a, b) => a.preis / a.packung - b.preis / b.packung)[0]; if (!x) return null;
   x.tage = x.datum ? Math.max(0, -tageBis(x.datum)) : null; x.alt = x.tage == null || x.tage > PREIS_ALT_TAGE; return x;
 }
 const eur = x => x.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
@@ -217,14 +217,15 @@ function planEinkaufHtml() {
     ${kaufen.length ? gruppiert(kaufen) : '<p class="leise">Alles für den Plan ist im Vorrat.</p>'}
     ${grund.length ? `<details><summary>Grundzutaten aus Rezepten (${grund.length}) – meist vorhanden</summary><ul>${grund.map(zeile).join('')}</ul></details>` : ''}
     ${da.length ? `<details><summary>Schon im Vorrat (${da.length})</summary><ul class="klein">${da.map(p => `<li>${esc(p.name)} · ${fmtMenge(p.menge, p.einheit)} ${esc(p.einheit)}</li>`).join('')}</ul></details>` : ''}
-    <div class="knopfreihe"><button class="haupt" data-a="ek-plan-gekauft" ${abgehakt ? '' : 'disabled'}>Gekauft (${abgehakt}) → in den Vorrat</button><button data-a="ek-plan-kopieren">Liste kopieren</button></div></section>`;
+    ${ekPreisAbfrage && abgehakt ? ekPreisAbfrageHtml(offen.filter(p => D.einkauf.abgehakt[p.key])) : `<div class="knopfreihe"><button class="haupt" data-a="ek-plan-gekauft" ${abgehakt ? '' : 'disabled'}>Gekauft (${abgehakt}) → in den Vorrat</button><button data-a="ek-plan-kopieren">Liste kopieren</button></div>`}</section>`;
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === 'ek-plan-tage') { ekPlanTage = Number(v) || 7; route(); }
   else if (a === 'ek-plan-kopieren') { const e = planEinkauf(); const t = e.liste.filter(p => p.fehlt > 0 || p.pruefen).map(p => `- ${p.name}: ${fmtMenge(p.fehlt, p.einheit)} ${p.einheit}${p.packungen ? ` (${p.packungen} Pack.)` : ''}`).join('\n');
     navigator.clipboard ? navigator.clipboard.writeText(`Einkaufsliste – Essensplan ${e.n} Tage\n` + t).then(() => toast('Kopiert'), () => toast('Kopieren nicht erlaubt')) : toast('Kopieren nicht unterstützt'); }
-  else if (a === 'ek-plan-gekauft') { const posten = planEinkauf().liste.filter(p => D.einkauf.abgehakt[p.key]); if (!posten.length) return;
+  else if (a === 'ek-plan-gekauft') { if (!planEinkauf().liste.some(p => D.einkauf.abgehakt[p.key])) return; ekPreisAbfrage = true; route(); const el = document.getElementById('ek-preis-form'); if (el) el.scrollIntoView({ block: 'start' }); return; }
+  else if (a === 'ek-plan-gekauft-alt') { const posten = planEinkauf().liste.filter(p => D.einkauf.abgehakt[p.key]); if (!posten.length) return;
     const ohneZutat = posten.filter(p => !p.zutat);
     aendere(`${posten.length - ohneZutat.length} Posten in den Vorrat übernommen${ohneZutat.length ? ` · ${ohneZutat.length} ohne Zutatenbezug nur abgehakt` : ''}`, d => { posten.forEach(p => {
       if (p.zutat) d.vorrat.push({ id: uid('vor'), zutat: p.zutat, produkt: p.produkt || p.lebensmittel || undefined, menge: Math.round(p.preis && p.packungen ? p.packungen * p.preis.packung : p.fehlt), einheit: p.einheit, lagerort: typeof lagerortFuer === 'function' ? lagerortFuer(p.zutat) : undefined, mhd: null, verbrauchsdatum: null, prioritaet: 'normal', geoeffnet: false, erfasst: heute(), quelle: 'einkauf-plan' });
@@ -307,15 +308,16 @@ function gtinPruefziffer(g) {   // GS1-Prüfziffer (EAN-8/12/13/14)
 let produktEdit = null;
 function vProdukte(id) {
   const l = D.lebensmittel || [];
+  if (id && id.startsWith('vorlage-')) { const m = arr(D.mahlzeiten).find(x => x.id === id.slice(8)); return m ? vorlageEditorHtml(m) : '<p class="leer">Vorlage nicht gefunden.</p>'; }
   if (id === 'neu' || (id && l.some(p => p.id === id))) return produktFormular(id === 'neu' ? null : l.find(p => p.id === id));
   const mz = D.mahlzeiten || [];
   return `<div class="seitenkopf"><h1>Produkte</h1><a class="knopf haupt klein" href="#/produkte/neu">${ico('plus', 'klein')} Produkt</a></div>
   <p class="unterzeile">Deine Markenprodukte mit Etikettwerten – getrennt von den allgemeinen BLS-Werten der Zutaten. Bleibt nur in diesem Profil auf diesem Gerät.</p>
   ${l.length ? `<ul class="eintraege">${l.map(p => `<li><span><b><a href="#/produkte/${esc(p.id)}">${esc(p.name)}</a></b>${p.marke ? ' · ' + esc(p.marke) : ''}${p.variante ? ' · ' + esc(p.variante) : ''}<br><span class="leise klein">${p.gtin ? 'GTIN ' + esc(p.gtin) + ' · ' : ''}${p.naehr.kcal != null ? zahlDE(p.naehr.kcal) + ' kcal je ' + (p.bezug === '100ml' ? '100 ml' : '100 g') : 'kcal unbekannt'} · ${esc((PRODUKT_QUELLEN.find(q => q[0] === p.quelle_art) || [, p.quelle || 'Quelle offen'])[1])}${p.quelle_datum ? ' (' + esc(datumDE(p.quelle_datum)) + ')' : ''} · Version ${esc(p.version || 1)}</span></span>
-    <span>${p.pruefstatus === 'bestaetigt' ? '<span class="chip gut">Etikett bestätigt</span>' : '<span class="chip warn">ungeprüft</span>'}</span></li>`).join('')}</ul>`
+    <span>${p.pruefstatus === 'bestaetigt' ? '<span class="chip gut">Etikett bestätigt</span>' : p.pruefstatus === 'etikett-fehlt' ? '<span class="chip warn">Etikett fehlt</span>' : '<span class="chip warn">ungeprüft</span>'}<br><button class="klein still" data-a="preis-dlg" data-t="eigen" data-v="${esc(p.id)}">€ Preis</button></span></li>`).join('')}</ul>`
     : `<div class="leer">${ico('leer')}Noch keine Produkte.<br><span class="klein">Lege ein Produkt mit den Werten vom Etikett an – das dauert einmal etwa eine Minute.</span></div>`}
   <h2>Eigene Mahlzeiten</h2>
-  ${mz.length ? `<ul class="eintraege">${mz.map(m => `<li><span><b>${esc(m.name)}</b><br><span class="leise klein">${esc(m.eintraege.map(e => kurztitel(e.titel)).join(', '))} · ${zahlDE(m.eintraege.reduce((s, e) => s + (e.naehr && e.naehr.kcal || 0), 0))} kcal</span></span><span><button class="still klein" data-a="tb-mz-weg" data-v="${esc(m.id)}">löschen</button></span></li>`).join('')}</ul>` : '<p class="leise klein">Im Tagebuch bei einer Mahlzeit „als eigene Mahlzeit“ wählen – dann buchst du sie künftig mit einer Berührung.</p>'}`;
+  ${mz.length ? `<ul class="eintraege">${mz.map(m => `<li><span><b>${esc(m.name)}</b><br><span class="leise klein">${esc(m.eintraege.map(e => kurztitel(e.titel)).join(', '))} · ${zahlDE(m.eintraege.reduce((s, e) => s + (e.naehr && e.naehr.kcal || 0), 0))} kcal</span></span><span><a class="knopf still klein" href="#/produkte/vorlage-${esc(m.id)}">bearbeiten</a><button class="still klein" data-a="tb-mz-weg" data-v="${esc(m.id)}">löschen</button></span></li>`).join('')}</ul>` : '<p class="leise klein">Im Tagebuch bei einer Mahlzeit „als eigene Mahlzeit“ wählen – dann buchst du sie künftig mit einer Berührung.</p>'}`;
 }
 function produktFormular(p) {
   const v = p || Object.assign({ naehr: {}, allergene: [], bezug: '100g', pruefstatus: 'ungeprueft', quelle_art: 'etikett', quelle_datum: heute() }, produktVorbelegung || {});
@@ -334,7 +336,9 @@ function produktFormular(p) {
       <div class="zeile"><label class="feld" style="flex:1 1 200px"><span>Entspricht der Zutat (für Einkauf und Vorrat)</span><input name="zutat_name" list="produkt-zutaten" value="${esc(v.zutat && Z[v.zutat] ? Z[v.zutat].name : '')}" placeholder="z. B. Rinderhackfleisch"></label>
         <datalist id="produkt-zutaten">${K.zutaten.map(z => `<option value="${esc(z.name)}">`).join('')}</datalist>
         <label class="feld"><span>Preis je Packung (€)</span><input name="preis" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(v.preis ?? '')}" style="width:6em"></label>
-        <label class="feld"><span>Preis vom</span><input name="preis_datum" type="date" value="${esc(v.preis_datum || '')}"></label></div>
+        <label class="feld"><span>Preis vom</span><input name="preis_datum" type="date" value="${esc(v.preis_datum || '')}"></label>
+        <label class="feld"><span>bei</span><select name="preis_haendler">${HAENDLER_WAHL.map(([k, n2]) => `<option value="${k}" ${k === ((D.preise_einst || {}).letzter_haendler || 'rewe') ? 'selected' : ''}>${n2}</option>`).join('')}</select></label>
+        <label><input type="checkbox" name="preis_angebot"> Angebot</label><label class="feld"><span>gültig bis</span><input name="preis_bis" type="date"></label></div>
       <p class="leise klein">Preis bitte vom Kassenbon oder Regal – mit Datum. Die App rechnet daraus nur Packungen und ungefähre Kosten im Einkauf; Preise ändern sich.</p>
       <p class="leise klein" id="gtin-info"></p>
       <p class="klein"><button type="button" class="klein" data-a="off-suche">Bei Open Food Facts nachsehen</button> <span class="leise">Sendet nur die Barcode-Nummer an die freie Datenbank Open Food Facts. Die Werte dort pflegen Freiwillige – sie werden als <b>ungeprüft</b> übernommen; bitte mit dem Etikett vergleichen.</span></p>
@@ -343,6 +347,8 @@ function produktFormular(p) {
       <div class="zeile"><label class="feld"><span>Bezugsbasis</span><select name="bezug"><option value="100g" ${v.bezug !== '100ml' ? 'selected' : ''}>je 100 g</option><option value="100ml" ${v.bezug === '100ml' ? 'selected' : ''}>je 100 ml</option></select></label>
         <label class="feld"><span>bezogen auf</span><select name="bezug_zustand">${[['verzehrfertig', 'wie verkauft / verzehrfertig'], ['abgetropft', 'abgetropft'], ['zubereitet', 'zubereitet laut Packung']].map(([k, n2]) => `<option value="${k}" ${v.bezug_zustand === k ? 'selected' : ''}>${n2}</option>`).join('')}</select></label></div>
       <div class="zeile">${PRODUKT_NAEHR.map(([k, lab]) => n(k, lab)).join('')}</div>
+      <div class="zeile wie-zutat"><label class="feld" style="flex:1 1 200px"><span>Etikett gerade nicht zur Hand? Vorläufig wie …</span><input name="wie_zutat" list="produkt-zutaten" placeholder="z. B. Magerquark"></label><button type="button" class="klein" data-a="produkt-wie-zutat">Allgemeinen Wert übernehmen</button><input type="hidden" name="etikett_fehlt" value="${v.pruefstatus === 'etikett-fehlt' ? '1' : ''}"></div>
+      <p class="leise klein" id="wie-zutat-info">${v.pruefstatus === 'etikett-fehlt' ? 'Werte sind vorläufig allgemeine Werte – markiert als „Etikett fehlt“. Mit dem Etikett ersetzen, sobald möglich.' : ''}</p>
       <p class="leise klein">Leere Felder bleiben <b>unbekannt</b> (nicht 0). Mikronährstoffe stehen meist nicht auf dem Etikett und bleiben dann unbekannt – es werden keine allgemeinen Werte eingesetzt.</p></fieldset>
     <fieldset><legend>Zutaten und Allergene</legend>
       <label class="feld"><span>Zutatenliste (optional, vom Etikett)</span><textarea name="zutaten" rows="3">${esc(v.zutaten || '')}</textarea></label>
@@ -381,11 +387,17 @@ vProdukte.danach = () => {
     if (neu.preis != null && !neu.preis_datum) neu.preis_datum = heute();
     if (etikettFoto !== undefined) neu.etikett_foto = etikettFoto;
     if (!neu.name) { toast('Bitte einen Namen eingeben'); return; }
-    const id = f.dataset.id;
+    if (f.etikett_fehlt.value === '1' && neu.pruefstatus !== 'bestaetigt') { neu.pruefstatus = 'etikett-fehlt'; neu.quelle_art = 'schaetzung'; neu.quelle = 'vorläufig allgemeiner Wert – Etikett fehlt'; }
+    const id = f.dataset.id; const nid = id || uid('lm');
+    // Preis zusätzlich als Eintrag im Preisverlauf (gleiches Produkt, Händler, Angebot) – das Feld am Produkt bleibt die Kurzinfo
+    const neuerPreis = neu.preis > 0 && neu.packung > 0 && (!id || (() => { const a = arr(D.lebensmittel).find(x => x.id === id) || {}; return a.preis !== neu.preis || a.preis_datum !== neu.preis_datum; })())
+      ? Object.assign(preisEintragNeu({ ref: 'lm:' + nid, zutat: neu.zutat, name: [neu.marke, neu.name].filter(Boolean).join(' ') }, { haendler: f.preis_haendler.value, preis: neu.preis, packung: neu.packung, einheit: einheitKurz(neu.packung_einheit), angebot: f.preis_angebot.checked, gueltig_bis: f.preis_bis.value, quelle: 'eigene Erfassung (Produkt)' }), { datum: neu.preis_datum || heute() }) : null;
+    if (neuerPreis && !neuerPreis.angebot) neu.haendler = neu.haendler || { rewe: 'REWE', aldi: 'Aldi Süd', lidl: 'Lidl', kaufland: 'Kaufland' }[f.preis_haendler.value] || null;
     aendere('Produkt gespeichert', d => { d.lebensmittel = d.lebensmittel || [];
       const alt = id ? d.lebensmittel.find(p => p.id === id) : null;
       if (alt) { const kopie = JSON.parse(JSON.stringify(alt)); delete kopie.versionen; alt.versionen = [...(alt.versionen || []), Object.assign(kopie, { ersetzt_am: heute() })]; Object.assign(alt, neu, { version: (alt.version || 1) + 1, geaendert: heute() }); }
-      else d.lebensmittel.push(Object.assign({ id: uid('lm'), version: 1, erfasst: heute() }, neu)); }, { neuZeichnen: false });
+      else d.lebensmittel.push(Object.assign({ id: nid, version: 1, erfasst: heute() }, neu));
+      if (neuerPreis) { d.preise = arr(d.preise); d.preise.push(neuerPreis); d.preise_einst = Object.assign({}, d.preise_einst, { letzter_haendler: neuerPreis.haendler }); } }, { neuZeichnen: false });
     location.hash = '#/produkte'; });
 };
 
@@ -736,3 +748,221 @@ document.addEventListener('submit', ev => {
     const nd = f.datum && f.datum.value; if (/^\d{4}-\d\d-\d\d$/.test(nd) && nd !== e.datum && nd <= plusTage(heute(), PLAN_TAGE) && !e.restportion) e.datum = nd;   // geplante Einträge bleiben geplant, bis sie bestätigt werden
     e.bearbeitet = new Date().toISOString(); });
 });
+
+/* =================== 2.32: Preiserfassung, Kosten je Eintrag, Vorlagen, „Woche füllen“, „Was fehlt heute noch?“ =================== */
+const HAENDLER_WAHL = [['rewe', 'REWE'], ['aldi', 'Aldi Süd'], ['lidl', 'Lidl'], ['kaufland', 'Kaufland'], ['andere', 'Sonstige']];
+// Markt je Händler kommt nur aus deinen eigenen (privaten) Preisen – nie aus den App-Dateien
+const marktVon = h => { const p = preise().filter(x => x.haendler === h && x.markt).sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0]; return p ? p.markt : ''; };
+const einheitKurz = e => e === 'Stück' || e === 'stk' ? 'stk' : e === 'ml' ? 'ml' : 'g';
+function preisZielInfo(t, id) {
+  if (t === 'eigen') { const l = arr(D.lebensmittel).find(x => x.id === id); if (!l) return null; return { t, id, ref: 'lm:' + id, zutat: l.zutat || null, name: [l.marke, l.name].filter(Boolean).join(' '), packung: l.packung || '', einheit: einheitKurz(l.packung_einheit || (l.bezug === '100ml' ? 'ml' : 'g')) }; }
+  if (t === 'marke') { const p = arr(K.produkte).find(x => x.id === id); if (!p) return null; return { t, id, ref: 'prod:' + id, zutat: p.zutat || null, name: [p.marke, p.name, p.variante].filter(Boolean).join(' '), packung: p.packung || '', einheit: einheitKurz(p.packung_einheit || 'g') }; }
+  const z = Z[id]; if (!z) return null; return { t: 'lm', id, ref: null, zutat: id, name: z.name, packung: '', einheit: 'g' };
+}
+// Preisverlauf: letzter Preis, günstigster der letzten 90 Tage (je Einheit), Angebot, „alt“ ab 60 Tagen
+function preisVerlauf(info) {
+  const l = preise().filter(p => !p.ersetzt && (info.ref ? p.ref === info.ref : (p.zutat === info.zutat && !p.ref)) && Number(p.preis) > 0 && Number(p.packung) > 0).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  if (!l.length) return null; const grenze = plusTage(heute(), -90); const g90 = l.filter(p => String(p.datum) >= grenze).sort((a, b) => a.preis / a.packung - b.preis / b.packung)[0] || null;
+  return { letzter: l[0], guenstig90: g90, anzahl: l.length, alt: -tageBis(l[0].datum) > PREIS_ALT_TAGE };
+}
+const preisKurz = p => `${eur(Number(p.preis))} / ${zahlDE(p.packung)} ${p.einheit === 'stk' ? 'Stück' : esc(p.einheit || 'g')} · ${esc({ rewe: 'REWE', aldi: 'Aldi Süd', lidl: 'Lidl', kaufland: 'Kaufland', esn: 'ESN' }[p.haendler] || p.haendler || '')} · ${esc(datumDE(p.datum))}${p.angebot ? ` <span class="chip warn">Angebot${p.gueltig_bis ? ' bis ' + esc(datumDE(p.gueltig_bis)) : ''}</span>` : ''}`;
+function preisVerlaufHtml(info) { const v = preisVerlauf(info); if (!v) return '<p class="leise klein">Noch kein Preis gespeichert.</p>';
+  return `<p class="klein" style="margin:.2em 0">Zuletzt: ${preisKurz(v.letzter)}${v.alt ? ' <span class="chip warn">alt</span>' : ''}</p>${v.guenstig90 && v.guenstig90 !== v.letzter ? `<p class="klein" style="margin:.2em 0">Günstigster (90 Tage): ${preisKurz(v.guenstig90)}</p>` : ''}<p class="leise klein" style="margin:.2em 0">${v.anzahl} ${v.anzahl === 1 ? 'Preis' : 'Preise'} gespeichert.</p>`; }
+let preisZiel = null;
+function preisDlgOeffnen(t, id) {
+  const info = preisZielInfo(t, id); if (!info) return; preisZiel = info;
+  const h = (D.preise_einst || {}).letzter_haendler || 'rewe'; const v = preisVerlauf(info);
+  const pack = info.packung || (v ? v.letzter.packung : ''); const einh = v ? v.letzter.einheit || info.einheit : info.einheit;
+  let dlg = document.getElementById('preis-dlg'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'preis-dlg'; dlg.className = 'anl'; document.body.appendChild(dlg); }
+  dlg.innerHTML = `<div class="anl-kopf"><div><h2 style="margin:0">Preis eintragen</h2><p class="anl-variante">${esc(info.name)}</p></div><button type="button" class="anl-zu" data-a="preis-dlg-zu" aria-label="Schließen">✕</button></div>
+    <form id="preis-dlg-form" class="anl-inhalt"><fieldset class="tage-wahl"><legend class="klein">Händler</legend><div class="chips-wrap">${HAENDLER_WAHL.map(([k, n]) => `<label class="filterchip"><input type="radio" name="haendler" value="${k}" ${k === h ? 'checked' : ''}> ${n}</label>`).join('')}</div>${marktVon(h) ? `<p class="leise klein" id="preis-markt">Markt: ${esc(marktVon(h))}</p>` : ''}</fieldset>
+      <div class="zeile"><label class="feld"><span>Preis €</span><input name="preis" type="text" inputmode="decimal" autocomplete="off" required placeholder="z. B. 1,19" style="width:7em"></label>
+        <label class="feld"><span>Packung</span><input name="packung" type="text" inputmode="decimal" value="${esc(pack)}" required style="width:6em"></label>
+        <label class="feld"><span>Einheit</span><select name="einheit">${[['g', 'g'], ['ml', 'ml'], ['stk', 'Stück']].map(([k, n]) => `<option value="${k}" ${einh === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <p class="klein" id="preis-grund" aria-live="polite"></p>
+      <div class="zeile"><label><input type="checkbox" name="angebot"> Angebot</label><label class="feld"><span>gültig bis (optional)</span><input type="date" name="gueltig_bis" min="${heute()}"></label></div>
+      <details class="klein"><summary>Bisherige Preise</summary>${preisVerlaufHtml(info)}</details>
+      <div class="knopfreihe"><button class="haupt" type="submit">Preis speichern</button><button type="button" class="still" data-a="preis-dlg-zu">Abbrechen</button></div>
+      <p class="leise klein">Datum: heute. Gespeichert wird nur auf diesem Gerät, im Export enthalten.</p></form>`;
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+  const f = document.getElementById('preis-dlg-form'); const grund = () => { const pr = dezimal(f.preis.value), pk = dezimal(f.packung.value); const e = f.einheit.value; const el = document.getElementById('preis-grund'); if (el) el.textContent = pr > 0 && pk > 0 ? `Grundpreis: ${eur(e === 'stk' ? pr / pk : pr / pk * 1000)} je ${e === 'stk' ? 'Stück' : e === 'ml' ? 'Liter' : 'kg'}` : ''; };
+  f.addEventListener('input', grund); setTimeout(() => f.preis.focus(), 50);
+  f.addEventListener('change', e => { if (e.target.name !== 'haendler') return; let el = document.getElementById('preis-markt'); const m = marktVon(e.target.value); if (!el) { el = document.createElement('p'); el.id = 'preis-markt'; el.className = 'leise klein'; f.querySelector('fieldset').appendChild(el); } el.textContent = m ? 'Markt: ' + m : ''; });
+}
+const dezimal = v => { const n = Number(String(v || '').trim().replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : NaN; };
+function preisEintragNeu(info, o) {   // o: { haendler, preis, packung, einheit, angebot, gueltig_bis, quelle }
+  const p = { id: uid('preis'), zutat: info.zutat || null, name: info.name, haendler: o.haendler, preis: Math.round(o.preis * 100) / 100, packung: o.packung, einheit: o.einheit, datum: heute(), quelle: o.quelle || 'eigene Erfassung', angebot: !!o.angebot, gueltig_bis: o.angebot && o.gueltig_bis ? o.gueltig_bis : null, erfasst: heute() };
+  if (info.ref) p.ref = info.ref; const m = marktVon(o.haendler); if (m) p.markt = m; return p;
+}
+document.addEventListener('submit', ev => { if (ev.target.id !== 'preis-dlg-form' || !preisZiel) return; ev.preventDefault(); const f = ev.target;
+  const pr = dezimal(f.preis.value), pk = dezimal(f.packung.value); if (!(pr > 0)) { toast('Bitte einen Preis eingeben'); return; } if (!(pk > 0)) { toast('Bitte die Packungsgröße eingeben'); return; }
+  const info = preisZiel; const h = (f.querySelector('input[name=haendler]:checked') || {}).value || 'andere';
+  const p = preisEintragNeu(info, { haendler: h, preis: pr, packung: pk, einheit: f.einheit.value, angebot: f.angebot.checked, gueltig_bis: f.gueltig_bis.value });
+  const dlg = document.getElementById('preis-dlg'); if (dlg && dlg.open) dlg.close(); preisZiel = null;
+  aendere(`Preis gespeichert: ${eur(p.preis)} (${p.angebot ? 'Angebot' : 'regulär'}) – Rückgängig möglich`, d => { d.preise = arr(d.preise); d.preise.push(p); d.preise_einst = Object.assign({}, d.preise_einst, { letzter_haendler: h });
+    if (info.t === 'eigen') { const l = arr(d.lebensmittel).find(x => x.id === info.id); if (l && !p.angebot) { l.preis = p.preis; l.preis_datum = p.datum; l.haendler = { rewe: 'REWE', aldi: 'Aldi Süd', lidl: 'Lidl', kaufland: 'Kaufland' }[h] || l.haendler; if (!l.packung) { l.packung = p.packung; l.packung_einheit = p.einheit === 'stk' ? 'Stück' : p.einheit; } } } }); });
+
+/* ---------- Kosten je Tagebuch-Eintrag (mit dem günstigsten bekannten Preis bzw. nur einem Händler) ---------- */
+function eintragKosten(e, nur) {
+  if (!e || e.restportion) return { k: 0, offen: false };
+  const einh = e.einheit === 'ml' ? 'ml' : 'g'; const menge = Number(e.gramm) || 0;
+  const unit = q => { const pr = planPreis(q, nur); return pr ? pr.preis / pr.packung : null; };
+  if (e.rezept && R[e.rezept] && e.einheit === 'Portion') { const r = R[e.rezept]; const f = faktor(r, Number(e.portionen) || 1); let k = 0, offen = false;
+    r.zutaten.forEach(z => { if (!z.zutat || z.menge == null || z.bedarf === 'optional' || z.bedarf === 'grundvorrat') return; const u = /^(g|ml)$/.test(z.einheit) ? unit({ zutat: z.zutat, einheit: z.einheit }) : null; if (u == null) offen = true; else k += u * z.menge * f; }); return { k, offen }; }
+  if (!menge) return { k: null, offen: true };
+  let u = null; if (e.lebensmittel) { const l = arr(D.lebensmittel).find(x => x.id === e.lebensmittel); u = unit({ lebensmittel: e.lebensmittel, zutat: l && l.zutat, einheit: einh }); }
+  else if (e.produkt) { const p = arr(K.produkte).find(x => x.id === e.produkt); u = unit({ produkt: e.produkt, zutat: p && p.zutat, einheit: einh }); }
+  else if (e.zutat) u = unit({ zutat: e.zutat, einheit: einh });
+  return u == null ? { k: null, offen: true } : { k: u * menge, offen: false };
+}
+function vorlageKosten(m, nur) { let k = 0, offen = 0; arr(m.eintraege).forEach(e => { const x = eintragKosten(e, nur); if (x.k == null) offen++; else k += x.k; }); return { k, offen }; }
+const vorlageWerte = m => arr(m.eintraege).reduce((a, e) => ({ kcal: a.kcal + (Number(e.naehr && e.naehr.kcal) || 0), protein: a.protein + (Number(e.naehr && e.naehr.protein) || 0) }), { kcal: 0, protein: 0 });
+function tagKosten(tag) { let k = 0, offen = 0, n = 0; D.tagebuch.filter(e => e.datum === tag).forEach(e => { n++; const x = eintragKosten(e); if (x.k == null) offen++; else k += x.k; }); return { k, offen, n }; }
+const kostenText = x => x.offen ? (x.k > 0 ? 'mind. ' + eur(x.k) : '?') : eur(x.k);
+
+/* ---------- Vorlagen als Kacheln (Tippen = eintragen bzw. am Plan-Tag planen; „…“ = bearbeiten/löschen) ---------- */
+function vorlagenKachelnHtml() {
+  const l = arr(D.mahlzeiten); if (!l.length) return '';
+  return `<h4>Deine Vorlagen</h4><div class="vorlagen-kacheln">${l.map(m => { const w = vorlageWerte(m); const c = vorlageKosten(m);
+    return `<div class="vk"><button class="vk-haupt" data-a="tb-mz-buchen" data-v="${esc(m.id)}"><b>${esc(m.name)}</b><span class="vk-zahlen">${zahlDE(w.kcal)} kcal · ${zahlDE(w.protein)} g P · ${kostenText(c)}</span></button>
+      <details class="vk-mehr"><summary aria-label="Mehr zu ${esc(m.name)}">…</summary><div class="vk-menue"><a class="knopf klein still" href="#/produkte/vorlage-${esc(m.id)}">bearbeiten</a><button class="klein still" data-a="tb-mz-weg" data-v="${esc(m.id)}">löschen</button></div></details></div>`; }).join('')}</div>
+    <p class="leise klein">€ je Portion mit dem günstigsten gespeicherten Preis; „mind.“ = für einzelne Teile fehlt ein Preis.</p>`;
+}
+/* ---------- Vorlage bearbeiten: Mengen ändern, Teil tauschen oder entfernen. Version + 1; gebuchte Einträge bleiben, wie sie sind ---------- */
+function vorlageEditorHtml(m) {
+  const eig = arr(D.lebensmittel);
+  return `<p class="klein"><a class="knopf still klein" href="#/tagebuch">${ico('zurueck', 'klein')} Tagebuch</a></p><h1>Vorlage bearbeiten</h1>
+  <p class="leise klein">Version ${esc(m.version || 1)}. Änderungen gelten nur für künftige Buchungen – schon eingetragene Mahlzeiten behalten ihre Werte.</p>
+  <form id="vorlage-form" data-id="${esc(m.id)}"><label class="feld"><span>Name</span><input name="name" value="${esc(m.name)}" maxlength="40" required></label>
+    <ul class="eintraege">${arr(m.eintraege).map((e, i) => { const portion = e.einheit === 'Portion'; const menge = portion ? e.portionen : e.gramm;
+      return `<li><span><b>${esc(kurztitel(e.titel))}</b><br><span class="leise klein">${zahlDE(e.naehr && e.naehr.kcal || 0)} kcal · ${zahlDE(e.naehr && e.naehr.protein || 0, 1)} g P</span>
+        ${portion ? '' : `<br><label class="feld"><span>Tauschen gegen</span><select name="tausch-${i}"><option value="">– unverändert –</option>${eig.filter(l => l.id !== e.lebensmittel && (l.bezug === '100ml' ? 'ml' : 'g') === (e.einheit === 'ml' ? 'ml' : 'g')).map(l => `<option value="${esc(l.id)}">${esc([l.marke, l.name].filter(Boolean).join(' '))}</option>`).join('')}</select></label>`}</span>
+        <span class="tz-aktion"><label class="feld menge-feld"><span class="sr-only">Menge</span><input name="menge-${i}" type="text" inputmode="decimal" value="${esc(menge)}" style="width:5em"></label><span class="einh">${portion ? 'Port.' : esc(e.einheit || 'g')}</span><label class="klein"><input type="checkbox" name="weg-${i}"> entfernen</label></span></li>`; }).join('')}</ul>
+    <div class="knopfreihe"><button class="haupt" type="submit">Speichern</button><a class="knopf still" href="#/tagebuch">Abbrechen</a></div></form>`;
+}
+document.addEventListener('submit', ev => { const f = ev.target; if (f.id !== 'vorlage-form') return; ev.preventDefault(); const id = f.dataset.id; const m0 = arr(D.mahlzeiten).find(x => x.id === id); if (!m0) return;
+  const neu = []; let fehler = '';
+  m0.eintraege.forEach((e0, i) => { if (f['weg-' + i] && f['weg-' + i].checked) return; let e = JSON.parse(JSON.stringify(e0)); const portion = e.einheit === 'Portion'; const alt = portion ? (Number(e.portionen) || 1) : (Number(e.gramm) || 0);
+    const menge = dezimal(f['menge-' + i].value); if (!(menge > 0)) { fehler = 'Bitte nur Mengen größer als 0 eingeben'; return; }
+    const tausch = f['tausch-' + i] && f['tausch-' + i].value; if (tausch) { const l = arr(D.lebensmittel).find(x => x.id === tausch); if (l) { const n = eigenerEintrag(l, menge); delete n.id; delete n.datum; delete n.zeit; n.mahlzeit = e.mahlzeit; e = n; neu.push(e); return; } }
+    if (alt && menge !== alt) { eintragSkalieren(e, menge / alt); if (portion) e.portionen = menge; else e.gramm = menge; } neu.push(e); });
+  if (fehler) { toast(fehler); return; } if (!neu.length) { toast('Eine Vorlage braucht mindestens einen Teil – zum Löschen „…“ › löschen'); return; }
+  aendere('Vorlage gespeichert – gebuchte Einträge bleiben unverändert', d => { const m = arr(d.mahlzeiten).find(x => x.id === id); const k = JSON.parse(JSON.stringify(m)); delete k.versionen;
+    m.versionen = [...arr(m.versionen), Object.assign(k, { ersetzt_am: heute() })].slice(-5); m.name = f.name.value.trim().slice(0, 40) || m.name; m.eintraege = neu; m.version = (Number(m.version) || 1) + 1; m.geaendert = heute(); }, { neuZeichnen: false });
+  location.hash = '#/tagebuch'; });
+
+/* ---------- „Was fehlt heute noch?“: Rest zu den Zielen (gegessen + geplant) und 3 passende Vorlagen oder Teile, nach Passung und Preis ---------- */
+function wasFehltKandidaten(restK, restP) {
+  const k = []; const gesehen = new Set();
+  arr(D.mahlzeiten).forEach(m => { const w = vorlageWerte(m); k.push({ art: 'mz', id: m.id, name: m.name, kcal: w.kcal, protein: w.protein, kosten: vorlageKosten(m) });
+    arr(m.eintraege).forEach((e, i) => { const key = (e.zutat || e.lebensmittel || e.produkt || e.titel) + '|' + (e.gramm || e.portionen); if (gesehen.has(key) || m.eintraege.length < 2) return; gesehen.add(key);
+      const x = eintragKosten(e); k.push({ art: 'teil', id: m.id, i, name: `${kurztitel(e.titel)} ${e.einheit === 'Portion' ? zahlDE(e.portionen, 1) + ' Port.' : zahlDE(e.gramm) + ' ' + (e.einheit || 'g')}`, kcal: Number(e.naehr && e.naehr.kcal) || 0, protein: Number(e.naehr && e.naehr.protein) || 0, kosten: { k: x.k || 0, offen: x.k == null } }); }); });
+  const score = c => { const dp = restP > 0 ? Math.abs(restP - c.protein) / restP : c.protein / 40; const dk = Math.abs(restK - c.kcal) / Math.max(restK, 300); const ueber = restK > 0 && c.kcal > restK * 1.1 + 100 ? 1 : 0; return dp + 0.5 * dk + ueber; };
+  return k.filter(c => c.protein > 0 || restP <= 0).map(c => Object.assign(c, { s: score(c) })).sort((a, b) => a.s - b.s || (a.kosten.k || 0) - (b.kosten.k || 0)).slice(0, 3);
+}
+function wasFehltHtml(tag, s, sp, ziele) {
+  if (!ziele || !(Number(ziele.kcal) > 0) || !(Number(ziele.protein) > 0) || !arr(D.mahlzeiten).length) return '';
+  const restK = Math.round(Number(ziele.kcal) - s.kcal - sp.kcal), restP = Math.round(Number(ziele.protein) - s.protein - sp.protein);
+  if (restP <= 0 && restK <= 50) return `<p class="was-fehlt klein"><b>Ziele mit ${sp.eintraege ? 'Plan' : 'Gegessenem'} erreicht.</b></p>`;
+  const l = wasFehltKandidaten(restK, restP);
+  return `<div class="was-fehlt"><p class="klein" style="margin:0"><b>Noch ${restP > 0 ? zahlDE(restP) + ' g Protein' : 'kein Protein'} · ${restK > 0 ? zahlDE(restK) + ' kcal' : 'keine kcal'}</b> <span class="leise">(gegessen + geplant)</span></p>
+    <div class="was-fehlt-knoepfe">${l.map(c => `<button class="klein" ${c.art === 'mz' ? `data-a="tb-mz-buchen" data-v="${esc(c.id)}"` : `data-a="tb-teil" data-v="${esc(c.id)}" data-i="${c.i}"`}><b>${esc(c.name)}</b> <span class="leise">+${zahlDE(c.protein)} g P · ${zahlDE(c.kcal)} kcal · ${kostenText(c.kosten)}</span></button>`).join('')}</div></div>`;
+}
+
+/* ---------- „Woche automatisch füllen“: je leerem Tag alle Kombinationen aus 3–6 Vorlagen prüfen, die günstigste wählen, die kcal ±5 % und Protein ≥ Ziel trifft ---------- */
+const WT_KEY = ['so', 'mo', 'di', 'mi', 'do', 'fr', 'sa'];
+function trainingstage() { const t = typeof trDaten === 'function' ? trDaten() : null; const p = t && arr(t.plaene).find(x => x.aktiv); return new Set(p ? arr(p.einheiten).map(e => e.tag).filter(Boolean) : ['mo', 'di', 'mi', 'do', 'fr']); }
+const istShake = m => /shake/i.test(m.name) || arr(m.eintraege).some(e => e.produkt && /whey|protein/i.test(e.produkt));
+function wocheFuellen(o) {
+  const ziele = aktuelleZiele(); if (!ziele || !(Number(ziele.kcal) > 0) || !(Number(ziele.protein) > 0)) return { fehler: 'Für den Vorschlag braucht die App ein kcal- und ein Protein-Ziel (Profil › Ziele).' };
+  const K0 = Number(ziele.kcal), P0 = Number(ziele.protein); const abn = D.einstellungen.abneigungen || {};
+  const tage = [...Array(o.tage || 7)].map((_, i) => plusTage(heute(), i)).filter(t => !D.tagebuch.some(e => e.datum === t));
+  const train = trainingstage(); const nur = o.nurRewe ? 'rewe' : undefined;
+  const V = arr(D.mahlzeiten).filter(m => !o.erlaubt || o.erlaubt.includes(m.id)).filter(m => !arr(m.eintraege).some(e => e.zutat && Number(abn[e.zutat]) >= 2)).map(m => { const w = vorlageWerte(m); const c = vorlageKosten(m, nur); return { m, kcal: w.kcal, protein: w.protein, kosten: c.k + c.offen * 5, offen: c.offen, shake: istShake(m) }; });
+  if (!V.length) return { fehler: 'Keine Vorlage ausgewählt.' };
+  const max = Math.max(1, Number(o.maxWdh) || 3); const zaehler = new Map(); let vortag = []; const plan = [];
+  for (const t of tage) {
+    const wt = WT_KEY[new Date(t + 'T12:00:00').getDay()]; const tr = train.has(wt);
+    const idx = V.map((v, i) => i).filter(i => tr || !(o.shakeNurTraining && V[i].shake));
+    let best = null, naechst = null;
+    // Auswahlkosten = echte Kosten + kleine, nachvollziehbare Zuschläge für Abwechslung und Tagesstruktur (angezeigt werden nur die echten Kosten):
+    // gleiche Vorlage zweimal am Tag +0,50 €, keine Mittag-/Abend-Vorlage +1,50 €, mehr als ein Frühstück +0,50 €, wie am Vortag +0,30 €, über der Wochengrenze +1,00 €
+    const hatHaupt = V.some(v => ['mittag', 'abend'].includes(v.m.slot));
+    const pruefe = wahl => { const k = wahl.reduce((a, i) => a + V[i].kcal, 0), p = wahl.reduce((a, i) => a + V[i].protein, 0);
+      const doppelt = wahl.length - new Set(wahl).size; const fr = wahl.filter(i => V[i].m.slot === 'fruehstueck').length; const ueber = wahl.reduce((a, i, j) => a + ((zaehler.get(i) || 0) + wahl.slice(0, j + 1).filter(x => x === i).length > max ? 1 : 0), 0);
+      const c = wahl.reduce((a, i) => a + V[i].kosten, 0) + wahl.filter(i => vortag.includes(i)).length * 0.3 + doppelt * 0.5 + (hatHaupt && !wahl.some(i => ['mittag', 'abend'].includes(V[i].m.slot)) ? 1.5 : 0) + Math.max(0, fr - 1) * 0.5 + ueber * 1;
+      if (Math.abs(k - K0) <= K0 * 0.05 && p >= P0) { if (!best || c < best.c) best = { wahl: wahl.slice(), k, p, c }; }
+      else { const d = Math.abs(k - K0) / K0 + Math.max(0, P0 - p) / P0; if (!naechst || d < naechst.d) naechst = { wahl: wahl.slice(), k, p, c, d }; } };
+    const rek = (start, wahl, frei) => { if (wahl.length >= 3) pruefe(wahl); if (wahl.length === 6) return; for (let j = start; j < idx.length; j++) { const i = idx[j]; const imTag = wahl.filter(x => x === i).length; if (imTag >= 2 || (!frei && (zaehler.get(i) || 0) + imTag + 1 > max)) continue; wahl.push(i); rek(j, wahl, frei); wahl.pop(); } };
+    rek(0, [], false); let ueberGrenze = false;
+    // Reicht die Wiederholungsgrenze nicht (zu wenige Vorlagen für die Woche): ohne Grenze suchen und den Tag sichtbar markieren
+    if (!best) { const nAlt = naechst; best = null; naechst = null; rek(0, [], true); if (best) ueberGrenze = true; else { naechst = nAlt || naechst; } }
+    const r = best || naechst; if (!r) { plan.push({ tag: t, training: tr, vorlagen: [], ok: false, kcal: 0, protein: 0, kosten: 0, grund: 'Keine passende Kombination – Wiederholungsgrenze erreicht oder zu wenige Vorlagen. Grenze erhöhen oder Vorlagen freigeben.' }); continue; }
+    r.wahl.forEach(i => zaehler.set(i, (zaehler.get(i) || 0) + 1)); vortag = r.wahl;
+    const proP = r.wahl.map(i => V[i]).filter(v => v.protein > 0).sort((a, b) => a.kosten / a.protein - b.kosten / b.protein)[0];
+    const kosten = r.wahl.reduce((a, i) => a + V[i].kosten, 0); const offen = r.wahl.some(i => V[i].offen);
+    plan.push({ tag: t, training: tr, vorlagen: r.wahl.map(i => V[i].m.id), kcal: r.k, protein: r.p, kosten, offen, ok: !!best, ueberGrenze,
+      grund: [tr ? 'Trainingstag' : 'Ruhetag' + (o.shakeNurTraining ? ' – ohne Shake' : ''), best ? 'günstigste abwechslungsreiche Kombination mit kcal ±5 % und Protein ≥ Ziel' : 'kein Treffer innerhalb ±5 % – nächstliegende Kombination', ueberGrenze ? `Wiederholungsgrenze (${max}×) überschritten – zu wenige Vorlagen für die ganze Woche` : '', proP ? `günstigste Proteinquelle: ${proP.m.name}` : ''].filter(Boolean).join(' · ') });
+  }
+  return { plan, K0, P0, nur, leer: tage.length };
+}
+let wfVorschlag = null;
+function wocheFuellenHtml() {
+  const l = arr(D.mahlzeiten); if (!l.length) return '';
+  const o = (D.einstellungen.woche_fuellen || { maxWdh: 3, nurRewe: false, shakeNurTraining: true });
+  const vs = wfVorschlag; const nameVon = id => (l.find(m => m.id === id) || {}).name || '?';
+  return `<details class="flaeche woche-fuellen"${vs ? ' open' : ''}><summary><b>Woche automatisch füllen</b> <span class="leise klein">– Vorschlag aus deinen Vorlagen, nur leere Tage</span></summary>
+    <form id="wf-form"><fieldset class="tage-wahl"><legend class="klein">Erlaubte Vorlagen</legend><div class="chips-wrap">${l.map(m => `<label class="filterchip"><input type="checkbox" name="vorlage" value="${esc(m.id)}" ${!o.erlaubt || o.erlaubt.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>`).join('')}</div></fieldset>
+      <div class="zeile"><label class="feld"><span>höchstens je Vorlage pro Woche</span><input name="max" type="number" min="1" max="7" inputmode="numeric" value="${esc(o.maxWdh || 3)}" style="width:4em"></label>
+        <label class="feld"><span>Preise</span><select name="preise"><option value="g" ${o.nurRewe ? '' : 'selected'}>günstigster Händler</option><option value="r" ${o.nurRewe ? 'selected' : ''}>nur REWE</option></select></label></div>
+      <label class="klein"><input type="checkbox" name="shake" ${o.shakeNurTraining !== false ? 'checked' : ''}> Shake nur an Trainingstagen (laut aktivem Plan)</label>
+      <div class="knopfreihe"><button class="haupt" type="submit">Vorschlag berechnen</button></div></form>
+    ${vs ? (vs.fehler ? `<p class="hinweis klein">${esc(vs.fehler)}</p>` : !vs.plan.length ? '<p class="leise klein">In den nächsten 7 Tagen ist kein Tag leer – es gibt nichts zu füllen.</p>' : `<ul class="wf-tage">${vs.plan.map(z => `<li class="${z.ok === false || z.ueberGrenze ? 'wf-warn' : ''}"><div class="wf-kopf"><b>${esc(new Date(z.tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</b> <span class="leise klein">${z.training ? 'Training' : 'Ruhetag'}</span><span class="wf-zahlen">${zahlDE(z.kcal || 0)} kcal · ${zahlDE(z.protein || 0)} g P · ${z.offen ? 'mind. ' : ''}${eur(z.kosten || 0)}</span></div>
+      <div class="klein">${z.vorlagen.map(nameVon).map(esc).join(' · ') || '–'}</div><div class="leise klein">${esc(z.grund)}</div></li>`).join('')}</ul>
+      <p class="klein"><b>Woche: ${vs.plan.some(z => z.offen) ? 'mind. ' : ''}${eur(vs.plan.reduce((a, z) => a + (z.kosten || 0), 0))}</b> · Ziel je Tag ${zahlDE(vs.K0)} kcal (±5 %) und ≥ ${zahlDE(vs.P0)} g Protein · ${vs.nur ? 'nur REWE' : 'günstigster Händler'}</p>
+      <div class="knopfreihe"><button class="haupt" data-a="wf-uebernehmen">Übernehmen (als Plan)</button><button class="still" data-a="wf-verwerfen">Verwerfen</button></div><p class="leise klein">Übernehmen legt geplante Einträge an – Rückgängig ist möglich. Gezählt wird erst, wenn du am Tag „✓ gegessen“ bestätigst.</p>`) : ''}</details>`;
+}
+document.addEventListener('submit', ev => { const f = ev.target; if (f.id !== 'wf-form') return; ev.preventDefault();
+  const o = { erlaubt: [...f.querySelectorAll('input[name=vorlage]:checked')].map(x => x.value), maxWdh: Number(f.max.value) || 3, nurRewe: f.preise.value === 'r', shakeNurTraining: f.shake.checked };
+  wfVorschlag = wocheFuellen(o); aendere(null, d => { d.einstellungen.woche_fuellen = o; }); });
+
+/* ---------- Ereignisse 2.32 ---------- */
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
+  if (a === 'preis-dlg') { ev.preventDefault(); preisDlgOeffnen(b.dataset.t, v); }
+  else if (a === 'produkt-wie-zutat') { const f = document.getElementById('produkt-form'); if (!f) return; const z = K.zutaten.find(x => x.name.toLowerCase() === f.wie_zutat.value.trim().toLowerCase()); if (!z || !Object.keys(z.bls || {}).length) { toast('Bitte eine Zutat aus der Liste wählen (mit Nährwerten)'); return; }
+    const n = lebensmittelEintrag(z, 100, f.bezug.value === '100ml' ? 'ml' : 'g').naehr; PRODUKT_NAEHR.forEach(([k]) => { if (f['n_' + k] && n[k] != null) f['n_' + k].value = Math.round(n[k] * 10) / 10; }); f.etikett_fehlt.value = '1'; if (!f.zutat_name.value) f.zutat_name.value = z.name;
+    const info = document.getElementById('wie-zutat-info'); if (info) info.textContent = `Vorläufig: allgemeine Werte von „${z.name}“ übernommen – wird als „Etikett fehlt“ gespeichert. Mit dem Etikett ersetzen, sobald möglich.`; }
+  else if (a === 'preis-dlg-zu') { const dlg = document.getElementById('preis-dlg'); if (dlg && dlg.open) dlg.close(); preisZiel = null; }
+  else if (a === 'tb-teil') { const m = arr(D.mahlzeiten).find(x => x.id === v); const e = m && m.eintraege[Number(b.dataset.i)]; if (!e) return; aendere(`${kurztitel(e.titel)} eingetragen`, d => { d.tagebuch.push(eintragKopie(e, tbDatum || heute(), tbSlot || eintragSlot(e))); }); }
+  else if (a === 'tb-heute-planen') { const an = b.checked; aendere(an ? 'Heute planen: Neues wird als geplant eingetragen' : 'Heute planen aus', d => { d.einstellungen.heute_planen = an ? heute() : null; }); }
+  else if (a === 'wf-verwerfen') { wfVorschlag = null; route(); }
+  else if (a === 'wf-uebernehmen') { const vs = wfVorschlag; if (!vs || !vs.plan) return; const n = vs.plan.reduce((s, z) => s + z.vorlagen.length, 0);
+    aendere(`${n} Vorlagen auf ${vs.plan.filter(z => z.vorlagen.length).length} Tage geplant – Rückgängig möglich`, d => { vs.plan.forEach(z => z.vorlagen.forEach(id => { const m = arr(d.mahlzeiten).find(x => x.id === id); if (!m) return;
+      m.eintraege.forEach(e => { const x = eintragKopie(e, z.tag, m.slot || eintragSlot(e)); x.geplant = true; x.quelle_plan = 'woche-fuellen'; d.tagebuch.push(x); }); })); }); wfVorschlag = null; }
+  else if (a === 'ek-preis-zurueck') { ekPreisAbfrage = false; route(); }
+  else if (a === 'ek-plan-gekauft-ohne') { ekPlanGekauftAnwenden(null); }
+}, true);
+/* ---------- Nach dem Einkauf: Preise je abgehaktem Posten (vorbelegt mit dem letzten Preis – nur Abweichungen tippen) ---------- */
+let ekPreisAbfrage = false;
+function ekPreisAbfrageHtml(posten) {
+  const h = (D.preise_einst || {}).letzter_haendler || 'rewe';
+  return `<form id="ek-preis-form" class="flaeche"><h3 style="margin-top:0">Preise vom Einkauf (optional)</h3><p class="leise klein">Vorbelegt mit dem letzten Preis – nur abweichende Preise ändern. Leere Felder werden nicht gespeichert.</p>
+    <label class="feld"><span>Händler</span><select name="haendler">${HAENDLER_WAHL.map(([k, n]) => `<option value="${k}" ${k === h ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <ul class="eintraege">${posten.map(p => `<li><span>${esc(p.name)}<br><span class="leise klein">${p.preis ? `zuletzt ${eur(p.preis.preis)} / ${zahlDE(p.preis.packung)} ${esc(p.einheit)}` : 'noch kein Preis'}</span></span><span class="tz-aktion"><label class="feld"><span class="sr-only">Preis ${esc(p.name)}</span><input type="text" inputmode="decimal" data-ek-preis="${esc(p.key)}" value="${p.preis ? zahlDE(p.preis.preis, 2) : ''}" placeholder="€" style="width:5em"></label><label class="feld"><span class="sr-only">Packung</span><input type="text" inputmode="decimal" data-ek-pack="${esc(p.key)}" value="${esc(p.preis ? p.preis.packung : Math.round(p.fehlt))}" style="width:4.5em"></label><span class="einh">${esc(p.einheit)}</span></span></li>`).join('')}</ul>
+    <div class="knopfreihe"><button class="haupt" type="submit">In den Vorrat + Preise speichern</button><button type="button" data-a="ek-plan-gekauft-ohne">Ohne Preise übernehmen</button><button type="button" class="still" data-a="ek-preis-zurueck">Zurück</button></div></form>`;
+}
+function ekPlanGekauftAnwenden(form) {
+  const posten = planEinkauf().liste.filter(p => D.einkauf.abgehakt[p.key]); if (!posten.length) { ekPreisAbfrage = false; route(); return; }
+  const neuePreise = []; if (form) { const h = form.haendler.value;
+    posten.forEach(p => { const el = form.querySelector(`[data-ek-preis="${CSS.escape(p.key)}"]`), pk = form.querySelector(`[data-ek-pack="${CSS.escape(p.key)}"]`); const pr = dezimal(el && el.value), pa = dezimal(pk && pk.value); if (!(pr > 0) || !(pa > 0)) return;
+      if (p.preis && Math.abs(p.preis.preis - pr) < 0.005 && p.preis.packung === pa && p.preis.datum === heute()) return;
+      const info = p.lebensmittel ? { ref: 'lm:' + p.lebensmittel, zutat: p.zutat, name: p.preis && p.preis.name || p.name } : p.produkt ? { ref: 'prod:' + p.produkt, zutat: p.zutat, name: p.preis && p.preis.name || p.name } : { ref: null, zutat: p.zutat, name: p.preis && p.preis.name || p.name };
+      if (!info.zutat && !info.ref) return; neuePreise.push(preisEintragNeu(info, { haendler: h, preis: pr, packung: pa, einheit: p.einheit === 'ml' ? 'ml' : 'g', quelle: 'Einkauf (Kassenbon/Regal)' })); });
+    D.preise_einst = Object.assign({}, D.preise_einst, { letzter_haendler: h }); }
+  const ohneZutat = posten.filter(p => !p.zutat); ekPreisAbfrage = false;
+  aendere(`${posten.length - ohneZutat.length} Posten in den Vorrat übernommen${neuePreise.length ? ` · ${neuePreise.length} ${neuePreise.length === 1 ? 'Preis' : 'Preise'} gespeichert` : ''}${ohneZutat.length ? ` · ${ohneZutat.length} ohne Zutatenbezug nur abgehakt` : ''}`, d => {
+    d.preise = arr(d.preise); neuePreise.forEach(p => d.preise.push(p));
+    posten.forEach(p => { if (p.zutat) d.vorrat.push({ id: uid('vor'), zutat: p.zutat, produkt: p.produkt || p.lebensmittel || undefined, menge: Math.round(p.preis && p.packungen ? p.packungen * p.preis.packung : p.fehlt), einheit: p.einheit, lagerort: typeof lagerortFuer === 'function' ? lagerortFuer(p.zutat) : undefined, mhd: null, verbrauchsdatum: null, prioritaet: 'normal', geoeffnet: false, erfasst: heute(), quelle: 'einkauf-plan' }); delete d.einkauf.abgehakt[p.key]; }); });
+}
+document.addEventListener('submit', ev => { if (ev.target.id !== 'ek-preis-form') return; ev.preventDefault(); ekPlanGekauftAnwenden(ev.target); });
