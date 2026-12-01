@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612012029 */
+/* Fitomat-Build 202612012122 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -422,7 +422,7 @@ function anpassStart(rid, i) {
   anpassDialog = { rid, i, neu: z.menge, option: kompMoeglich ? 'komponenten' : 'alle', portionenArt: kompMoeglich ? 'groesser' : 'mehr', portionen: Number(r.meta.portionen), manuell: {} };
   route(); const el = $('#anp-panel'); if (el) { el.scrollIntoView({ block: 'start' }); const inp = $('#anp-neu'); if (inp) inp.select(); }
 }
-function anpassVorschauNeu() { const r = R[anpassDialog.rid]; const el = $('#anp-vorschau'); if (el) el.innerHTML = anpassVorschauHtml(r); }
+function anpassVorschauNeu() { if (typeof zeigerAktiv !== 'undefined' && zeigerAktiv) return nachTipp(anpassVorschauNeu); if (!anpassDialog) return; const r = R[anpassDialog.rid]; const el = $('#anp-vorschau'); if (el) el.innerHTML = anpassVorschauHtml(r); }
 function anpassUebernehmen() {
   const r = R[anpassDialog.rid]; const v = anpassVorschau(r); if (!v) { toast('Bitte eine gültige Menge eingeben'); return; }
   const rid = r.id; const z = r.zutaten[anpassDialog.i];

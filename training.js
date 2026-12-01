@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612012029 */
+/* Fitomat-Build 202612012122 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -581,7 +581,7 @@ function tauschUnterschied(vonId, nachId) {
   if (istTechnik(b)) t.push('Technikübung – kaum Muskelaufbaureiz für Geübte');
   return t.length ? `Getauscht: ${a.name} → ${b.name}. Nicht gleichwertig: ${t.join('; ')}. Das Wochenvolumen oben ist schon angepasst.` : `Getauscht: ${a.name} → ${b.name} (gleiches Muster, gleiche Hauptmuskeln).`;
 }
-function entwurfNeuZeichnen() { const el = $('#tr-entwurf'); if (!el) { route(); return; } el.outerHTML = entwurfHtml(); }
+function entwurfNeuZeichnen() { if (typeof zeigerAktiv !== 'undefined' && zeigerAktiv) return nachTipp(entwurfNeuZeichnen); const el = $('#tr-entwurf'); if (!el) { route(); return; } el.outerHTML = entwurfHtml(); }
 function entwurfZahlAktualisieren(ei) {
   const ew = trPlanEntwurf; const c = trDaten().einrichtung || {}; const e = ew.einheiten[ei]; const m = $(`[data-te-min="${ei}"]`);
   if (m && e) m.innerHTML = `ca. ${Math.round(einheitSek(e.uebungen) / 60)} Min. · ${e.uebungen.length} Übung${e.uebungen.length === 1 ? '' : 'en'}${c.minuten && einheitSek(e.uebungen) > c.minuten * 60 + 120 ? ` · <b>länger als ${esc(c.minuten)} Min.</b>` : ''}`;
@@ -1257,8 +1257,12 @@ function trSeitenZeileHtml(u, ui, s, si, l) {
     <td><button class="klein ${s.erledigt ? '' : 'haupt'}" data-a="tr-satz-ok" data-u="${ui}" data-s="${si}" aria-label="Satz ${s.erledigt ? 'wieder öffnen' : 'abschließen (beide Seiten)'}">${s.erledigt ? ico('haken', 'klein') : '<span class="tr-ok-text">fertig</span>'}</button></td></tr>`;
 }
 // Steuerzeile für einseitige Übungen (Tabelle und geführter Modus): Reihenfolge, Seitenpause, Gewichtsbezug
-function seitenSteuerHtml(u, ui) {
+function seitenSteuerHtml(u, ui, gefuehrt) {
   const [a1, b1] = seitenFolge(u); const sek = Number(u.seiten_pause_s) || 30;
+  // 2.35 geführt: Reihenfolge und Erklärung eingeklappt (Seitenwechsel-Knopf steht in der Aktionsleiste)
+  if (gefuehrt) return `<details class="fz-optional klein"><summary>Seiten: ${SEITE_NAME[a1]} zuerst, ${sek} s Wechsel <span class="leise">(ändern, Erklärung)</span></summary>
+    <p style="margin:.3em 0"><button class="klein still" data-a="tr-seite-start" data-u="${ui}" aria-label="Reihenfolge der Seiten wechseln">${SEITE_NAME[a1]} zuerst ⇄</button></p>
+    <p class="leise klein" style="margin:.2em 0 .5em">Gewicht: ${esc(gewichtSeiteText(ueb(u.uebung)))}. Ein Satz = beide Seiten; „⏱ ${SEITE_K[a1]}→${SEITE_K[b1]}“ startet nach ${SEITE_NAME[a1]} ${sek} s Seitenwechsel, die Satzpause${u.pause_s ? ` (${zahlDE(u.pause_s / 60, 1)} Min.)` : ''} folgt nach ${SEITE_NAME[b1]}. Aufwärmsätze gelten für beide Seiten.</p></details>`;
   return `<div class="tr-seiten-steuer klein"><span>Reihenfolge: <button class="klein still" data-a="tr-seite-start" data-u="${ui}" aria-label="Reihenfolge der Seiten wechseln">${SEITE_NAME[a1]} zuerst ⇄</button></span>
     <button class="klein" data-a="tr-seiten-pause" data-u="${ui}">⏱ ${SEITE_NAME[a1]} fertig – ${sek} s Seitenwechsel</button></div>
     <p class="leise klein" style="margin:.2em 0 .5em">Gewicht: ${esc(gewichtSeiteText(ueb(u.uebung)))}. Ein Satz = beide Seiten; die Satzpause${u.pause_s ? ` (${zahlDE(u.pause_s / 60, 1)} Min.)` : ''} folgt nach ${SEITE_NAME[b1]}. Aufwärmsätze gelten für beide Seiten.</p>`;
@@ -1381,14 +1385,18 @@ function trEntwurf(e, f) {
   const rirVor = zr == null ? null : Number(zr) >= 4 ? '4+' : Number(zr);
   return { key, kg: so.kg, wdh: so.wdh, rir: rirVor, rir_vorbelegt: rirVor != null, technik: '', gefuehl: '', beschwerde: false, beschwerde_text: '', beschwerde_seite: '', getrennt, umfang: 'beide', kgL: sv('l', 'kg'), wdhL: sv('l', lk), kgR: sv('r', 'kg'), wdhR: sv('r', lk), rirL: null, rirR: null };
 }
+// 2.35: Platzhalter wie „(Gerät nicht angegeben)“ aus der Plan-Variante nicht im geführten Satz zeigen (der Hinweis steht darunter)
+const varianteText = v => String(v || '').replace(/\s*\((Gerät|Geraet) nicht angegeben\)/gi, '').trim();
+// Zahl mit Komma anzeigen (Textfeld mit Zahlentastatur statt type=number, das auf manchen Geräten „12.5“ zeigt)
+const kommaZahl = w => w === '' || w == null ? '' : String(w).replace('.', ',');
 function stepperHtml(id, label, wert, schritt, einheit) {
-  return `<div class="fz-feld"><label for="${id}">${label}${einheit ? ` <span class="leise">(${esc(einheit)})</span>` : ''}</label><div class="fz-stepper"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${-schritt}" aria-label="${label} verringern">−</button><input id="${id}" data-tr-f-feld="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(wert ?? '')}"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${schritt}" aria-label="${label} erhöhen">+</button></div></div>`;
+  return `<div class="fz-feld"><label for="${id}">${label}${einheit ? ` <span class="leise">(${esc(einheit)})</span>` : ''}</label><div class="fz-stepper"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${-schritt}" aria-label="${label} verringern">−</button><input id="${id}" data-tr-f-feld="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(kommaZahl(wert))}"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${schritt}" aria-label="${label} erhöhen">+</button></div></div>`;
 }
 // 2.34: RIR direkt unter Gewicht/Wdh. (ohne Scrollen sichtbar). Vorbelegtes Ziel nur umrandet („Ziel“), nicht gefüllt –
 // erst ein Tipp bestätigt; gespeichert wird zusätzlich rir_bestaetigt (true/false), Vorschläge werten nur bestätigte RIR.
 function rirWahlHtml(ent, lrModus) {
   const vor = ent.rir_vorbelegt && ent.rir != null && ent.rir !== '';
-  return `<p class="klein fz-label fz-rir-label"><b>RIR</b> <span class="leise">Wdh. in Reserve${vor ? ` · Ziel ${esc(ent.rir)} markiert – tippe, wie es war` : ''}${lrModus ? ' · beide Seiten' : ''}</span></p>
+  return `<p class="klein fz-label fz-rir-label"><b>RIR</b> <span class="leise">${vor ? `Ziel ${esc(ent.rir)} umrandet – tippe, wie es war` : 'Wdh. in Reserve'}</span></p>
     <div class="fz-chips fz-rir" role="group" aria-label="RIR – Wiederholungen in Reserve">${[['', '?', 'unbekannt'], ...RIR_CHIPS.map(x => [x, x, 'RIR ' + x])].map(([k, n, al]) => { const gleich = String(ent.rir ?? '') === String(k);
       const ziel = vor && gleich; return `<button type="button" class="filterchip${ziel ? ' ziel' : ''}" data-a="tr-f-wert" data-feld="rir" data-v="${esc(k)}" aria-pressed="${gleich && !vor}" aria-label="${esc(al)}${ziel ? ' (Ziel, noch nicht bestätigt)' : ''}">${esc(n)}</button>`; }).join('')}</div>`;
 }
@@ -1429,6 +1437,7 @@ function trFuehrungHtml() {
   const weitere = `<details class="fz-mehr"><summary>Weitere Aktionen</summary><div class="fz-aktionen">
     ${f.letzter ? `<button data-a="tr-f-korr">Letzten Satz korrigieren</button>` : ''}
     <button data-a="tr-f-satz-plus">Zusätzlicher Satz</button>
+    ${f.phase === 'satz' && e.uebungen[f.ui] && e.uebungen[f.ui].je_seite ? '<button data-a="tr-f-skip-satz">Diesen Satz überspringen (zählt nicht)</button>' : ''}
     <button data-a="tr-f-skip-uebung">Übung überspringen</button>
     <button data-a="tr-f-uebersicht">Übersicht aller Übungen</button>
     <a class="knopf" href="#/training/uebung/${esc((e.uebungen[f.ui] || {}).uebung || '')}">Verlauf dieser Übung</a>
@@ -1457,7 +1466,7 @@ function trFuehrungHtml() {
         ${block && block.einstellung ? `<p class="klein"><b>Einstellung:</b> ${inline(String(block.einstellung))}</p>` : ''}${wechsel ? anleitungsKnopf('tr', nu.uebung, nu.variante, true) : ''}</section>` : '<p>Das war der letzte Satz.</p>'}
       <label class="klein"><input type="checkbox" data-tr-einst="auto_weiter" ${trDaten().einstellungen.auto_weiter !== false ? 'checked' : ''}> Nach Ablauf automatisch zur Ansicht des nächsten Satzes wechseln</label>
       ${weitere}</div>`; }
-  if (f.si === -1) return `<div class="fz">${uebersicht}${kopf}<h1 class="fz-titel">${esc(info.name)}</h1>${u.variante ? `<p class="fz-var">${esc(u.variante)}</p>` : ''}
+  if (f.si === -1) return `<div class="fz">${uebersicht}${kopf}<h1 class="fz-titel">${esc(info.name)}</h1>${u.variante && varianteText(u.variante) ? `<p class="fz-var">${esc(varianteText(u.variante))}</p>` : ''}
     <div class="hinweis"><b>Satzanzahl offen.</b> In deinem Plan war für diese Übung keine Satzanzahl angegeben. Wie viele Arbeitssätze heute?</div>
     <div class="fz-chips">${[1, 2, 3, 4].map(x => `<button class="filterchip fz-gross" data-a="tr-f-saetze" data-v="${x}">${x}</button>`).join('')}</div>
     <label class="klein"><input type="checkbox" id="fz-saetze-merken" checked> Auch im Plan speichern (sonst nur für heute)</label>${weitere}</div>`;
@@ -1470,17 +1479,18 @@ function trFuehrungHtml() {
   const punkte = `<div class="fz-satzpunkte" aria-label="${esc(satzLabel(u, f.si))}">${u.saetze.map((x, i) => `<i class="${x.art === 'aufwaerm' ? 'a ' : ''}${x.erledigt ? 'fertig' : i === f.si ? 'jetzt' : ''}"></i>`).join('')}</div>`;
   const zielKg = so.kg !== '' ? zahlDE(Number(so.kg), 2) + ' kg' : istZeit(u) ? '' : 'Gewicht frei';
   return `<div class="fz">${uebersicht}${kopf}
-    <h1 class="fz-titel">${esc(info.name)}</h1>${u.variante ? `<p class="fz-var">${esc(u.variante)}</p>` : ''}
+    <h1 class="fz-titel">${esc(info.name)}</h1>${u.variante && varianteText(u.variante) ? `<p class="fz-var">${esc(varianteText(u.variante))}</p>` : ''}
     <div class="fz-zeile"><span class="fz-satz">${esc(satzLabel(u, f.si))}</span>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
     ${punkte}
     <div class="fz-ziel"><span class="leise">Ziel</span><b>${esc([zielKg, istZeit(u) ? (so.ziel || '') : (so.ziel ? '× ' + so.ziel : '')].filter(Boolean).join(' '))}</b><span class="leise">${u.je_seite ? 'je Seite' : ''}${so.rir ? `${u.je_seite ? ' · ' : ''}RIR ${esc(so.rir)}` : ''}</span></div>
     <div class="fz-eingabe"><p class="fz-ist">Tatsächlich – bestätigen oder ändern:</p>
-      ${lrModus ? `${seitenSteuerHtml(u, f.ui)}<p class="klein fz-label"><b>Absolviert</b></p>${chipsHtml('umfang', [['beide', 'beide Seiten'], ['l', 'nur links'], ['r', 'nur rechts']], ent.umfang || 'beide')}
-        ${(ent.umfang || 'beide') === 'beide' ? `<label class="klein"><input type="checkbox" data-a="tr-f-getrennt" ${ent.getrennt ? 'checked' : ''}> Seiten unterschiedlich (Gewicht, ${istZeit(u) ? 'Sekunden' : 'Wdh. oder RIR'})</label>` : ''}` : ''}
       ${lrGetrennt ? `<div class="fz-seiten">${seitenFolge(u).filter(x => (ent.umfang || 'beide') === 'beide' || ent.umfang === x).map(x => { const X = x.toUpperCase(); return `<div><b>${SEITE_NAME[x][0].toUpperCase() + SEITE_NAME[x].slice(1)}</b>${stepperHtml('fz-kg' + X, istZeit(u) ? 'Zusatzgewicht' : 'Gewicht', ent['kg' + X], schritt)}${stepperHtml('fz-wdh' + X, istZeit(u) ? 'Sekunden' : 'Wdh.', ent['wdh' + X], istZeit(u) ? 5 : 1)}${istZeit(u) ? '' : `<p class="klein fz-label"><b>RIR ${SEITE_K[x]}</b></p>${chipsHtml('rir' + X, RIR_CHIPS.map(r => [r, r]), ent['rir' + X], '?')}`}</div>`; }).join('')}</div>`
         : `<div class="fz-paar fz-paar-zwei">${stepperHtml('fz-kg', 'Gewicht', ent.kg, schritt, so.einheit)}${istZeit(u) ? stepperHtml('fz-wdh', u.je_seite ? 'Sekunden je Seite' : 'Sekunden gehalten', ent.wdh, 5) : stepperHtml('fz-wdh', u.je_seite ? 'Wdh. je Seite' : 'Wiederholungen', ent.wdh, 1)}</div>`}
       ${istZeit(u) ? '<p class="leise klein fz-label">Bei Halteübungen gibt es keine RIR-Angabe: Halte nur so lange, wie die Ausführung sauber bleibt. Variante und Zusatzgewicht werden getrennt gespeichert.</p>' : ''}
       ${s.art === 'arbeit' && !istZeit(u) && !lrGetrennt ? rirWahlHtml(ent, lrModus) : ''}
+      ${lrModus ? `<div class="fz-seiten-opt"><p class="klein fz-label"><b>Absolviert</b></p>${chipsHtml('umfang', [['beide', 'beide Seiten'], ['l', 'nur links'], ['r', 'nur rechts']], ent.umfang || 'beide')}
+        ${(ent.umfang || 'beide') === 'beide' ? `<label class="klein"><input type="checkbox" data-a="tr-f-getrennt" ${ent.getrennt ? 'checked' : ''}> Seiten unterschiedlich (Gewicht, ${istZeit(u) ? 'Sekunden' : 'Wdh. oder RIR'})</label>` : ''}
+        ${seitenSteuerHtml(u, f.ui, true)}</div>` : ''}
       ${s.art !== 'arbeit' ? '' : so.letzter ? `<p class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</p>` : so.letzte ? `<p class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</p>` : ''}
       <p class="leise klein fz-herkunft">${esc(so.herkunft || (istZeit(u) ? 'Haltezeit selbst wählen – nur so lange die Ausführung sauber bleibt' : so.kg === '' ? 'Kein Startwert – Gewicht selbst wählen' : ''))} · ${esc(so.einheit)}${/kabel/.test(arr(info.geraet).join()) ? ' · Kabelgewichte nur am selben Turm vergleichen' : ''}</p>
       ${hinw.length ? `<p class="hinweis klein">${hinw.map(esc).join('<br>')}</p>` : ''}${vsKurz}
@@ -1496,7 +1506,7 @@ function trFuehrungHtml() {
         <label class="klein fz-label"><input type="checkbox" data-a="tr-f-beschwerde" ${ent.beschwerde ? 'checked' : ''}> Schmerzen oder Beschwerden in diesem Satz</label>
         ${ent.beschwerde ? `${lrModus ? `<p class="klein fz-label"><b>Seite</b></p>${chipsHtml('beschwerde_seite', [['l', 'links'], ['r', 'rechts'], ['beide', 'beide']], ent.beschwerde_seite, '–')}` : ''}<label class="feld"><span>Was und wo?</span><input data-tr-f-feld="beschwerde_text" value="${esc(ent.beschwerde_text || '')}"></label><p class="hinweis warn klein">Nicht durchziehen: Übung beenden, leichter oder eine schmerzfreie Alternative wählen. Halten Beschwerden an, ärztlich oder physiotherapeutisch abklären lassen. Bei Beschwerden schlägt die App keine Steigerung vor.</p>` : ''}</details>
     </div>
-    <div class="aktionsleiste"><button class="haupt fz-ok" data-a="tr-f-ok" data-k="${esc(ent.key)}">${ico('haken', 'klein')} Satz bestätigen</button><button class="still" data-a="tr-f-skip-satz" aria-label="Diesen Satz überspringen – zählt nicht">Überspringen</button></div>
+    <div class="aktionsleiste"><button class="haupt fz-ok" data-a="tr-f-ok" data-k="${esc(ent.key)}">${ico('haken', 'klein')} Satz bestätigen</button>${lrModus ? (() => { const [a1, b1] = seitenFolge(u); const sek = Number(u.seiten_pause_s) || 30; return `<button class="fz-seitenwechsel" data-a="tr-seiten-pause" data-u="${f.ui}" aria-label="${SEITE_NAME[a1]} fertig – ${sek} Sekunden Seitenwechsel, dann ${SEITE_NAME[b1]}">⏱ ${SEITE_K[a1]}→${SEITE_K[b1]}</button>`; })() : `<button class="still" data-a="tr-f-skip-satz" aria-label="Diesen Satz überspringen – zählt nicht">Überspringen</button>`}</div>
     ${weitere}</div>`;
 }
 function trFEntwurfLesen(f) {
@@ -1520,7 +1530,7 @@ document.addEventListener('click', ev => {
     if (a === 'tr-f-beschwerde') { trSpeichernStill(() => { f.entwurf = Object.assign(trEntwurf(e, f), ent, { beschwerde: b.checked }); }); route(); }
     return; }
   switch (a) {
-    case 'tr-f-plus': { const el = document.getElementById(b.dataset.feld); if (!el) return; const alt = Number(String(el.value).replace(',', '.')) || 0; el.value = Math.max(0, Math.round((alt + Number(b.dataset.d)) * 100) / 100); el.dispatchEvent(new Event('input', { bubbles: true })); break; }
+    case 'tr-f-plus': { const el = document.getElementById(b.dataset.feld); if (!el) return; const alt = Number(String(el.value).replace(',', '.')) || 0; el.value = kommaZahl(Math.max(0, Math.round((alt + Number(b.dataset.d)) * 100) / 100)); el.dispatchEvent(new Event('input', { bubbles: true })); break; }
     case 'tr-f-wert': { const feld = b.dataset.feld; const val = b.dataset.v === '' ? null : b.dataset.v;
       if (feld === 'k-rir') { f.korrektur.rir = val == null ? '' : val; } else trSpeichernStill(() => { f.entwurf = Object.assign(trEntwurf(e, f), trFEntwurfLesen(f), { [feld]: val }, feld === 'rir' ? { rir_vorbelegt: false } : {}); });
       b.parentElement.querySelectorAll('.filterchip').forEach(c => { c.setAttribute('aria-pressed', String(c === b)); c.classList.remove('ziel'); });
@@ -1935,7 +1945,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const el = ev.target; const d = el.dataset || {};
-  if (d.trBib && d.trBib !== 'q') { trBib[d.trBib] = el.value; const li = $('#tr-bib-liste'); if (li) li.innerHTML = trBibListe(); return; }
+  if (d.trBib && d.trBib !== 'q') { trBib[d.trBib] = el.value; const neu = () => { const li = $('#tr-bib-liste'); if (li) li.innerHTML = trBibListe(); }; if (typeof nachTipp === 'function') nachTipp(neu); else neu(); return; }
   if (d.trMethode) { aendere(null, () => { const s = trEinheit().uebungen[Number(d.u)].saetze[Number(d.s)]; if (el.value) s.methode = el.value; else { delete s.methode; delete s.stufen; delete s.teil_wdh; } }); return; }
   if (d.trRCheck === 'zeit') { const rid = location.hash.split('/')[3]; aendere(null, () => { const x = trDaten().routinen.find(r => r.id === rid).uebungen[Number(d.i)]; x.messung = el.checked ? 'zeit' : 'wdh'; }); return; }
   if (d.trRCheck) { const rid = location.hash.split('/')[3]; trSpeichernStill(() => { trDaten().routinen.find(r => r.id === rid).uebungen[Number(d.i)][d.trRCheck] = el.checked; }); return; }

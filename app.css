@@ -1050,3 +1050,20 @@ button, .knopf { font-weight: 550; }
 .korb-liste li { grid-template-columns: 1fr; }
 .korb-liste li > span:last-child { justify-content: flex-start; flex-wrap: wrap; }
 .gericht-karte { margin: 0 0 var(--s3); }
+/* 2.35 */
+.hm-offen { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--linie); color: var(--leise); }
+.hm-offen button.still { min-height: 44px; padding: 0 6px; }
+.heute-gestern { border-left: 3px solid var(--bernstein); }
+.aktionsleiste > .fz-seitenwechsel { min-width: 72px; min-height: 52px; font-weight: 700; font-size: 1rem; }
+.fz-seiten-opt { margin-top: 6px; }
+.fz-rir-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* niedrige Bildschirme (z. B. iPhone SE/8, 667 px): kompakter, damit Gewicht, Wdh. und RIR über der Aktionsleiste bleiben */
+@media (max-height: 720px) {
+  .fz .fz-titel { font-size: 1.35rem; line-height: 1.15; }
+  .fz .fz-var { margin: 0; }
+  .fz .fz-ist { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .fz .fz-zeile { margin: 4px 0; }
+  .fz .fz-ziel b { font-size: 1.3rem; }
+  .fz .fz-kopf { margin: 0; }
+}
+.fz-seiten-opt .fz-chips { margin-bottom: 4px; }

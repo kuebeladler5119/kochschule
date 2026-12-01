@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.34.0';
-const APP_BUILD = '202612012029';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.35.0';
+const APP_BUILD = '202612012122';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -139,6 +139,7 @@ function aendere(text, fn, { neuZeichnen = true } = {}) {
   /* Erfolg erst melden, wenn die Ansicht tatsächlich aufgebaut wurde (route() liefert false bei einem Darstellungsfehler) */
   const ok = neuZeichnen ? route() !== false : true;
   if (text && ok && !speicherFehler) toast(text, true);
+  if (typeof ersetzenPruefen === 'function') ersetzenPruefen(vorherIds);
 }
 function rueckgaengig() { const s = undoStapel.pop(); if (!s) return; D = JSON.parse(s); speichern(); toast('Rückgängig gemacht'); route(); }
 
@@ -454,7 +455,18 @@ document.addEventListener('change', ev => { const b = ev.target; if (!b.dataset 
   try { if (b.checked) localStorage.removeItem(INTRO_AUS); else localStorage.setItem(INTRO_AUS, '1'); } catch (e) { /* */ } toast(b.checked ? 'Start-Animation an' : 'Start-Animation aus'); });
 function farbeSetzen(f) { try { if (f === 'system') localStorage.removeItem(FARBE_SPEICHER); else localStorage.setItem(FARBE_SPEICHER, f); } catch (e) { /* privates Fenster: gilt bis zum Schließen */ } farbeAnwenden(f); }
 farbeAnwenden(farbeWahl());
+/* 2.35: Nie mitten in einem Tipp neu zeichnen. Ändert man ein Feld und tippt direkt auf einen Knopf, feuert „change“ (beim Verlassen
+   des Felds) zwischen Finger-runter und Klick. Würde die Ansicht dann neu gezeichnet, ginge der Klick ins Leere (Knopf ersetzt).
+   Solange ein Zeiger gedrückt ist, wird das Neuzeichnen bis direkt nach dem Klick aufgeschoben; Tastatur/„Fertig“ zeichnen sofort. */
+let zeigerAktiv = false, zeigerWarte = [], zeigerTimer = null;
+function nachTipp(fn) { if (!zeigerAktiv) return fn(); if (!zeigerWarte.includes(fn)) zeigerWarte.push(fn); }
+function zeigerFrei() { zeigerAktiv = false; clearTimeout(zeigerTimer); const l = zeigerWarte; zeigerWarte = []; l.forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
+document.addEventListener('pointerdown', () => { zeigerAktiv = true; clearTimeout(zeigerTimer); zeigerTimer = setTimeout(zeigerFrei, 2500); }, true);
+document.addEventListener('pointerup', () => { clearTimeout(zeigerTimer); zeigerTimer = setTimeout(zeigerFrei, 500); }, true);
+document.addEventListener('pointercancel', () => zeigerFrei(), true);
+document.addEventListener('click', () => { if (!zeigerAktiv && !zeigerWarte.length) return; zeigerAktiv = false; setTimeout(zeigerFrei, 0); }, true);
 function route() {
+  if (zeigerAktiv) { nachTipp(route); return; }
   rezepteAktualisieren();   // angepasste Mengen (nur für diesen Kochvorgang) wirken überall über R
   const h = location.hash.replace(/^#\/?/, '') || 'heute';   // 2.33: Startseite „Heute“
   const [seite, a, b] = h.split('/');
