@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011647 */
+/* Fitomat-Build 202612011715 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -142,6 +142,85 @@ function einkaufKostenHtml(liste) {
   const summe = mit.reduce((s, i) => s + i.kosten, 0);
   return `<p class="klein">Ungefähre Kosten für ${mit.length} von ${liste.length} Posten: <b>${summe.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</b> – aus deinen gespeicherten Preisen (mit Datum), ganze Packungen. Für die übrigen Posten ist kein Preis hinterlegt.</p>`;
 }
+
+/* ---------- Einkauf aus dem Essensplan (2.30): geplante Tagebuch-Einträge der nächsten Tage → Mengen, Packungen, Kosten ----------
+   Nur geplante (noch nicht bestätigte) Einträge ab heute. Rezepte werden in Zutaten zerlegt, Restportionen und freie Einträge brauchen keinen Einkauf.
+   Vorrat wird abgezogen, wo Zutat und Einheit passen. Preise: eigenes Produkt (Packung + Preis) vor Preisbestand; unbekannte Preise zählen nie als 0. */
+let ekPlanTage = 7;
+const PREIS_ALT_TAGE = 60;
+function planEinkauf(n = ekPlanTage) {
+  const h = heute(); const tage = new Set([...Array(n)].map((_, i) => plusTage(h, i)));
+  const posten = {}; const tageMitPlan = new Set(); let protein = 0, kcal = 0, eintraege = 0, ohneBezug = 0;
+  const add = (key, basis, menge, wo) => { const p = posten[key] || (posten[key] = Object.assign({ key, menge: 0, texte: [], rezepte: [], bedarf: 'notwendig' }, basis)); p.menge += menge; if (wo && !p.rezepte.includes(wo)) p.rezepte.push(wo); return p; };
+  const zutatPosten = (zid, einheit, menge, wo, extra = {}) => add('plan:z:' + zid + '|' + einheit, Object.assign({ zutat: zid, name: (Z[zid] || {}).name || zid, einheit }, extra), menge, wo);
+  D.tagebuch.filter(e => e.geplant && tage.has(e.datum)).forEach(e => {
+    eintraege++; tageMitPlan.add(e.datum); if (e.naehr) { protein += Number(e.naehr.protein) || 0; kcal += Number(e.naehr.kcal) || 0; }
+    const wo = kurztitel(e.titel || ''); const g = Number(e.gramm) || 0; const einh = e.einheit === 'ml' ? 'ml' : 'g';
+    if (e.rezept && R[e.rezept] && !e.restportion) { const r = R[e.rezept]; const f = faktor(r, Number(e.portionen) || 1);
+      r.zutaten.forEach(z => { if (!z.zutat || z.menge == null || z.bedarf === 'optional') return; const p = zutatPosten(z.zutat, z.einheit, z.menge * f, kurztitel(r.titel)); if (z.bedarf === 'grundvorrat') p.grundvorrat = true; else p.notwendigFest = true; }); return; }
+    if (e.zutat && g) { zutatPosten(e.zutat, einh, g, wo).notwendigFest = true; return; }
+    if (e.lebensmittel && g) { const l = (D.lebensmittel || []).find(x => x.id === e.lebensmittel);
+      if (l && l.zutat) { const p = zutatPosten(l.zutat, einh, g, wo); p.notwendigFest = true; if (!p.lebensmittel) p.lebensmittel = l.id; }
+      else add('plan:l:' + e.lebensmittel, { lebensmittel: e.lebensmittel, name: l ? [l.name, l.marke ? '(' + l.marke + ')' : ''].filter(Boolean).join(' ') : e.titel, einheit: einh }, g, wo); return; }
+    if (e.produkt && g) { const p = arr(K.produkte).find(x => x.id === e.produkt); add('plan:p:' + e.produkt, { produkt: e.produkt, zutat: p && p.zutat ? p.zutat : null, name: p ? [p.marke, p.name].filter(Boolean).join(' ') : e.titel, einheit: einh }, g, wo); return; }
+    ohneBezug++;
+  });
+  const liste = Object.values(posten).map(p => {
+    if (p.grundvorrat && !p.notwendigFest) p.bedarf = 'grundvorrat';
+    p.fehlt = p.menge;
+    if (p.zutat) { const v = vorratMenge(p.zutat); p.vorrat = v;
+      if (v.vorhanden && !v.unbekannt && vorratEinheit(p.zutat) === p.einheit) p.fehlt = Math.max(0, p.menge - v.menge); else if (v.vorhanden) p.pruefen = true; }
+    p.preis = planPreis(p);
+    if (p.preis) { const pr = p.preis; p.packungen = p.fehlt > 0 ? Math.ceil(p.fehlt / pr.packung - 1e-9) : 0; p.kosten = p.packungen * pr.preis; p.verbraucht = p.menge / pr.packung * pr.preis; p.rest = p.packungen * pr.packung - p.fehlt; }
+    return p;
+  }).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const mit = liste.filter(p => p.preis), ohne = liste.filter(p => !p.preis);
+  const zahlen = mit.filter(p => p.fehlt > 0).reduce((s, p) => s + p.kosten, 0), verbraucht = mit.reduce((s, p) => s + p.verbraucht, 0);
+  return { n, liste, mit, ohne, zahlen, verbraucht, tage: tageMitPlan.size, protein, kcal, eintraege, ohneBezug, alt: mit.filter(p => p.preis.alt).length };
+}
+// Preis je Posten: 1) eigenes Produkt mit Packung + Preis, 2) eigenes Produkt derselben Zutat, 3) Preisbestand (D.preise) für die Zutat
+function planPreis(p) {
+  const ausLm = l => l && Number(l.preis) > 0 && Number(l.packung) > 0 && (l.packung_einheit || 'g') === p.einheit ? { preis: Number(l.preis), packung: Number(l.packung), datum: l.preis_datum || null, haendler: l.haendler || '', name: [l.marke, l.name].filter(Boolean).join(' '), angebot: false } : null;
+  let x = p.lebensmittel ? ausLm((D.lebensmittel || []).find(l => l.id === p.lebensmittel)) : null;
+  if (!x && p.zutat) x = (D.lebensmittel || []).filter(l => l.zutat === p.zutat).map(ausLm).filter(Boolean).sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0] || null;
+  if (!x && p.zutat && typeof preisFuer === 'function') { const q = preisFuer(p.zutat, p.einheit); if (q) x = { preis: Number(q.preis), packung: Number(q.packung), datum: q.datum || null, haendler: q.haendler || '', name: q.name || '', angebot: !!q.angebot, umgerechnet: q.umgerechnet || '' }; }
+  if (!x) return null; x.tage = x.datum ? Math.max(0, -tageBis(x.datum)) : null; x.alt = x.tage == null || x.tage > PREIS_ALT_TAGE; return x;
+}
+const eur = x => x.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+function planEinkaufHtml() {
+  const e = planEinkauf(); const geplantIrgendwann = D.tagebuch.some(x => x.geplant && x.datum >= heute());
+  const chips = `<div class="chips-wrap" role="group" aria-label="Zeitraum">${[3, 7, 14].map(t => `<button class="filterchip klein" data-a="ek-plan-tage" data-v="${t}" aria-pressed="${ekPlanTage === t}">${t === 7 ? 'nächste 7 Tage' : t + ' Tage'}</button>`).join('')}</div>`;
+  if (!e.eintraege) return `<section class="karte ek ek-plan"><h2 style="margin-top:0">Aus deinem Essensplan</h2>${chips}<p class="leise klein">${geplantIrgendwann ? `In den nächsten ${e.n} Tagen ist nichts geplant.` : 'Noch nichts geplant.'} Plane Essen im <a href="#/tagebuch/${plusTage(heute(), 1)}">Tagebuch</a> (Pfeil zum nächsten Tag) – dann entsteht hier die Einkaufsliste mit Kosten.</p></section>`;
+  const offen = e.liste.filter(p => p.fehlt > 0 || p.pruefen); const da = e.liste.filter(p => !(p.fehlt > 0) && !p.pruefen);
+  const kaufen = offen.filter(p => p.bedarf !== 'grundvorrat'), grund = offen.filter(p => p.bedarf === 'grundvorrat');
+  const preisZeile = p => { const pr = p.preis; if (!pr) return '<span class="leise klein"> · kein Preis</span>';
+    return `<br><span class="klein">${p.packungen > 0 ? `${p.packungen} × ${fmtMenge(pr.packung, p.einheit)} ${esc(p.einheit)}${pr.name ? ' ' + esc(pr.name) : ''} · ${eur(p.kosten)}` : `verbraucht ca. ${eur(p.verbraucht)}`}${p.rest > 0.5 ? ` · Rest ca. ${fmtMenge(p.rest, p.einheit)} ${esc(p.einheit)}` : ''} · Preis ${pr.datum ? 'vom ' + esc(datumDE(pr.datum)) : 'ohne Datum'}${pr.haendler ? ', ' + esc(pr.haendler) : ''}${pr.angebot ? ' <span class="chip">Angebot</span>' : ''}${pr.alt ? ' <span class="chip warn">alt</span>' : ''}${pr.umgerechnet ? ' (' + esc(pr.umgerechnet) + ')' : ''}</span>`; };
+  const zeile = p => { const k = D.einkauf.abgehakt[p.key];
+    return `<li class="${k ? 'erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><span>${esc(p.name)}<br><span class="leise klein">${esc(p.rezepte.slice(0, 4).join(', '))}${p.rezepte.length > 4 ? ' …' : ''}${p.pruefen ? ' · im Vorrat, Menge prüfen' : ''}${p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? ` · ${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon da` : ''}</span>${preisZeile(p)}</span><span class="ekmenge">${fmtMenge(p.fehlt, p.einheit)} ${esc(p.einheit)}</span></li>`; };
+  const gruppiert = l => typeof LADEN !== 'undefined' ? LADEN.map((nm, ix) => { const g = l.filter(p => (p.zutat ? ladenbereich(p.zutat) : 10) === ix); return g.length ? `<h3>${esc(nm)}</h3><ul>${g.map(zeile).join('')}</ul>` : ''; }).join('') : `<ul>${l.map(zeile).join('')}</ul>`;
+  const unvoll = e.ohne.length; const mind = unvoll ? 'mind. ' : '';
+  const proTag = e.tage ? e.verbraucht / e.tage : null, pro100 = e.protein > 0 ? e.verbraucht / e.protein * 100 : null;
+  const abgehakt = offen.filter(p => D.einkauf.abgehakt[p.key]).length;
+  return `<section class="karte ek ek-plan"><h2 style="margin-top:0">Aus deinem Essensplan</h2>${chips}
+    <p class="leise klein">${e.eintraege} geplante Einträge an ${e.tage} ${e.tage === 1 ? 'Tag' : 'Tagen'} (ab heute) · ${zahlDE(e.kcal)} kcal · ${zahlDE(e.protein)} g Protein. Vorrat ist abgezogen, wo Zutat und Einheit passen.</p>
+    <div class="ek-kosten"><div><span class="leise klein">zu bezahlen (ganze Packungen)</span><b>${e.mit.length ? mind + eur(e.zahlen) : '?'}</b></div><div><span class="leise klein">€ pro Tag</span><b>${proTag != null && e.mit.length ? mind + eur(proTag) : '?'}</b></div><div><span class="leise klein">€ pro 100 g Protein</span><b>${pro100 != null && e.mit.length ? mind + eur(pro100) : '?'}</b></div></div>
+    <p class="leise klein">${unvoll ? `<b>${unvoll} von ${e.liste.length} Posten ohne Preis</b> – sie fehlen in den Summen (daher „mind.“). ` : 'Alle Posten mit Preis. '}${e.alt ? `${e.alt} Preis(e) älter als ${PREIS_ALT_TAGE} Tage oder ohne Datum. ` : ''}„Pro Tag“ und „pro 100 g Protein“ rechnen mit dem verbrauchten Anteil (auch aus Vorrat), nicht mit ganzen Packungen. Preise trägst du bei deinen <a href="#/produkte">Produkten</a> ein.${e.ohneBezug ? ` ${e.ohneBezug} Einträge ohne Zutaten (frei/Restportion) brauchen keinen Einkauf.` : ''}</p>
+    ${kaufen.length ? gruppiert(kaufen) : '<p class="leise">Alles für den Plan ist im Vorrat.</p>'}
+    ${grund.length ? `<details><summary>Grundzutaten aus Rezepten (${grund.length}) – meist vorhanden</summary><ul>${grund.map(zeile).join('')}</ul></details>` : ''}
+    ${da.length ? `<details><summary>Schon im Vorrat (${da.length})</summary><ul class="klein">${da.map(p => `<li>${esc(p.name)} · ${fmtMenge(p.menge, p.einheit)} ${esc(p.einheit)}</li>`).join('')}</ul></details>` : ''}
+    <div class="knopfreihe"><button class="haupt" data-a="ek-plan-gekauft" ${abgehakt ? '' : 'disabled'}>Gekauft (${abgehakt}) → in den Vorrat</button><button data-a="ek-plan-kopieren">Liste kopieren</button></div></section>`;
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
+  if (a === 'ek-plan-tage') { ekPlanTage = Number(v) || 7; route(); }
+  else if (a === 'ek-plan-kopieren') { const e = planEinkauf(); const t = e.liste.filter(p => p.fehlt > 0 || p.pruefen).map(p => `- ${p.name}: ${fmtMenge(p.fehlt, p.einheit)} ${p.einheit}${p.packungen ? ` (${p.packungen} Pack.)` : ''}`).join('\n');
+    navigator.clipboard ? navigator.clipboard.writeText(`Einkaufsliste – Essensplan ${e.n} Tage\n` + t).then(() => toast('Kopiert'), () => toast('Kopieren nicht erlaubt')) : toast('Kopieren nicht unterstützt'); }
+  else if (a === 'ek-plan-gekauft') { const posten = planEinkauf().liste.filter(p => D.einkauf.abgehakt[p.key]); if (!posten.length) return;
+    const ohneZutat = posten.filter(p => !p.zutat);
+    aendere(`${posten.length - ohneZutat.length} Posten in den Vorrat übernommen${ohneZutat.length ? ` · ${ohneZutat.length} ohne Zutatenbezug nur abgehakt` : ''}`, d => { posten.forEach(p => {
+      if (p.zutat) d.vorrat.push({ id: uid('vor'), zutat: p.zutat, produkt: p.produkt || p.lebensmittel || undefined, menge: Math.round(p.preis && p.packungen ? p.packungen * p.preis.packung : p.fehlt), einheit: p.einheit, lagerort: typeof lagerortFuer === 'function' ? lagerortFuer(p.zutat) : undefined, mhd: null, verbrauchsdatum: null, prioritaet: 'normal', geoeffnet: false, erfasst: heute(), quelle: 'einkauf-plan' });
+      delete d.einkauf.abgehakt[p.key]; }); }); }
+});
 
 /* ---------- Mehrtagesauswertung (nur vollständig markierte Tage zählen für Durchschnitte) ---------- */
 let tbZeitraum = 30;

@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011647 */
+/* Fitomat-Build 202612011715 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -224,8 +224,10 @@ function vergleichbareEinheiten(uebungId, variante, ausser) {
 // Ohne RIR-Angabe ist die Anstrengung unbekannt – dann erst bei mindestens 2 Wdh. über der Obergrenze (Trainingswissenschaft 14.7).
 function zielErreicht(h, bis) {
   if (!h.saetze.length || h.saetze.length < h.geplant) return false;
-  return h.saetze.every(s => { const ohneRir = s.rir === '' || s.rir == null; return (Number(s.kg) || 0) === h.top && Number(s.wdh) >= bis + (ohneRir ? 2 : 0) && (ohneRir || s.rir === '5+' || Number(s.rir) >= 1); });
+  return h.saetze.every(s => { const ohneRir = s.rir === '' || s.rir == null; return (Number(s.kg) || 0) === h.top && Number(s.wdh) >= bis + (ohneRir ? 2 : 0) && (ohneRir || s.rir === '5+' || s.rir === '4+' || Number(s.rir) >= 1); });
 }
+// Geführter Modus: RIR mit einem Tipp (4+ fasst „4 oder mehr“ zusammen; ältere Einträge 4 und 5+ bleiben gültig)
+const RIR_CHIPS = [0, 1, 2, 3, '4+'];
 const rirText = l => { const r = l.map(s => s.rir === '' || s.rir == null ? '?' : s.rir); return r.every(x => x === '?') ? 'RIR nicht eingetragen' : 'RIR ' + r.join('/'); };
 const sitzungText = h => h.saetze.some(s => s.sek != null && s.sek !== '') ? `${datumDE(h.datum)}: ${h.saetze.map(s => s.sek != null && s.sek !== '' ? sekTeil(s) : (s.wdh || '?') + ' Wdh.').join(', ')}` : `${datumDE(h.datum)}: ${h.saetze.map(s => (s.wdh || '?') + '×' + (s.kg !== '' && s.kg != null ? zahlDE(Number(s.kg), 2) : '–')).join(', ')} kg (${rirText(h.saetze)})${h.saetze.length < h.geplant ? `, ${h.geplant - h.saetze.length} Satz ausgelassen` : ''}`;
 function progressionsVorschlag(u, eId) {
@@ -867,7 +869,7 @@ function trVerlaufHtml() {
   const direkt = {}, indirekt = {}; ar.forEach(({ info, s }) => { const n = satzZaehlt(s); arr(info.muskeln_haupt).forEach(m => { direkt[m] = (direkt[m] || 0) + n; }); arr(info.muskeln_neben).forEach(m => { indirekt[m] = (indirekt[m] || 0) + n; }); });
   const muskeln = [...new Set([...Object.keys(direkt), ...Object.keys(indirekt)])].sort((a, b) => (direkt[b] || 0) - (direkt[a] || 0));
   const zaehl = (feld, werte) => { const c = {}; werte.forEach(([k]) => { c[k] = 0; }); let unb = 0; ar.forEach(({ s }) => { const v = s[feld]; if (v === '' || v == null) unb++; else c[v] = (c[v] || 0) + 1; }); return { c, unb }; };
-  const tech = zaehl('technik', TECHNIK), gef = zaehl('gefuehl', GEFUEHL), rir = zaehl('rir', [0, 1, 2, 3, 4, '5+'].map(x => [String(x)]));
+  const tech = zaehl('technik', TECHNIK), gef = zaehl('gefuehl', GEFUEHL), rir = zaehl('rir', [0, 1, 2, 3, 4, '4+', '5+'].map(x => [String(x)]));
   const beschw = fertig.reduce((a, e) => a + e.uebungen.filter(u => u.beschwerde).length, 0);
   const verteilung = (o, liste) => `${liste.map(([k, n]) => `${esc(n || k)}: ${o.c[k] || 0}`).join(' · ')} · unbekannt: ${o.unb}`;
   // Je Übung: Einheiten zählen (nicht Einträge – eine Einheit kann dieselbe Übung an zwei Geräten enthalten)
@@ -880,7 +882,7 @@ function trVerlaufHtml() {
   ${ar.length ? `<section class="karte"><h2 style="margin-top:0">Arbeitssätze je Muskel</h2><div class="tabelle-wrap"><table class="mikro"><thead><tr><th>Muskel</th><th>direkt</th><th>zusätzlich mitbeteiligt</th></tr></thead><tbody>${muskeln.map(m => `<tr><td>${esc(MUSKEL_NAME[m] || m)}</td><td>${zahlDE(direkt[m] || 0, 1)}</td><td class="leise">${zahlDE(indirekt[m] || 0, 1)}</td></tr>`).join('')}</tbody></table></div>
     <p class="leise klein">„Direkt“: Satz einer Übung, bei der der Muskel als Zielmuskel hinterlegt ist. „Mitbeteiligt“: Hilfsmuskel laut Übungsbibliothek – getrennt aufgeführt und nicht addiert. Eigene Übungen ohne Muskelangabe fehlen hier. Einseitig: ein Satz = beide Seiten; nur eine Seite absolviert zählt als ½.</p></section>
   <section class="karte"><h2 style="margin-top:0">Subjektive Angaben (Arbeitssätze)</h2>
-    <p class="klein"><b>Ausführung:</b> ${verteilung(tech, TECHNIK)}</p><p class="klein"><b>Zielmuskel gespürt:</b> ${verteilung(gef, GEFUEHL)}</p><p class="klein"><b>RIR eingetragen:</b> ${ar.length - rir.unb} von ${ar.length} Sätzen${ar.length - rir.unb ? ' (' + [0, 1, 2, 3, 4, '5+'].map(x => `${x}: ${rir.c[String(x)] || 0}`).join(' · ') + ')' : ''}</p><p class="klein"><b>Beschwerden notiert:</b> bei ${beschw} Übungseinträgen</p>
+    <p class="klein"><b>Ausführung:</b> ${verteilung(tech, TECHNIK)}</p><p class="klein"><b>Zielmuskel gespürt:</b> ${verteilung(gef, GEFUEHL)}</p><p class="klein"><b>RIR eingetragen:</b> ${ar.length - rir.unb} von ${ar.length} Sätzen${ar.length - rir.unb ? ' (' + [0, 1, 2, 3, 4, '4+', '5+'].filter(x => typeof x === 'number' || rir.c[String(x)]).map(x => `${x}: ${rir.c[String(x)] || 0}`).join(' · ') + ')' : ''}</p><p class="klein"><b>Beschwerden notiert:</b> bei ${beschw} Übungseinträgen</p>
     <p class="leise klein">Getrennt von der Leistung ausgewertet. Fehlende Angaben sind „unbekannt“, nicht null. Das Zielmuskelgefühl ist ein subjektiver Eindruck und kein Messwert für Muskelwachstum.</p></section>` : ''}
   <h2>Je Übung</h2>${Object.keys(jeUebung).length ? `<ul class="eintraege">${Object.values(jeUebung).sort((a, b) => b.letzte.localeCompare(a.letzte)).map(x => `<li><span><b><a href="#/training/uebung/${esc(x.uebung)}">${esc(ueb(x.uebung).name)}</a></b><br><span class="leise klein">${x.n} Einheiten · zuletzt ${esc(datumDE(tagVon(x.letzte)))}${x.varianten.size > 1 ? ` · ${x.varianten.size} Varianten getrennt` : ''}</span></span><span><a class="knopf klein" href="#/training/uebung/${esc(x.uebung)}">Grafik</a></span></li>`).join('')}</ul>` : '<p class="leise">Noch keine abgeschlossenen Einheiten.</p>'}
   <h2>Körpergewicht</h2>${kg.length ? linienSvg(kg.map(x => ({ datum: x.datum, y: Number(x.kg) })), 'Körpergewicht (kg)', 'kg') : '<p class="leise">Keine Einträge im Zeitraum.</p>'}<p class="klein"><a href="#/training/gewicht">Eintragen und alle Werte</a></p>
@@ -1361,7 +1363,10 @@ function trEntwurf(e, f) {
   // Seiten getrennt vorausgewählt, wenn sie sich beim letzten Mal in diesem Satz unterschieden haben
   const getrennt = !!(ls && !ls.gleich && (Number(ls.l[lk]) !== Number(ls.r[lk]) || Number(ls.l.kg) !== Number(ls.r.kg)));
   const sv = (x, f0) => getrennt && seitWert(ls[x][f0]) ? ls[x][f0] : f0 === 'kg' ? so.kg : so.wdh;
-  return { key, kg: so.kg, wdh: so.wdh, rir: null, technik: '', gefuehl: '', beschwerde: false, beschwerde_text: '', beschwerde_seite: '', getrennt, umfang: 'beide', kgL: sv('l', 'kg'), wdhL: sv('l', lk), kgR: sv('r', 'kg'), wdhR: sv('r', lk), rirL: null, rirR: null };
+  // RIR mit dem Ziel vorbelegen (untere Grenze, z. B. „ca. 1–2“ → 1) – nur Arbeitssätze mit Wiederholungen; ein Tipp ändert es
+  const s0 = e.uebungen[f.ui].saetze[f.si] || {}; const zr = s0.art === 'arbeit' && lk === 'wdh' ? (String(so.rir || '').match(/\d+/) || [])[0] : null;
+  const rirVor = zr == null ? null : Number(zr) >= 4 ? '4+' : Number(zr);
+  return { key, kg: so.kg, wdh: so.wdh, rir: rirVor, rir_vorbelegt: rirVor != null, technik: '', gefuehl: '', beschwerde: false, beschwerde_text: '', beschwerde_seite: '', getrennt, umfang: 'beide', kgL: sv('l', 'kg'), wdhL: sv('l', lk), kgR: sv('r', 'kg'), wdhR: sv('r', lk), rirL: null, rirR: null };
 }
 function stepperHtml(id, label, wert, schritt, einheit) {
   return `<div class="fz-feld"><label for="${id}">${label}${einheit ? ` <span class="leise">(${esc(einheit)})</span>` : ''}</label><div class="fz-stepper"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${-schritt}" aria-label="${label} verringern">−</button><input id="${id}" data-tr-f-feld="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(wert ?? '')}"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${schritt}" aria-label="${label} erhöhen">+</button></div></div>`;
@@ -1453,10 +1458,10 @@ function trFuehrungHtml() {
     <div class="fz-eingabe"><p class="fz-ist">Tatsächlich – bestätigen oder ändern:</p>
       ${lrModus ? `${seitenSteuerHtml(u, f.ui)}<p class="klein fz-label"><b>Absolviert</b></p>${chipsHtml('umfang', [['beide', 'beide Seiten'], ['l', 'nur links'], ['r', 'nur rechts']], ent.umfang || 'beide')}
         ${(ent.umfang || 'beide') === 'beide' ? `<label class="klein"><input type="checkbox" data-a="tr-f-getrennt" ${ent.getrennt ? 'checked' : ''}> Seiten unterschiedlich (Gewicht, ${istZeit(u) ? 'Sekunden' : 'Wdh. oder RIR'})</label>` : ''}` : ''}
-      ${lrGetrennt ? `<div class="fz-seiten">${seitenFolge(u).filter(x => (ent.umfang || 'beide') === 'beide' || ent.umfang === x).map(x => { const X = x.toUpperCase(); return `<div><b>${SEITE_NAME[x][0].toUpperCase() + SEITE_NAME[x].slice(1)}</b>${stepperHtml('fz-kg' + X, istZeit(u) ? 'Zusatzgewicht' : 'Gewicht', ent['kg' + X], schritt)}${stepperHtml('fz-wdh' + X, istZeit(u) ? 'Sekunden' : 'Wdh.', ent['wdh' + X], istZeit(u) ? 5 : 1)}${istZeit(u) ? '' : `<p class="klein fz-label"><b>RIR ${SEITE_K[x]}</b></p>${chipsHtml('rir' + X, [0, 1, 2, 3, 4, '5+'].map(r => [r, r]), ent['rir' + X], '?')}`}</div>`; }).join('')}</div>`
+      ${lrGetrennt ? `<div class="fz-seiten">${seitenFolge(u).filter(x => (ent.umfang || 'beide') === 'beide' || ent.umfang === x).map(x => { const X = x.toUpperCase(); return `<div><b>${SEITE_NAME[x][0].toUpperCase() + SEITE_NAME[x].slice(1)}</b>${stepperHtml('fz-kg' + X, istZeit(u) ? 'Zusatzgewicht' : 'Gewicht', ent['kg' + X], schritt)}${stepperHtml('fz-wdh' + X, istZeit(u) ? 'Sekunden' : 'Wdh.', ent['wdh' + X], istZeit(u) ? 5 : 1)}${istZeit(u) ? '' : `<p class="klein fz-label"><b>RIR ${SEITE_K[x]}</b></p>${chipsHtml('rir' + X, RIR_CHIPS.map(r => [r, r]), ent['rir' + X], '?')}`}</div>`; }).join('')}</div>`
         : `<div class="fz-paar">${stepperHtml('fz-kg', 'Gewicht', ent.kg, schritt, so.einheit)}${istZeit(u) ? stepperHtml('fz-wdh', u.je_seite ? 'Sekunden je Seite' : 'Sekunden gehalten', ent.wdh, 5) : stepperHtml('fz-wdh', u.je_seite ? 'Wdh. je Seite' : 'Wiederholungen', ent.wdh, 1)}</div>`}
       ${istZeit(u) ? '<p class="leise klein fz-label">Bei Halteübungen gibt es keine RIR-Angabe: Halte nur so lange, wie die Ausführung sauber bleibt. Variante und Zusatzgewicht werden getrennt gespeichert.</p>' : ''}
-      ${s.art === 'arbeit' && !istZeit(u) && !lrGetrennt ? `<p class="klein fz-label"><b>RIR</b> – Wiederholungen in Reserve (freiwillig; leer = unbekannt)${lrModus ? ' – gilt für beide Seiten' : ''}</p>${chipsHtml('rir', [0, 1, 2, 3, 4, '5+'].map(x => [x, x]), ent.rir, 'unbekannt')}` : ''}
+      ${s.art === 'arbeit' && !istZeit(u) && !lrGetrennt ? `<p class="klein fz-label"><b>RIR</b> – Wiederholungen in Reserve${ent.rir_vorbelegt && ent.rir != null && ent.rir !== '' ? ' <span class="leise">(mit deinem Ziel vorbelegt – antippen, wenn es anders war)</span>' : ' <span class="leise">(leer = unbekannt)</span>'}${lrModus ? ' – gilt für beide Seiten' : ''}</p>${chipsHtml('rir', RIR_CHIPS.map(x => [x, x]), ent.rir, 'unbekannt')}` : ''}
       ${s.art === 'arbeit' && !istZeit(u) ? `<details class="fz-optional"${ent.methode ? ' open' : ''}><summary>Satzmethode <span class="leise">(optional: Dropsatz, Teilwiederholungen)</span></summary>
         <label class="feld"><span>Methode</span><select id="fz-methode">${METHODEN.map(([k, n]) => `<option value="${k}" ${(ent.methode || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         ${ent.methode === 'drop' ? `<div class="fz-seiten"><div><b>Stufe 2</b>${stepperHtml('fz-d0kg', 'Gewicht', ent.d0kg ?? '', schritt)}${stepperHtml('fz-d0wdh', 'Wdh.', ent.d0wdh ?? '', 1)}</div><div><b>Stufe 3 (optional)</b>${stepperHtml('fz-d1kg', 'Gewicht', ent.d1kg ?? '', schritt)}${stepperHtml('fz-d1wdh', 'Wdh.', ent.d1wdh ?? '', 1)}</div></div>` : ''}
@@ -1495,7 +1500,7 @@ document.addEventListener('click', ev => {
   switch (a) {
     case 'tr-f-plus': { const el = document.getElementById(b.dataset.feld); if (!el) return; const alt = Number(String(el.value).replace(',', '.')) || 0; el.value = Math.max(0, Math.round((alt + Number(b.dataset.d)) * 100) / 100); el.dispatchEvent(new Event('input', { bubbles: true })); break; }
     case 'tr-f-wert': { const feld = b.dataset.feld; const val = b.dataset.v === '' ? null : b.dataset.v;
-      if (feld === 'k-rir') { f.korrektur.rir = val == null ? '' : val; } else trSpeichernStill(() => { f.entwurf = Object.assign(trEntwurf(e, f), trFEntwurfLesen(f), { [feld]: val }); });
+      if (feld === 'k-rir') { f.korrektur.rir = val == null ? '' : val; } else trSpeichernStill(() => { f.entwurf = Object.assign(trEntwurf(e, f), trFEntwurfLesen(f), { [feld]: val }, feld === 'rir' ? { rir_vorbelegt: false } : {}); });
       b.parentElement.querySelectorAll('.filterchip').forEach(c => c.setAttribute('aria-pressed', String(c === b)));
       if (feld === 'umfang') route(); break; }
     case 'tr-f-ok': {

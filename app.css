@@ -897,3 +897,14 @@ details[open] > summary::before { transform: rotate(90deg); }
 summary > b { overflow-wrap: break-word; }
 /* Hinweis-Toast nicht über die Aktionsleiste im geführten Training legen */
 body:has(.aktionsleiste) .toast { bottom: calc(var(--nav-h) + var(--timer-h, 0px) + 84px + env(safe-area-inset-bottom)); }
+
+/* 2.30 – Einkauf aus dem Essensplan, Problem melden */
+.ek-plan .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.ek-kosten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 6px; }
+.ek-kosten > div { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: var(--r); background: var(--flaeche2); min-width: 0; }
+.ek-kosten b { font-size: 1.15rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 360px) { .ek-kosten { grid-template-columns: 1fr 1fr; } .ek-kosten > div:first-child { grid-column: 1 / -1; } }
+.ek-plan details { margin-top: 8px; }
+.melden textarea { width: 100%; box-sizing: border-box; }
+.meld-liste li { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.meld-liste li > span { min-width: 0; overflow-wrap: anywhere; }

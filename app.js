@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.29.0';
-const APP_BUILD = '202612011647';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.30.0';
+const APP_BUILD = '202612011715';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -473,6 +473,7 @@ function route() {
     route.letzte = location.hash; navZaehler();
     return false;
   }
+  if (seite !== 'mehr' && typeof meldAnsicht !== 'undefined') meldAnsicht = { hash: location.hash || '#/', titel: (($('#app h1') || {}).textContent || '').trim().slice(0, 60) };   // für „Problem melden“
   if (location.hash !== route.letzte) { route.letzte = location.hash; const zurueck = ['entdecken', 'training', 'produkte', 'vorrat'].includes(seite) ? scrollPos[location.hash] : 0; window.scrollTo(0, zurueck || 0); }   // neue Seite oben beginnen, Neuzeichnen derselben Seite behält die Position
   ungespeichert = false;
   navZaehler(); zeichneTimer(); updateLeiste();
@@ -885,7 +886,8 @@ function kaufHinweis(p, alle) {
   return h.length || stkFeld ? `<br><span class="kaufhinweis klein">${h.map(x => `<span>${x}</span>`).join('')}${stkFeld}</span>` : '';
 }
 function vEinkauf() {
-  if (!D.auswahl.length) return `<h1>Einkauf</h1>${planTabs('einkauf')}<p class="leer">Die Einkaufsliste entsteht aus deiner <a href="#/auswahl">Auswahl</a>.</p>`;
+  const ausPlan = typeof planEinkaufHtml === 'function' ? planEinkaufHtml() : '';
+  if (!D.auswahl.length) return `<h1>Einkauf</h1>${planTabs('einkauf')}${ausPlan}<h2>Aus deiner Rezept-Auswahl</h2><p class="leer">Hier erscheinen zusätzlich die Zutaten der Gerichte aus deiner <a href="#/auswahl">Auswahl</a>.</p>`;
   const posten = einkaufsPosten(); const gv = D.einstellungen.grundvorrat;
   const grund = posten.filter(p => p.bedarf === 'grundvorrat' && !(gv && gv.includes(p.zutat)) && !(p.vorrat && p.vorrat.vorhanden));
   const bestaetigt = D.einkauf.bestaetigt;
@@ -896,7 +898,7 @@ function vEinkauf() {
     return `<li class="${k ? 'erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><span>${esc(p.name)}<br><span class="leise klein">${esc(p.rezepte.join(', '))}${p.pruefen ? ' · im Vorrat, Menge prüfen' : ''}${p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? ` · ${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon da` : ''}</span>${packungsText(p)}${kaufHinweis(p, posten)}</span><span class="ekmenge">${menge}${menge && txt ? ' + ' : ''}${txt}</span></li>`; };
   const gruppiert = liste => LADEN.map((n, ix) => { const g = liste.filter(p => (p.zutat ? ladenbereich(p.zutat) : 10) === ix); return g.length ? `<h3>${esc(n)}</h3><ul>${g.map(zeile).join('')}</ul>` : ''; }).join('');
   const abgehakt = kaufen.concat(optional).filter(p => D.einkauf.abgehakt[p.key]).length;
-  return `<h1>Einkauf</h1>${planTabs('einkauf')}<p class="leise">Aus ${D.auswahl.length} Gericht(en), inklusive Vorkoch-Portionen. Vorrat ist abgezogen, wo Einheit und Menge bekannt sind.</p>${einkaufKostenHtml(kaufen.concat(optional))}
+  return `<h1>Einkauf</h1>${planTabs('einkauf')}${ausPlan}<h2>Aus deiner Rezept-Auswahl</h2><p class="leise">Aus ${D.auswahl.length} Gericht(en), inklusive Vorkoch-Portionen. Vorrat ist abgezogen, wo Einheit und Menge bekannt sind.</p>${einkaufKostenHtml(kaufen.concat(optional))}
   ${grund.length ? `<div class="karte"><h3 style="margin-top:0">Grundzutaten – kurz bestätigen</h3><p class="leise klein">${gv ? 'Nicht in deinem Grundvorrat:' : 'Dein Grundvorrat ist noch nicht erfasst – nichts wird als vorhanden angenommen.'}</p>
     <ul class="ek">${grund.map(p => `<li><span>${esc(p.name)} <span class="leise klein">${p.menge ? fmtMenge(p.menge, p.einheit) + ' ' + esc(p.einheit) : esc(p.texte.join(', '))}</span></span><span class="ekmenge"><button class="klein filterchip" data-a="gv" data-k="${esc(p.key)}" data-v="da" aria-pressed="${bestaetigt[p.key] === 'da'}">habe ich</button> <button class="klein filterchip" data-a="gv" data-k="${esc(p.key)}" data-v="fehlt" aria-pressed="${bestaetigt[p.key] === 'fehlt'}">kaufen</button></span></li>`).join('')}</ul>
     <p class="leise klein"><a href="#/einstellungen">Grundvorrat dauerhaft festlegen</a></p></div>` : ''}
@@ -1015,11 +1017,37 @@ function vMehr() {
     ${eintrag('#/daten', 'Daten sichern', `Export, Wiederherstellung, Zwischenstände${D.letzter_export ? ' · letzter Export ' + esc(datumDE(tagVon(D.letzter_export))) : ' · noch nie exportiert'}`)}
     ${eintrag('#/info', 'Über diese App', 'Prüfstand, Quellen, Techniken, Bildnachweise')}
   </ul>
+  ${meldungenHtml()}
   <div class="karte"><h3 style="margin-top:0">App-Version</h3>
     <p>Installiert: <b id="app-version">${esc(APP_VERSION)}</b> <span class="leise klein">· Stand ${esc(buildText(APP_BUILD))}</span></p>
     <p class="leise klein" id="update-status">${updateStatusText()}</p>
     <div class="knopfreihe" id="update-knoepfe">${updateKnoepfe()}</div></div>`;
 }
+/* ---------- Problem melden (2.30): kurze Notizen beim Testen – nur lokal gespeichert, als Text kopierbar, nichts wird gesendet ---------- */
+var meldAnsicht = null, meldText = '';   // var: wird schon in route() gelesen
+function meldungenHtml() {
+  const l = arr(D.meldungen); const vorher = meldAnsicht ? `${meldAnsicht.titel ? meldAnsicht.titel + ' – ' : ''}${meldAnsicht.hash}` : '';
+  return `<details class="karte melden"${meldText ? ' open' : ''}><summary><b>Problem melden</b> <span class="leise klein">${l.length ? l.length + ' Notiz' + (l.length === 1 ? '' : 'en') + ' gespeichert' : 'Notiz beim Testen'}</span></summary>
+    <form id="meld-form"><label class="feld"><span>Was ist passiert?</span><textarea name="text" rows="3" maxlength="1000" required placeholder="z. B. Pause-Timer stand nach dem Entsperren auf 0"></textarea></label>
+      <label class="feld"><span>Ansicht <span class="leise">(zuletzt geöffnet, änderbar)</span></span><input name="ansicht" value="${esc(vorher)}" maxlength="160"></label>
+      <p class="leise klein">Gespeichert werden nur dein Text, die Ansicht, Version ${esc(APP_VERSION)} und die Uhrzeit – nur auf diesem Gerät. Es wird nichts gesendet; zum Weitergeben „Alle als Text kopieren“.</p>
+      <button class="haupt" type="submit">Notiz speichern</button></form>
+    ${l.length ? `<ul class="eintraege klein meld-liste">${l.slice().reverse().map(m => `<li><span><b>${esc(datumDE(tagVon(m.zeit)))}, ${esc(zeitVon(m.zeit))}</b> · ${esc(m.ansicht || '–')} · ${esc(m.version || '')}<br>${esc(m.text)}</span><button class="still klein" data-a="meld-weg" data-v="${esc(m.id)}" aria-label="Notiz löschen">löschen</button></li>`).join('')}</ul>
+    <div class="knopfreihe"><button data-a="meld-kopieren">Alle als Text kopieren</button><button class="still" data-a="meld-alle-weg">Alle löschen</button></div>` : ''}
+    ${meldText ? `<label class="feld"><span>Text zum Kopieren (markieren und kopieren)</span><textarea readonly rows="8" id="meld-text">${esc(meldText)}</textarea></label>` : ''}</details>`;
+}
+function meldungenText() {
+  const l = arr(D.meldungen); const geraet = (navigator.userAgent.match(/\(([^)]+)\)/) || [])[1] || '';
+  const app = window.matchMedia && matchMedia('(display-mode: standalone)').matches ? 'Home-Bildschirm-App' : 'Browser';
+  return `Fitomat – ${l.length} Rückmeldung${l.length === 1 ? '' : 'en'} (kopiert ${datumDE(heute())}, ${zeitVon(new Date().toISOString())})\nGerät: ${geraet} · ${app}\n\n` + l.map((m, i) => `${i + 1}) ${datumDE(tagVon(m.zeit))} ${zeitVon(m.zeit)} · Version ${m.version}${m.build ? ' (Stand ' + m.build + ')' : ''} · Ansicht: ${m.ansicht || '–'}\n   ${String(m.text).replace(/\n/g, '\n   ')}`).join('\n\n');
+}
+document.addEventListener('submit', ev => { const f = ev.target; if (f.id !== 'meld-form') return; ev.preventDefault(); const text = f.text.value.trim(); if (!text) { toast('Bitte kurz beschreiben, was passiert ist'); return; }
+  aendere('Notiz gespeichert – unter „Problem melden“ als Text kopierbar', d => { d.meldungen = arr(d.meldungen); d.meldungen.push({ id: uid('meld'), zeit: new Date().toISOString(), ansicht: f.ansicht.value.trim().slice(0, 160), version: APP_VERSION, build: APP_BUILD, text: text.slice(0, 1000) }); if (d.meldungen.length > 200) d.meldungen = d.meldungen.slice(-200); }); });
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
+  if (a === 'meld-weg') aendere('Notiz gelöscht', d => { d.meldungen = arr(d.meldungen).filter(m => m.id !== b.dataset.v); });
+  else if (a === 'meld-alle-weg') { if (!bestaetigt(`Alle ${arr(D.meldungen).length} Notizen löschen? Direkt danach rückgängig machbar.`)) return; meldText = ''; aendere('Alle Notizen gelöscht', d => { d.meldungen = []; }); }
+  else if (a === 'meld-kopieren') { const t = meldungenText(); const zeigen = () => { meldText = t; route(); const ta = $('#meld-text'); if (ta) { ta.focus(); ta.select(); } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => { meldText = ''; toast('Kopiert – z. B. in eine Nachricht einfügen'); }, () => { zeigen(); toast('Automatisches Kopieren nicht erlaubt – Text unten markieren'); }); else zeigen(); } });
 function vEinstellungen() {
   const e = D.einstellungen;
   const gruppen = ['schwein', 'rind', 'gefluegel', 'fisch', ...new Set(K.zutaten.flatMap(z => z.ausschluss_gruppen || [])), 'alkohol'].filter((v, i, a) => a.indexOf(v) === i);
