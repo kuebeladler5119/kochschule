@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011903 */
+/* Fitomat-Build 202612011940 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -352,7 +352,7 @@ vProfile.danach = () => { const f = $('#profil-neu'); if (!f) return; f.addEvent
   const name = f.name.value.trim(); if (!name) return; const l = profilListe(); const id = 'p-' + Date.now().toString(36);
   l.push({ id, name }); try { localStorage.setItem(PROFILE_SPEICHER, JSON.stringify(l)); localStorage.setItem(AKTIV_SPEICHER, id); } catch (e) { toast('Speichern nicht möglich'); return; }
   location.href = location.pathname + '#/einrichtung/0'; location.reload(); }); };
-function profilWechseln(id) { try { localStorage.setItem(AKTIV_SPEICHER, id); } catch (e) { /* */ } location.href = location.pathname + '#/entdecken'; location.reload(); }
+function profilWechseln(id) { try { localStorage.setItem(AKTIV_SPEICHER, id); } catch (e) { /* */ } location.href = location.pathname + '#/heute'; location.reload(); }
 
 /* ---------- Tagebuch ---------- */
 const MAKROS = [['kcal', 'Energie', 'kcal'], ['protein', 'Protein', 'g'], ['kh', 'Kohlenhydrate', 'g'], ['fett', 'Fett', 'g'], ['ballaststoffe', 'Ballaststoffe', 'g']];
@@ -495,6 +495,8 @@ function wochenPlanHtml(ziele) {
   <p class="leise klein" style="margin-top:-4px">Kalorien und Protein je Tag – gegessen plus geplant. Tipp: Einen fertigen Tag mit „Ganzen Tag auf andere Tage übertragen“ auf die Woche kopieren, dann pro Tag anpassen.</p>
   <div class="tabelle-wrap"><table class="verlauf-tabelle wochenplan-tabelle"><thead><tr><th>Tag</th><th>kcal</th><th>Protein g</th><th>€</th><th></th></tr></thead><tbody>${zeilen}</tbody></table></div>`;
 }
+// 2.33: Tagebuch-Bilanz wie auf „Heute“ (ein Ring kcal + Proteinbalken); alte Kachel-Bilanz bleibt als Rückfall
+const tbBilanz = (s, ziele) => typeof heuteBilanzHtml === 'function' ? heuteBilanzHtml(s, { eintraege: 0 }, ziele, { tagebuch: true }) : bilanzHtml(s, ziele);
 let tbTagStand = null;   // an welchem Kalendertag tbDatum zuletzt gesetzt wurde
 function vTagebuch2(datum) {
   // Über Nacht offen gelassen (iPhone-App wird nur fortgesetzt): ohne Datum in der Adresse wieder auf den neuen Tag springen
@@ -516,14 +518,14 @@ function vTagebuch2(datum) {
     <button class="klein" data-a="tb-tag" data-v="1" aria-label="Nächster Tag" ${tag >= grenze ? 'disabled' : ''}>${ico('weiter', 'klein')}</button></div>
   ${tag !== heute() ? `<p class="tagnav-heute"><button class="still klein" data-a="tb-heute">Zurück zu heute</button></p>` : ''}
   ${tag === heute() ? trainingRueckfrageHtml(true) : ''}
-  <button class="haupt gross-plus" data-a="tb-fokus">${ico('plus')} ${zukunft ? 'Essen planen' : heutePlanenAn(D) && tag === heute() ? 'Essen für heute planen' : 'Essen hinzufügen'}</button>
-  ${tag === heute() ? `<label class="klein heute-planen"><input type="checkbox" data-a="tb-heute-planen" ${heutePlanenAn(D) ? 'checked' : ''}> Heute planen – Neues wird als geplant eingetragen und zählt erst nach „✓ gegessen“</label>` : ''}
-  <div class="flaeche tb-kompakt${zukunft ? ' ist-plan' : ''}">${zukunft ? `<p class="plan-kopf">${ico('uhr', 'klein')} Geplant – zählt erst, wenn du es am Tag als gegessen bestätigst.</p>${bilanzHtml(sp, ziele)}` : bilanzHtml(s, ziele)}
+  <div class="flaeche tb-kompakt${zukunft ? ' ist-plan' : ''}">${zukunft ? `<p class="plan-kopf">${ico('uhr', 'klein')} Geplant – zählt erst, wenn du es am Tag als gegessen bestätigst.</p>${tbBilanz(sp, ziele)}` : tbBilanz(s, ziele)}
     ${!zukunft && sp.eintraege ? planRestHtml(s, sp, ziele, tag) : ''}
     ${tag >= heute() && typeof wasFehltHtml === 'function' ? wasFehltHtml(tag, zukunft ? { kcal: 0, protein: 0 } : s, sp, ziele) : ''}
     <details class="klein"><summary class="leise">Grundlage und Vollständigkeit</summary><p class="leise klein" style="margin:4px 0">Laut protokollierten Einträgen (${s.eintraege}). ${ziele ? `Ziele: ${esc(ziele.herkunft)}.` : '<a href="#/ziele">Ziele festlegen</a> (optional).'} Fehlende Einträge heißen nicht, dass nichts gegessen wurde.</p></details>
     ${zukunft ? '' : `<label style="margin-top:6px"><input type="checkbox" data-a="tb-vollstaendig" ${info.vollstaendig ? 'checked' : ''}> Tag vollständig protokolliert</label>`}</div>
+  <h2>${zukunft ? 'Plan' : 'Einträge'}</h2>${ein.length ? `<p style="margin-top:-4px"><button class="still klein" data-a="tb-kopie-vorschau" data-v="">${ico('plus', 'klein')} Ganzen Tag auf andere Tage übertragen …</button></p>` : ''}${kopierVorschauHtml(ein)}${eintraegeHtml(ein, tag)}
   <h2 id="tb-hinzufuegen">${zukunft ? `Essen für ${datumDE(tag)} planen` : 'Essen hinzufügen'}</h2>
+  ${tag === heute() ? `<label class="klein heute-planen"><input type="checkbox" data-a="tb-heute-planen" ${heutePlanenAn(D) ? 'checked' : ''}> Heute planen – Neues wird als geplant eingetragen und zählt erst nach „✓ gegessen“</label>` : ''}
   <div class="zeile"><label class="such-feld" style="flex:1 1 220px"><span class="sr-only">Suchen: Lebensmittel, Marke, Barcode, Rezept</span>${ico('suche', 'klein')}<input id="tb-suche" type="search" enterkeyhint="search" value="${esc(tbSuche)}" placeholder="Lebensmittel, Marke, Barcode oder Rezept" autocomplete="off"></label><button class="klein scan-knopf" data-a="scan-start" aria-label="Barcode mit der Kamera scannen">📷 Scannen</button></div>
   ${slotWahlHtml()}
   <div id="tb-standard">${standardListeHtml()}</div>
@@ -535,7 +537,6 @@ function vTagebuch2(datum) {
   ${haeufig.length ? `<h4>Häufig gegessen</h4><div class="schnellwahl">${haeufig.map(({ e }) => `<button class="klein" data-a="tb-kopie" data-v="${esc(e.id)}">${esc(kurztitel(e.titel))} · ${e.einheit === 'Portion' ? zahlDE(e.portionen, 1) + ' P.' : zahlDE(e.gramm) + ' ' + esc(e.einheit || 'g')}</button>`).join('')}</div>` : ''}
   ${schnellwahlHtml()}
   <details class="klein"><summary>Freier Eintrag oder eigenes Lebensmittel anlegen</summary>${tbFormulare()}</details>
-  <h2>${zukunft ? 'Plan' : 'Einträge'}</h2>${ein.length ? `<p style="margin-top:-4px"><button class="still klein" data-a="tb-kopie-vorschau" data-v="">${ico('plus', 'klein')} Ganzen Tag auf andere Tage übertragen …</button></p>` : ''}${kopierVorschauHtml(ein)}${eintraegeHtml(ein, tag)}
   ${wochenPlanHtml(ziele)}
   ${typeof wocheFuellenHtml === 'function' ? wocheFuellenHtml() : ''}
   <h2>Letzte 7 Tage</h2>
@@ -543,7 +544,8 @@ function vTagebuch2(datum) {
   <p class="leise klein">${mitDaten.length ? `Ø ${zahlDE(mitDaten.reduce((a, x) => a + x.s.kcal, 0) / mitDaten.length)} kcal · ${zahlDE(mitDaten.reduce((a, x) => a + x.s.protein, 0) / mitDaten.length)} g Protein an ${mitDaten.length} Tagen mit Einträgen (davon ${w7.filter(x => x.voll && x.s.eintraege).length} als vollständig markiert). Schraffiert = nicht als vollständig markiert.` : 'Noch keine Einträge in diesen 7 Tagen.'}</p>
   <details class="flaeche"><summary><b>Auswertung über mehrere Tage</b> <span class="leise klein">– 7, 14 oder 30 Tage</span></summary>${auswertungHtml(tag)}</details>
   <details class="flaeche"><summary><b>Mikronährstoffe</b> <span class="leise klein">– protokolliert, Referenzwert, Abdeckung</span></summary>
-    ${mikroHtml(tag)}</details>`;
+    ${mikroHtml(tag)}</details>
+  <div class="aktionsleiste tb-leiste"><button class="haupt gross-plus" data-a="tb-fokus">${ico('plus')} ${zukunft ? 'Essen planen' : heutePlanenAn(D) && tag === heute() ? 'Essen für heute planen' : 'Essen hinzufügen'}</button></div>`;
 }
 /* Häufige Suchen ohne allgemeinen BLS-Eintrag → verwandte Einträge als Hinweis (bewusst keine Gleichsetzung) */
 const TB_VERWANDT = { skyr: ['Magerquark', 'Joghurt, fettarm', 'Hüttenkäse'], proteinriegel: ['Müsliriegel'], proteinpudding: ['Joghurt, fettarm'], 'griechischer joghurt': ['Joghurt, fettarm'], tofu: [], seitan: [], wrap: ['Weizentortilla'], toast: ['Toastbrot'], semmel: ['Brötchen'], schrippe: ['Brötchen'], bratkartoffeln: ['Kartoffeln, gekocht'], pommes: ['Pommes frites, aus dem Ofen'], cappuccino: ['Kaffee', 'Fettarme Milch'], latte: ['Kaffee', 'Fettarme Milch'], energy: ['Cola'] };
@@ -680,7 +682,7 @@ document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   switch (a) {
     case 'einr-zurueck': { const f = $('#einr-form'); if (f) einrichtungSpeichern(f, false); location.hash = '#/einrichtung/' + Math.max(0, einrSchritt - 1); break; }
-    case 'einr-ueberspringen': aendere('Einrichtung übersprungen – jederzeit unter Profil möglich', d => { d.einstellungen.einrichtung = d.einstellungen.einrichtung || 'uebersprungen'; }, { neuZeichnen: false }); location.hash = '#/entdecken'; break;
+    case 'einr-ueberspringen': aendere('Einrichtung übersprungen – jederzeit unter Profil möglich', d => { d.einstellungen.einrichtung = d.einstellungen.einrichtung || 'uebersprungen'; }, { neuZeichnen: false }); location.hash = '#/heute'; break;
     case 'abneigung-weg': { const z = Z[v]; aendere(`${z ? z.name : 'Abneigung'} entfernt – keine Angabe mehr`, d => { if (d.einstellungen.abneigungen) delete d.einstellungen.abneigungen[v]; }, { neuZeichnen: false }); const row = b.closest('.abneigung-zeile'); if (row) row.remove(); break; }
     case 'abneigung-add': { const i = $('#abneigung-neu'); const z = ZN[(i.value || '').trim()]; if (!z) { toast('Bitte eine Zutat aus der Liste wählen'); break; } const box = $('#abneigungen'); if (!box.querySelector(`[data-abneigung="${z.id}"]`)) { box.insertAdjacentHTML('beforeend', abneigungZeile(z.id, 2)); aendere(`${z.name} als Abneigung gespeichert`, d => { d.einstellungen.abneigungen = Object.assign({}, d.einstellungen.abneigungen, { [z.id]: 2 }); }, { neuZeichnen: false }); } i.value = ''; break; }
     case 'profil-wechseln': profilWechseln(v); break;

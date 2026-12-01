@@ -3,7 +3,7 @@
   "short_name": "Fitomat",
   "description": "Fitomat – persönliches Kochbuch, Ernährungstagebuch, Einkauf, Training und Mobility",
   "lang": "de",
-  "start_url": "./#/entdecken",
+  "start_url": "./#/heute",
   "scope": "./",
   "display": "standalone",
   "background_color": "#faf6f1",

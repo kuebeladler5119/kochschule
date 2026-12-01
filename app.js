@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.32.0';
-const APP_BUILD = '202612011903';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.33.0';
+const APP_BUILD = '202612011940';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -373,7 +373,7 @@ function weitermachenHtml(haupt) {
 function planTabs(akt) { return `<div class="segment" role="tablist" aria-label="Einkauf"><a role="tab" href="#/planung" aria-selected="${akt === 'planung'}">Mehrere Tage planen</a><a role="tab" href="#/auswahl" aria-selected="${akt === 'auswahl'}">Gerichte${D.auswahl.length ? ' (' + D.auswahl.length + ')' : ''}</a><a role="tab" href="#/einkauf" aria-selected="${akt === 'einkauf'}">Einkaufsliste</a><a role="tab" href="#/preise" aria-selected="${akt === 'preise'}">Preise</a></div>`; }
 /* ---------- Drei Hauptbereiche: Food · Training · Mobility – mit Unterreitern und Fortsetzen-Anzeige ---------- */
 const FOOD_SEITEN = ['entdecken', 'jetzt', 'meinkochbuch', 'date', 'ablauf', 'preise', 'rezept', 'kochen', 'fertig', 'auswahl', 'einkauf', 'planung', 'vorrat', 'tagebuch', 'ziele', 'produkte', 'zutat', 'technik'];
-function hauptBereich(seite) { return FOOD_SEITEN.includes(seite) ? 'food' : seite === 'training' ? 'training' : seite === 'mobility' ? 'mobility' : seite === 'mentality' ? 'mentality' : ''; }
+function hauptBereich(seite) { return seite === 'heute' ? 'heute' : FOOD_SEITEN.includes(seite) ? 'food' : seite === 'training' ? 'training' : seite === 'mobility' ? 'mobility' : seite === 'mentality' ? 'mentality' : ''; }
 const UNTERREITER = {
   food: [['entdecken', '#/entdecken', 'Kochbuch'], ['lernen', '#/meinkochbuch/lernen', 'Lernen'], ['tagebuch', '#/tagebuch', 'Tagebuch'], ['einkauf', '#/auswahl', 'Einkauf'], ['vorrat', '#/vorrat', 'Vorrat']],
   training: [['', '#/training', 'Übersicht'], ['plaene', '#/training/plaene', 'Pläne'], ['uebungen', '#/training/uebungen', 'Übungen'], ['verlauf', '#/training/verlauf', 'Verlauf'], ['cardio', '#/training/cardio', 'Cardio']],
@@ -456,7 +456,7 @@ function farbeSetzen(f) { try { if (f === 'system') localStorage.removeItem(FARB
 farbeAnwenden(farbeWahl());
 function route() {
   rezepteAktualisieren();   // angepasste Mengen (nur für diesen Kochvorgang) wirken überall über R
-  const h = location.hash.replace(/^#\/?/, '') || 'entdecken';
+  const h = location.hash.replace(/^#\/?/, '') || 'heute';   // 2.33: Startseite „Heute“
   const [seite, a, b] = h.split('/');
   document.body.classList.toggle('kochen', seite === 'kochen');
   const kf = (D.einstellungen && D.einstellungen.kochmodus_farbe) || 'hell';   // Standard hell, wählbar
@@ -469,7 +469,7 @@ function route() {
   if (route.letzte && location.hash !== route.letzte) { scrollPos[route.letzte] = window.scrollY; if (typeof tbEdit !== 'undefined') tbEdit = null; if (typeof anpassDialog !== 'undefined' && anpassDialog && !location.hash.includes(anpassDialog.rid)) anpassDialog = null; }
   if (seite === 'entdecken') { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
   const app = $('#app');
-  const views = { entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt };
+  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt };
   const fn = views[seite] || vEntdecken;
   try {
     app.innerHTML = (KATALOG_PROBLEM ? `<div class="hinweis gefahr" role="alert"><b>Katalog unvollständig:</b> ${esc(KATALOG_PROBLEM.join(', '))} fehlt oder gehört nicht zu dieser Version. Deine eigenen Daten sind nicht betroffen. Bitte mit Internet neu laden; hilft das nicht, unter „Mehr“ nach Updates suchen. <button class="klein" onclick="location.reload()">Neu laden</button></div>` : '') + kopfLeiste(seite, a) + fn(a ? decodeURIComponent(a) : undefined, b);
@@ -484,6 +484,7 @@ function route() {
   if (location.hash !== route.letzte) { route.letzte = location.hash; const zurueck = ['entdecken', 'training', 'produkte', 'vorrat'].includes(seite) ? scrollPos[location.hash] : 0; window.scrollTo(0, zurueck || 0); }   // neue Seite oben beginnen, Neuzeichnen derselben Seite behält die Position
   ungespeichert = false;
   navZaehler(); zeichneTimer(); updateLeiste();
+  const ur = document.querySelector('.unterreiter [aria-current="page"]'); if (ur && ur.parentElement.scrollWidth > ur.parentElement.clientWidth) ur.parentElement.scrollLeft = Math.max(0, ur.offsetLeft - 24);   // 2.33: aktive Seite in der Wischleiste sichtbar
   setTimeout(bilderVorladen, 1500);
 }
 /* Fotos der ausgewählten Rezepte vorab in den Bild-Speicher holen (offline beim Kochen verfügbar) */
@@ -1325,7 +1326,7 @@ function updateStatusText() {
 function updateKnoepfe() { if (!SW_OK) return ''; return UP.wartend && !UP.still ? '<button class="haupt" data-a="update-jetzt">Jetzt aktualisieren</button>' : '<button data-a="update-suchen">Nach Updates suchen</button>'; }
 function updateLeiste() {
   const el = $('#update'); if (!el) return;
-  const seite = (location.hash.replace(/^#\/?/, '') || 'entdecken').split('/')[0];
+  const seite = (location.hash.replace(/^#\/?/, '') || 'heute').split('/')[0];
   const zeigen = !!UP.wartend && !UP.still && seite !== 'kochen' && seite !== 'fertig' && !(D.training && D.training.aktiv);   // nie mitten im Kochen oder Training
   if (zeigen && el.hidden) el.innerHTML = '<span>Update verfügbar</span><button class="haupt" data-a="update-jetzt">Jetzt aktualisieren</button>';
   el.hidden = !zeigen;
@@ -1401,6 +1402,11 @@ function profilImportAusAdresse() {
   return true;
 }
 window.addEventListener('hashchange', () => { if (location.hash.startsWith('#/profil-import/')) profilImportAusAdresse(); });
+// 2.33: Home-Bildschirm-Apps, die noch mit der alten Startadresse (#/entdecken) installiert sind, starten jetzt auf „Heute“ –
+// nur beim Kaltstart der installierten App (neue Sitzung), nicht beim Neuladen mitten in der Nutzung.
+try { const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  if (standalone && !sessionStorage.getItem('fitomat-start') && (location.hash === '#/entdecken' || location.hash === '')) history.replaceState(null, '', location.pathname + location.search + '#/heute');
+  sessionStorage.setItem('fitomat-start', '1'); } catch (e) { /* privates Fenster */ }
 if (!profilImportAusAdresse()) route();
 // Sobald persönliche Daten vorhanden sind, einmalig dauerhaften Speicher anfragen (der Browser entscheidet; kein Versprechen)
 try { if (!istNeu && navigator.storage && navigator.storage.persisted && navigator.storage.persist) navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist().catch(() => {}); }).catch(() => {}); } catch (e) { /* */ }

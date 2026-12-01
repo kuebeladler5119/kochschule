@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011903 */
+/* Fitomat-Build 202612011940 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -33,9 +33,9 @@ function eintraegeHtml(ein, tag) {
     const liste = ein.filter(e => eintragSlot(e) === k); if (!liste.length) return '';
     const kcal = liste.reduce((s, e) => s + (e.naehr && e.naehr.kcal != null ? e.naehr.kcal : 0), 0); const unbek = liste.some(e => !e.naehr || e.naehr.kcal == null);
     const prot = liste.reduce((s, e) => s + (e.naehr && e.naehr.protein != null ? e.naehr.protein : 0), 0); const geplant = liste.filter(e => e.geplant).length;
-    return `<section class="mahlzeit${geplant === liste.length ? ' nur-plan' : ''}"><div class="mahlzeit-kopf"><h3>${n}</h3><span class="leise klein">${unbek ? 'mind. ' : ''}${zahlDE(kcal)} kcal · ${zahlDE(prot)} g P${geplant ? ` · ${geplant === liste.length ? 'geplant' : geplant + ' geplant'}` : ''}</span>
-      <span class="knopfreihe" style="margin:0">${geplant && tag <= heute() ? `<button class="klein" data-a="tb-slot-gegessen" data-v="${k}">${ico('haken', 'klein')} gegessen</button>` : ''}<button class="still klein" data-a="tb-kopie-vorschau" data-v="${k}">übertragen …</button><button class="still klein" data-a="tb-slot-merken" data-v="${k}">als eigene Mahlzeit</button></span></div>
-      <ul class="eintraege">${liste.map(eintragZeile).join('')}</ul></section>`;
+    // 2.33: kompakter Kopf – Summe rechts, alle Mahlzeit-Aktionen hinter „…“
+    return `<section class="mahlzeit${geplant === liste.length ? ' nur-plan' : ''}"><div class="mahlzeit-kopf"><h3>${n}</h3><span class="mk-summe">${unbek ? 'mind. ' : ''}${zahlDE(kcal)} kcal · ${zahlDE(prot)} g P</span>${slotMenue(k, geplant, tag)}</div>
+      <ul class="eintraege kompakt">${liste.map(eintragZeile).join('')}</ul></section>`;
   }).join('');
 }
 function mengeText(e) { return e.einheit === 'Portion' || !e.einheit ? zahlDE(e.portionen, 2) + ' P.' : zahlDE(e.gramm) + ' ' + esc(e.einheit); }
@@ -51,11 +51,12 @@ function eintragZeile(e) {
       <span class="knopfreihe"><button class="haupt klein" type="submit">Speichern</button><button class="still klein" type="button" data-a="tb-edit-ab">Abbrechen</button></span></form>
       <p class="leise klein" style="grid-column:1/-1;margin:0">Nährwerte werden aus den beim Buchen gespeicherten Werten umgerechnet – spätere Rezept- oder Produktänderungen wirken nicht zurück.</p></li>`;
   }
-  return `<li class="${e.geplant ? 'geplant' : ''}"><span><b>${titel}</b>${e.geplant ? ' <span class="chip plan">geplant</span>' : ''}</span><span class="kcal">${e.naehr && e.naehr.kcal != null ? zahlDE(e.naehr.kcal) + ' kcal' : '? kcal'}</span>
-    <span class="unter"><span>${esc(e.zeit || '')}</span>
-      <span class="stepper"><button data-a="tb-menge" data-v="${esc(e.id)}" data-d="-1" aria-label="weniger">−</button><output>${mengeText(e)}</output><button data-a="tb-menge" data-v="${esc(e.id)}" data-d="1" aria-label="mehr">+</button></span>
-      ${e.naehr ? `<span>P ${zahlDE(e.naehr.protein, 1)} · KH ${zahlDE(e.naehr.kh, 1)} · F ${zahlDE(e.naehr.fett, 1)}</span>` : ''}${e.status === 'unvollstaendig' ? '<span class="chip warn">unvollständig</span>' : ''}${e.quelle === 'restportion' ? '<span class="chip">Restportion</span>' : ''}${e.produkt_pruefstatus === 'ungeprueft' ? '<span class="chip warn">Produktwerte ungeprüft</span>' : e.produkt_pruefstatus === 'etikett-fehlt' ? '<span class="chip warn">Etikett fehlt – allgemeiner Wert</span>' : /^katalog-(wahrscheinlich|naeherung)$/.test(e.produkt_pruefstatus || '') ? '<span class="chip warn">Variante nicht bestätigt</span>' : ''}
-      ${e.geplant && e.datum <= heute() ? `<button class="klein" data-a="tb-gegessen" data-v="${esc(e.id)}">${ico('haken', 'klein')} gegessen</button>` : ''}<button class="still klein" data-a="tb-edit" data-v="${esc(e.id)}">bearbeiten</button><button class="still klein" data-a="tb-kopie" data-v="${esc(e.id)}">erneut</button><button class="still klein" data-a="tb-weg" data-v="${esc(e.id)}">löschen</button></span></li>`;
+  // 2.33 kompakt: Name, „Menge · Protein“, kcal rechts; „✓“ nur bei Geplantem; alles andere hinter „…“. Hinweise als ein ruhiges Wort.
+  const hinweis = e.status === 'unvollstaendig' ? 'Werte unvollständig' : e.produkt_pruefstatus === 'ungeprueft' ? 'Produktwerte ungeprüft' : e.produkt_pruefstatus === 'etikett-fehlt' ? 'Etikett fehlt – allgemeiner Wert' : /^katalog-(wahrscheinlich|naeherung)$/.test(e.produkt_pruefstatus || '') ? 'Variante nicht bestätigt' : '';
+  const p = e.naehr && e.naehr.protein != null ? zahlDE(e.naehr.protein, 1) + ' g P' : '? g P';
+  return `<li class="ez${e.geplant ? ' geplant' : ''}"><span class="ez-text"><b class="ez-name">${titel}</b><span class="ez-unter">${mengeText(e)} · ${p}${e.geplant ? ' · <span class="ez-plan">geplant</span>' : ''}${e.quelle === 'restportion' ? ' · Restportion' : ''}${hinweis ? ` · <span class="ez-warn">${hinweis}</span>` : ''}</span></span>
+    <span class="ez-kcal">${e.naehr && e.naehr.kcal != null ? zahlDE(e.naehr.kcal) : '?'}<small> kcal</small></span>
+    ${e.geplant && e.datum <= heute() ? `<button class="ez-ok" data-a="tb-gegessen" data-v="${esc(e.id)}" aria-label="${esc(kurztitel(e.titel || ''))} als gegessen bestätigen">${ico('haken')}</button>` : ''}${eintragMenue(e)}</li>`;
 }
 /* Schnellwahl: eigene Mahlzeiten und zuletzt gebuchte Einträge */
 function schnellwahlHtml() {
@@ -966,3 +967,118 @@ function ekPlanGekauftAnwenden(form) {
     posten.forEach(p => { if (p.zutat) d.vorrat.push({ id: uid('vor'), zutat: p.zutat, produkt: p.produkt || p.lebensmittel || undefined, menge: Math.round(p.preis && p.packungen ? p.packungen * p.preis.packung : p.fehlt), einheit: p.einheit, lagerort: typeof lagerortFuer === 'function' ? lagerortFuer(p.zutat) : undefined, mhd: null, verbrauchsdatum: null, prioritaet: 'normal', geoeffnet: false, erfasst: heute(), quelle: 'einkauf-plan' }); delete d.einkauf.abgehakt[p.key]; }); });
 }
 document.addEventListener('submit', ev => { if (ev.target.id !== 'ek-preis-form') return; ev.preventDefault(); ekPlanGekauftAnwenden(ev.target); });
+
+/* ===================== 2.33 Startseite „Heute“ ===================== */
+function heuteBilanzHtml(s, sp, ziele, o = {}) {
+  const zk = ziele && Number(ziele.kcal) > 0 ? Number(ziele.kcal) : null, zp = ziele && Number(ziele.protein) > 0 ? Number(ziele.protein) : null;
+  const mind = k => s.fehlend && s.fehlend[k] ? 'mind. ' : '';
+  const R0 = 52, U = 2 * Math.PI * R0, anteil = zk ? Math.min(1, s.kcal / zk) : 0;
+  const ring = `<div class="hb-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${R0}" class="ring-grund"/>${zk && s.kcal > 0 ? `<circle cx="60" cy="60" r="${R0}" class="ring-wert${s.kcal > zk ? ' ueber' : ''}" stroke-dasharray="${(anteil * U).toFixed(1)} ${U.toFixed(1)}" transform="rotate(-90 60 60)"/>` : ''}</svg>
+    <div class="hb-mitte"><b>${mind('kcal')}${zahlDE(s.kcal)}</b><span>kcal</span>${zk ? `<small>von ${zahlDE(zk)}</small>` : ''}</div></div>`;
+  const rest = zk ? (s.kcal <= zk ? `noch <b>${zahlDE(zk - s.kcal)} kcal</b>` : `<b>${zahlDE(s.kcal - zk)} kcal</b> über dem Ziel`) : '<span class="leise">kein kcal-Ziel gesetzt</span>';
+  const pp = zp ? Math.min(100, Math.round(s.protein / zp * 100)) : 0;
+  const prot = `<div class="hb-protein"><div class="hb-zeile"><span>Protein</span><span><b>${mind('protein')}${zahlDE(s.protein)}</b>${zp ? ' / ' + zahlDE(zp) : ''} g</span></div>${zp ? `<span class="hb-spur" aria-hidden="true"><i style="width:${pp}%"></i></span><span class="klein leise">${s.protein < zp ? 'noch ' + zahlDE(zp - s.protein) + ' g' : 'Ziel erreicht'}</span>` : ''}</div>`;
+  if (o.tagebuch) {   // gleiche Bilanz im Tagebuch: Ring kcal + Proteinbalken, KH/Fett/Ballaststoffe als eine ruhige Zeile
+    const zb = ziele && Number(ziele.ballaststoffe) > 0 ? Number(ziele.ballaststoffe) : null;
+    return `<div class="heute-bilanz tb-bilanz"><div class="hb-oben">${ring}<div class="hb-rechts"><p class="hb-rest">${rest}</p>${prot}</div></div>
+      <p class="klein leise hb-makros">KH ${mind('kh')}${zahlDE(s.kh)} g · Fett ${mind('fett')}${zahlDE(s.fett)} g · Ballaststoffe ${mind('ballaststoffe')}${zahlDE(s.ballaststoffe, 1)}${zb ? ' / ' + zahlDE(zb) : ''} g${!ziele ? ' · <a href="#/ziele">Ziele festlegen (optional)</a>' : ''}</p></div>`;
+  }
+  return `<section class="karte heute-bilanz" aria-label="Tagesbilanz heute"><h2 class="sr-only">Bilanz</h2><div class="hb-oben">${ring}<div class="hb-rechts"><p class="hb-rest">${rest}</p>${prot}</div></div>
+    ${sp.eintraege ? `<p class="klein hb-plan">Noch geplant: ${zahlDE(sp.kcal)} kcal · ${zahlDE(sp.protein)} g Protein</p>` : ''}
+    <p class="hb-fuss klein"><span class="leise">Gegessen und bestätigt.</span> <a href="#/tagebuch">Tagebuch öffnen</a></p></section>`;
+}
+function naechsteMahlzeitHtml(tag) {
+  const plan = D.tagebuch.filter(e => e.datum === tag && e.geplant);
+  if (!plan.length) return `<section class="karte heute-mahlzeit leer-zeile" aria-label="Nächste Mahlzeit"><p class="hm-kopf">Nächste Mahlzeit</p><p class="klein leise" style="margin:0">Für heute ist nichts mehr geplant.</p><div class="knopfreihe"><a class="knopf" href="#/tagebuch">${ico('plus', 'klein')} Essen eintragen</a></div></section>`;
+  const reihe = SLOTS.map(([k]) => k); const jetztSlot = slotVonZeit();
+  const slots = [...new Set(plan.map(eintragSlot))].sort((a, b) => reihe.indexOf(a) - reihe.indexOf(b));
+  const k = slots.find(x => reihe.indexOf(x) >= reihe.indexOf(jetztSlot)) || slots[0];
+  const liste = plan.filter(e => eintragSlot(e) === k); const kc = liste.reduce((a, e) => a + (Number(e.naehr && e.naehr.kcal) || 0), 0), pr = liste.reduce((a, e) => a + (Number(e.naehr && e.naehr.protein) || 0), 0);
+  return `<section class="karte heute-mahlzeit" aria-label="Nächste Mahlzeit"><p class="hm-kopf">Nächste Mahlzeit · ${esc(SLOT_NAME[k])}</p>
+    <div class="hm-zeile"><div class="hm-text"><b>${liste.slice(0, 3).map(e => esc(kurztitel(e.titel))).join(', ')}${liste.length > 3 ? ` und ${liste.length - 3} weitere` : ''}</b><span class="leise klein">${zahlDE(kc)} kcal · ${zahlDE(pr)} g Protein · geplant</span></div>
+    <button class="ez-ok" data-a="tb-slot-gegessen" data-v="${k}" aria-label="${esc(SLOT_NAME[k])} als gegessen bestätigen">${ico('haken')}</button></div>
+    ${slots.length > 1 ? `<p class="klein leise" style="margin:6px 0 0">Danach geplant: ${slots.filter(x => x !== k).map(x => esc(SLOT_NAME[x])).join(', ')} · <a href="#/tagebuch">alle ansehen</a></p>` : ''}</section>`;
+}
+function vHeute() {
+  tbDatum = heute(); if (typeof tbTagStand !== 'undefined') tbTagStand = heute();
+  const tag = heute(), s = tagWerte(tag), sp = tagWerte(tag, 'plan'), ziele = aktuelleZiele();
+  const st = new Date().getHours(); const gruss = st < 11 ? 'Guten Morgen' : st < 18 ? 'Guten Tag' : 'Guten Abend';
+  const datum = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const tr = typeof heuteTrainingInfo === 'function' ? heuteTrainingInfo() : { oben: '', unten: '' };
+  const wf = wasFehltHtml(tag, s, sp, ziele);
+  const t = typeof trDaten === 'function' ? trDaten() : { koerpergewicht: [] };
+  const kgHeute = arr(t.koerpergewicht).some(x => x.datum === tag); const kgLetzt = [...arr(t.koerpergewicht)].sort((a, b) => b.datum.localeCompare(a.datum))[0];
+  const gewicht = kgHeute ? '' : `<section class="karte heute-gewicht" aria-label="Körpergewicht"><form id="tr-kg" class="hg-form"><input type="hidden" name="datum" value="${tag}"><label class="feld"><span>Gewicht heute (kg)</span><input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="${kgLetzt ? esc(String(kgLetzt.kg).replace('.', ',')) : 'z. B. 82,4'}" required></label><button type="submit">Speichern</button></form>${kgLetzt ? `<p class="klein leise" style="margin:4px 0 0">Zuletzt ${zahlDE(kgLetzt.kg, 1)} kg am ${esc(datumDE(kgLetzt.datum))}</p>` : ''}</section>`;
+  return `<div class="heute-kopf"><p class="leise klein">${esc(datum)}</p><h1>${gruss}</h1></div>
+  ${heuteBilanzHtml(s, sp, ziele)}
+  ${tr.oben}
+  ${naechsteMahlzeitHtml(tag)}
+  ${wf ? `<section class="karte heute-fehlt" aria-label="Was fehlt heute noch?"><p class="hm-kopf">Was fehlt heute noch?</p>${wf}</section>` : ''}
+  ${gewicht}
+  ${tr.unten}`;
+}
+
+/* ===================== 2.33 Aktionsmenü „…“ (Tastatur und Screenreader, schließt bei Tippen außerhalb) ===================== */
+let amZaehler = 0;
+function aktionsMenue(label, items) {
+  const id = 'am-' + (++amZaehler); const l = items.filter(Boolean);
+  return `<span class="am"><button type="button" class="am-knopf" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}" aria-label="${esc(label)}">${ico('mehr')}</button><span class="am-menue" id="${id}" role="menu" aria-label="${esc(label)}" hidden>${l.map(i => `<button type="button" role="menuitem" tabindex="-1"${i.gefahr ? ' class="gefahr"' : ''} data-a="${i.a}" data-v="${esc(i.v == null ? '' : i.v)}"${i.t ? ` data-t="${esc(i.t)}"` : ''}${i.f ? ` data-f="${esc(i.f)}"` : ''}>${esc(i.text)}</button>`).join('')}</span></span>`;
+}
+function amSchliessen(ausser, fokusZurueck) {
+  document.querySelectorAll('.am-knopf[aria-expanded="true"]').forEach(k => { if (k === ausser) return; k.setAttribute('aria-expanded', 'false'); const m = document.getElementById(k.getAttribute('aria-controls')); if (m) { m.hidden = true; m.classList.remove('oben'); } if (fokusZurueck) k.focus(); });
+}
+function amOeffnen(k, fokus) {
+  amSchliessen(k); const m = document.getElementById(k.getAttribute('aria-controls')); if (!m) return;
+  k.setAttribute('aria-expanded', 'true'); m.hidden = false;
+  const r = k.getBoundingClientRect(); const unten = innerHeight - r.bottom - (document.querySelector('.nav') || { offsetHeight: 0 }).offsetHeight;
+  m.classList.toggle('oben', unten < m.offsetHeight + 12 && r.top > m.offsetHeight + 12);
+  const it = [...m.querySelectorAll('[role="menuitem"]')]; if (it.length) (fokus === 'letzter' ? it[it.length - 1] : it[0]).focus();
+}
+document.addEventListener('click', ev => {
+  const k = ev.target.closest('.am-knopf');
+  if (k) { ev.preventDefault(); if (k.getAttribute('aria-expanded') === 'true') amSchliessen(null); else amOeffnen(k); return; }
+  if (ev.target.closest('.am-menue [role="menuitem"]')) { setTimeout(() => amSchliessen(null), 0); return; }   // Aktion läuft über die bestehenden data-a-Handler
+  if (!ev.target.closest('.am-menue')) amSchliessen(null);
+});
+document.addEventListener('pointerdown', ev => { if (!ev.target.closest('.am')) amSchliessen(null); }, true);
+document.addEventListener('keydown', ev => {
+  const k = ev.target.closest && ev.target.closest('.am-knopf');
+  if (k && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) { ev.preventDefault(); amOeffnen(k, ev.key === 'ArrowUp' ? 'letzter' : 'erster'); return; }
+  const m = ev.target.closest && ev.target.closest('.am-menue'); if (!m) return;
+  const it = [...m.querySelectorAll('[role="menuitem"]')]; const i = it.indexOf(document.activeElement);
+  if (ev.key === 'ArrowDown') { ev.preventDefault(); it[(i + 1) % it.length].focus(); }
+  else if (ev.key === 'ArrowUp') { ev.preventDefault(); it[(i - 1 + it.length) % it.length].focus(); }
+  else if (ev.key === 'Home') { ev.preventDefault(); it[0].focus(); }
+  else if (ev.key === 'End') { ev.preventDefault(); it[it.length - 1].focus(); }
+  else if (ev.key === 'Escape') { ev.preventDefault(); amSchliessen(null, true); }
+  else if (ev.key === 'Tab') amSchliessen(null);
+});
+// Preis-Ziel eines Tagebucheintrags (Rezepte haben Preise je Zutat, daher kein Eintrag)
+function eintragPreisZiel(e) { return e.lebensmittel ? ['eigen', e.lebensmittel] : e.produkt ? ['marke', e.produkt] : e.zutat ? ['lm', e.zutat] : null; }
+function eintragMenue(e) {
+  const pz = eintragPreisZiel(e); const n = kurztitel(e.titel || 'Eintrag');
+  return aktionsMenue(`Aktionen für ${n}`, [
+    { a: 'tb-edit', v: e.id, f: 'menge', text: 'Menge ändern' },
+    e.geplant && e.datum <= heute() ? { a: 'tb-gegessen', v: e.id, text: 'Als gegessen bestätigen' } : null,
+    { a: 'tb-kopie', v: e.id, text: 'Erneut eintragen' },
+    { a: 'tb-edit', v: e.id, f: 'datum', text: 'Auf anderen Tag verschieben' },
+    { a: 'tb-eintrag-merken', v: e.id, text: 'Als Vorlage merken' },
+    pz ? { a: 'preis-dlg', t: pz[0], v: pz[1], text: 'Preis eintragen' } : null,
+    e.rezept ? { a: 'tb-rezept-oeffnen', v: e.rezept, text: 'Rezept öffnen' } : null,
+    { a: 'tb-weg', v: e.id, text: 'Löschen', gefahr: true }]);
+}
+function slotMenue(k, geplant, tag) {
+  return aktionsMenue(`Aktionen für ${SLOT_NAME[k]}`, [
+    geplant && tag <= heute() ? { a: 'tb-slot-gegessen', v: k, text: 'Alles Geplante als gegessen bestätigen' } : null,
+    { a: 'tb-kopie-vorschau', v: k, text: 'Auf andere Tage übertragen …' },
+    { a: 'tb-slot-merken', v: k, text: 'Als eigene Mahlzeit merken' }]);
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
+  if (a === 'tb-edit' && b.dataset.f) { const f = b.dataset.f; setTimeout(() => { const i = document.querySelector(`form[data-tb-edit] [name="${f}"]`); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); if (i.select && f === 'menge') i.select(); } }, 60); }
+  if (a === 'tb-rezept-oeffnen') location.hash = '#/rezept/' + v;
+  if (a === 'tb-eintrag-merken') { const e0 = D.tagebuch.find(x => x.id === v); if (!e0) return;
+    const name = (prompt('Name der Vorlage (z. B. „Quark mit Beeren“):', kurztitel(e0.titel || '')) || '').trim(); if (!name) return;
+    aendere(`Als Vorlage „${name.slice(0, 40)}“ gemerkt`, d => { const n = JSON.parse(JSON.stringify(e0)); ['id', 'datum', 'kochprotokoll', 'geplant', 'gegessen_am', 'restportion'].forEach(x => delete n[x]); if (n.quelle === 'restportion') n.quelle = 'kopie';
+      (d.mahlzeiten = d.mahlzeiten || []).push({ id: uid('mzv'), name: name.slice(0, 40), slot: eintragSlot(e0), eintraege: [n], erstellt: heute() }); }); }
+});

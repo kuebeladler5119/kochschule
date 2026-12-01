@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612011903 */
+/* Fitomat-Build 202612011940 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -1952,3 +1952,29 @@ document.addEventListener('submit', ev => {
     // Auswirkung auf berechnete Ziele nur anzeigen – übernommen wird erst unter „Ziele“
     if (typeof zielAbweichung === 'function') { const ab = zielAbweichung(); if (ab) setTimeout(() => toast(`Mit ${zahlDE(kg, 1)} kg ergäbe die Berechnung ${zahlDE(ab.b.kcal)} statt ${zahlDE(ab.f.kcal)} kcal – unter Ziele prüfen und ggf. übernehmen.`), 1500); } }
 });
+
+/* 2.33 Startseite „Heute“: Trainingsteil aus dem aktiven Plan.
+   oben = an Trainingstagen (läuft / heute laut Plan / flexibler Plan); unten = Ruhetag mit Mobility oder Hinweis ohne Plan. */
+function heuteTrainingInfo() {
+  const t = trDaten(); const akt = t.aktiv && t.einheiten.find(e => e.id === t.aktiv);
+  const rn = rid => (t.routinen.find(r => r.id === rid) || { name: 'Einheit' }).name;
+  const uhr = iso => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const mobility = `<a class="knopf" href="#/mobility">${ico('dehnen', 'klein')} Mobility-Routine</a>`;
+  if (akt) { const ar = akt.uebungen.flatMap(u => u.saetze.filter(s => s.art === 'arbeit'));
+    return { oben: `<section class="karte heute-training laeuft" aria-label="Training"><p class="ht-kopf">${ico('hantel', 'klein')} Training läuft seit ${esc(uhr(akt.start))}</p><p class="ht-titel">${esc(akt.name)}</p><p class="leise klein" style="margin:0">${ar.filter(s => s.erledigt).length} von ${ar.length} Arbeitssätzen bestätigt</p><div class="knopfreihe"><a class="knopf haupt" href="#/training/${akt.fuehrung ? 'fuehrung' : 'einheit'}">Fortsetzen</a></div></section>`, unten: '' }; }
+  const heuteFertig = t.einheiten.filter(e => e.ende && tagVon(e.start) === heute());
+  if (heuteFertig.length) { const e = heuteFertig[heuteFertig.length - 1];
+    return { oben: `<section class="karte heute-training fertig" aria-label="Training"><p class="ht-kopf">${ico('haken', 'klein')} Heute trainiert</p><p class="ht-titel">${esc(e.name)}</p><p class="leise klein" style="margin:0">${esc(uhr(e.start))}–${esc(uhr(e.ende))} Uhr</p><div class="knopfreihe"><a class="knopf" href="#/training/zusammenfassung/${esc(e.id)}">Zusammenfassung</a></div></section>`, unten: '' }; }
+  const ap = t.plaene.find(p => p.aktiv) || null;
+  if (!ap || !ap.einheiten.length) return { oben: '', unten: `<section class="karte heute-ruhe" aria-label="Training"><p class="ht-kopf">${ico('hantel', 'klein')} Training</p><p class="klein" style="margin:0">${ap ? 'Der aktive Plan hat noch keine Einheiten.' : 'Noch kein Trainingsplan aktiv.'}</p><div class="knopfreihe"><a class="knopf" href="#/training">Zum Training</a>${mobility}</div></section>` };
+  const mitTagen = ap.einheiten.some(pe => pe.tag); const heutig = ap.einheiten.findIndex(pe => pe.tag === heuteTag());
+  const karte = (i, kopf) => { const pe = ap.einheiten[i]; const r = t.routinen.find(x => x.id === pe.routine); if (!r) return '';
+    return `<section class="karte heute-training" aria-label="Training"><p class="ht-kopf">${ico('hantel', 'klein')} ${kopf}</p><p class="ht-titel">${esc(r.name)}</p><p class="leise klein" style="margin:0">${r.uebungen.length} Übungen · ${esc(routineDauerText(r))}</p>
+      <div class="knopfreihe"><button class="haupt" data-a="tr-start" data-v="${esc(pe.routine)}" data-plan="${esc(ap.id)}" data-pe="${i}">Training starten</button><a class="knopf" href="#/training/routine/${esc(pe.routine)}">Übungen</a></div></section>`; };
+  if (heutig >= 0) return { oben: karte(heutig, 'Heute laut Plan'), unten: '' };
+  if (!mitTagen) { const n = planNaechste(ap); return { oben: n != null ? karte(n, 'Als Nächstes im Plan (ohne feste Tage)') : '', unten: '' }; }
+  const TAGE = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so']; const TAGNAME = { mo: 'Montag', di: 'Dienstag', mi: 'Mittwoch', do: 'Donnerstag', fr: 'Freitag', sa: 'Samstag', so: 'Sonntag' };
+  const ab = TAGE.indexOf(heuteTag()); let naechst = null;
+  for (let k = 1; k <= 7 && !naechst; k++) { const tg = TAGE[(ab + k) % 7]; const pe = ap.einheiten.find(x => x.tag === tg); if (pe) naechst = { tg, name: rn(pe.routine) }; }
+  return { oben: '', unten: `<section class="karte heute-ruhe" aria-label="Ruhetag"><p class="ht-kopf">${ico('ruhe', 'klein')} Ruhetag</p><p class="klein" style="margin:0">Heute steht kein Krafttraining im Plan.${naechst ? ` Nächstes: ${esc(TAGNAME[naechst.tg])} – ${esc(naechst.name)}.` : ''} Lust auf ein paar Minuten Beweglichkeit?</p><div class="knopfreihe">${mobility}</div></section>` };
+}
