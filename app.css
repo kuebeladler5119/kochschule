@@ -874,3 +874,26 @@ details[open] > summary::before { transform: rotate(90deg); }
 @media (max-width: 340px) { .fz-pausenknoepfe { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fz-stepper { grid-template-columns: 48px minmax(0, 1fr) 48px; } }
 .fz-optional > summary { justify-content: flex-start; flex-wrap: wrap; text-align: left; }
 .fz-feld label span { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* 2.29 – Essensplanung: geplante Einträge, Wochenübersicht, Übertragen auf mehrere Tage */
+.chip.plan { background: var(--blau-hell); color: var(--blau); font-weight: 600; }
+.chip.ok { background: var(--salbei-hell); color: var(--salbei); }
+.eintraege li.geplant { border-left: 3px dashed var(--blau); padding: 10px 10px 10px 12px; box-sizing: border-box; border-radius: 0 var(--r) var(--r) 0; background: color-mix(in srgb, var(--blau-hell) 35%, transparent); }
+.wochenplan-tabelle td:nth-child(2) small { white-space: nowrap; }
+.eintraege li.geplant .kcal { color: var(--leise); }
+.tb-kompakt.ist-plan { border-style: dashed; border-color: var(--blau); }
+.plan-kopf { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: .85rem; color: var(--blau); font-weight: 600; }
+.plan-kopf .ico { width: 16px; height: 16px; }
+.plan-rest { margin-top: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--blau-hell); }
+.tagnav-heute { margin: -8px 0 8px; text-align: center; }
+.wochenplan-tabelle { width: 100%; }
+.wochenplan-tabelle th, .wochenplan-tabelle td { padding: 8px 6px; vertical-align: middle; }
+.wochenplan-tabelle tr.aktiv { background: var(--flaeche2); }
+.wochenplan-tabelle .spur.mini { display: block; width: 100%; max-width: 70px; margin-top: 4px; }
+.tage-wahl { border: 0; padding: 0; margin: 0 0 8px; }
+.tage-wahl .filterchip { display: inline-flex; align-items: center; gap: 6px; }
+.tage-wahl .filterchip:has(input:checked) { background: var(--tinte); color: var(--papier); border-color: var(--tinte); }
+/* Zusammenfassungs-Titel nicht mitten im Wort umbrechen („Vorgab-en“) */
+summary > b { overflow-wrap: break-word; }
+/* Hinweis-Toast nicht über die Aktionsleiste im geführten Training legen */
+body:has(.aktionsleiste) .toast { bottom: calc(var(--nav-h) + var(--timer-h, 0px) + 84px + env(safe-area-inset-bottom)); }

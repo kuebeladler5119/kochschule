@@ -1,4 +1,4 @@
-/* Fitomat-Build 202611251834 */
+/* Fitomat-Build 202612011647 */
 /* Fitomat – Mentality: kurze, sachliche Übungen für konkrete Situationen. Alles lokal; nichts wird gesendet.
    Grundlagen, Belege und Grenzen: Vault „70 Mentality/Mentality – Grundlagen“. Keine Diagnosen, keine Heilversprechen. */
 
@@ -196,14 +196,14 @@ function mtJournalForm() {
 function mtJournalHtml() {
   const m = mtDaten(); const l = [...m.journal].sort((a, b) => b.zeit.localeCompare(a.zeit));
   return `<h1>Journal</h1><p class="leise klein">Bleibt in diesem Browser auf diesem Gerät; die App sendet es nirgendwohin. Eine Datei entsteht nur, wenn du selbst exportierst.</p>${mtJournalForm()}
-  ${l.length ? `<ul class="eintraege">${l.slice(0, 50).map(j => `<li><span><b>${esc(datumDE(j.zeit.slice(0, 10)))}</b><br>${esc(j.was || '–')}${j.beeinflussen ? `<br><span class="klein">Beeinflussbar: ${esc(j.beeinflussen)}</span>` : ''}${j.schritt ? `<br><span class="klein">Nächster Schritt: ${esc(j.schritt)}</span>` : ''}</span><span><button class="klein still" data-a="mt-j-weg" data-v="${esc(j.id)}">löschen</button></span></li>`).join('')}</ul>` : '<p class="leise">Noch keine Einträge.</p>'}
+  ${l.length ? `<ul class="eintraege">${l.slice(0, 50).map(j => `<li><span><b>${esc(datumDE(tagVon(j.zeit)))}</b><br>${esc(j.was || '–')}${j.beeinflussen ? `<br><span class="klein">Beeinflussbar: ${esc(j.beeinflussen)}</span>` : ''}${j.schritt ? `<br><span class="klein">Nächster Schritt: ${esc(j.schritt)}</span>` : ''}</span><span><button class="klein still" data-a="mt-j-weg" data-v="${esc(j.id)}">löschen</button></span></li>`).join('')}</ul>` : '<p class="leise">Noch keine Einträge.</p>'}
   ${mtDatenHtml()}`;
 }
 function mtVerlaufHtml() {
   const m = mtDaten(); const v = [...m.verlauf].sort((a, b) => b.zeit.localeCompare(a.zeit)); const ci = [...m.checkins].sort((a, b) => b.zeit.localeCompare(a.zeit));
   return `<h1>Verlauf</h1><p class="leise klein">Ein einfaches Protokoll – keine Punkte, keine Serien.</p>
-  ${v.length ? `<ul class="eintraege">${v.slice(0, 40).map(x => `<li><span>${esc(datumDE(x.zeit.slice(0, 10)))} · <b>${esc((mtUeb(x.id) || { name: x.id }).name)}</b> · ${esc(mtDauerText(x))}${x.frueh ? ' (vorzeitig beendet)' : ''}${x.bewertung ? ` · ${esc({ hilfreich: 'hilfreich', neutral: 'neutral', nicht: 'nicht hilfreich' }[x.bewertung])}` : ''}</span></li>`).join('')}</ul>` : '<p class="leise">Noch keine Übung abgeschlossen.</p>'}
-  ${ci.length ? `<h2>Check-ins</h2><ul class="eintraege">${ci.slice(0, 30).map(c => `<li><span>${esc(datumDE(c.zeit.slice(0, 10)))} ${esc(c.zeit.slice(11, 16))} · Anspannung ${c.anspannung ?? '–'} · Energie ${c.energie ?? '–'}${c.notiz ? ' · ' + esc(c.notiz) : ''}</span><span><button class="klein still" data-a="mt-ci-weg" data-v="${esc(c.id)}">löschen</button></span></li>`).join('')}</ul>` : ''}
+  ${v.length ? `<ul class="eintraege">${v.slice(0, 40).map(x => `<li><span>${esc(datumDE(tagVon(x.zeit)))} · <b>${esc((mtUeb(x.id) || { name: x.id }).name)}</b> · ${esc(mtDauerText(x))}${x.frueh ? ' (vorzeitig beendet)' : ''}${x.bewertung ? ` · ${esc({ hilfreich: 'hilfreich', neutral: 'neutral', nicht: 'nicht hilfreich' }[x.bewertung])}` : ''}</span></li>`).join('')}</ul>` : '<p class="leise">Noch keine Übung abgeschlossen.</p>'}
+  ${ci.length ? `<h2>Check-ins</h2><ul class="eintraege">${ci.slice(0, 30).map(c => `<li><span>${esc(datumDE(tagVon(c.zeit)))} ${esc(zeitVon(c.zeit))} · Anspannung ${c.anspannung ?? '–'} · Energie ${c.energie ?? '–'}${c.notiz ? ' · ' + esc(c.notiz) : ''}</span><span><button class="klein still" data-a="mt-ci-weg" data-v="${esc(c.id)}">löschen</button></span></li>`).join('')}</ul>` : ''}
   ${mtDatenHtml()}`;
 }
 function mtDatenHtml() {

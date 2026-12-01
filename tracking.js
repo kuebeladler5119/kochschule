@@ -1,4 +1,4 @@
-/* Fitomat-Build 202611251834 */
+/* Fitomat-Build 202612011647 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -8,7 +8,7 @@ let letzteAktion = { schluessel: '', zeit: 0 };
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b || !BUCHUNGS_AKTIONEN.has(b.dataset.a)) return;
   const k = b.dataset.a + '|' + (b.dataset.v || '') + '|' + (b.dataset.p || '') + '|' + (b.dataset.u || '');
-  const jetzt = Date.now();
+  const jetzt = performance.now();   // gleichmäßige Uhr: Umstellen der Geräteuhr hebelt die Sperre nicht aus und blockiert nichts
   // Nach „Ja“ in einer Rückfrage wird derselbe Knopf erneut ausgelöst – das ist kein Doppeltippen
   if (frageFreigabe == null && letzteAktion.schluessel === k && jetzt - letzteAktion.zeit < 800) { ev.stopImmediatePropagation(); ev.preventDefault(); return; }
   letzteAktion = { schluessel: k, zeit: jetzt };
@@ -32,8 +32,9 @@ function eintraegeHtml(ein, tag) {
   return SLOTS.map(([k, n]) => {
     const liste = ein.filter(e => eintragSlot(e) === k); if (!liste.length) return '';
     const kcal = liste.reduce((s, e) => s + (e.naehr && e.naehr.kcal != null ? e.naehr.kcal : 0), 0); const unbek = liste.some(e => !e.naehr || e.naehr.kcal == null);
-    return `<section class="mahlzeit"><div class="mahlzeit-kopf"><h3>${n}</h3><span class="leise klein">${unbek ? 'mind. ' : ''}${zahlDE(kcal)} kcal</span>
-      <span class="knopfreihe" style="margin:0">${tag !== heute() ? `<button class="still klein" data-a="tb-kopie-vorschau" data-v="${k}">kopieren …</button>` : ''}<button class="still klein" data-a="tb-slot-merken" data-v="${k}">als eigene Mahlzeit</button></span></div>
+    const prot = liste.reduce((s, e) => s + (e.naehr && e.naehr.protein != null ? e.naehr.protein : 0), 0); const geplant = liste.filter(e => e.geplant).length;
+    return `<section class="mahlzeit${geplant === liste.length ? ' nur-plan' : ''}"><div class="mahlzeit-kopf"><h3>${n}</h3><span class="leise klein">${unbek ? 'mind. ' : ''}${zahlDE(kcal)} kcal · ${zahlDE(prot)} g P${geplant ? ` · ${geplant === liste.length ? 'geplant' : geplant + ' geplant'}` : ''}</span>
+      <span class="knopfreihe" style="margin:0">${geplant && tag <= heute() ? `<button class="klein" data-a="tb-slot-gegessen" data-v="${k}">${ico('haken', 'klein')} gegessen</button>` : ''}<button class="still klein" data-a="tb-kopie-vorschau" data-v="${k}">übertragen …</button><button class="still klein" data-a="tb-slot-merken" data-v="${k}">als eigene Mahlzeit</button></span></div>
       <ul class="eintraege">${liste.map(eintragZeile).join('')}</ul></section>`;
   }).join('');
 }
@@ -46,25 +47,26 @@ function eintragZeile(e) {
       <label class="feld"><span>${istPortion ? 'Portionen' : 'Menge (' + esc(e.einheit) + ')'}</span><input name="menge" type="number" inputmode="decimal" min="0.05" step="any" value="${esc(istPortion ? e.portionen : e.gramm)}" style="width:6em"></label>
       <label class="feld"><span>Mahlzeit</span><select name="slot">${SLOTS.map(([k, n]) => `<option value="${k}" ${eintragSlot(e) === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="feld"><span>Uhrzeit</span><input name="zeit" type="time" value="${esc(e.zeit || '')}"></label>
+      <label class="feld"><span>Tag</span><input name="datum" type="date" value="${esc(e.datum)}" max="${plusTage(heute(), PLAN_TAGE)}"></label>
       <span class="knopfreihe"><button class="haupt klein" type="submit">Speichern</button><button class="still klein" type="button" data-a="tb-edit-ab">Abbrechen</button></span></form>
       <p class="leise klein" style="grid-column:1/-1;margin:0">Nährwerte werden aus den beim Buchen gespeicherten Werten umgerechnet – spätere Rezept- oder Produktänderungen wirken nicht zurück.</p></li>`;
   }
-  return `<li><span><b>${titel}</b></span><span class="kcal">${e.naehr && e.naehr.kcal != null ? zahlDE(e.naehr.kcal) + ' kcal' : '? kcal'}</span>
+  return `<li class="${e.geplant ? 'geplant' : ''}"><span><b>${titel}</b>${e.geplant ? ' <span class="chip plan">geplant</span>' : ''}</span><span class="kcal">${e.naehr && e.naehr.kcal != null ? zahlDE(e.naehr.kcal) + ' kcal' : '? kcal'}</span>
     <span class="unter"><span>${esc(e.zeit || '')}</span>
       <span class="stepper"><button data-a="tb-menge" data-v="${esc(e.id)}" data-d="-1" aria-label="weniger">−</button><output>${mengeText(e)}</output><button data-a="tb-menge" data-v="${esc(e.id)}" data-d="1" aria-label="mehr">+</button></span>
       ${e.naehr ? `<span>P ${zahlDE(e.naehr.protein, 1)} · KH ${zahlDE(e.naehr.kh, 1)} · F ${zahlDE(e.naehr.fett, 1)}</span>` : ''}${e.status === 'unvollstaendig' ? '<span class="chip warn">unvollständig</span>' : ''}${e.quelle === 'restportion' ? '<span class="chip">Restportion</span>' : ''}${e.produkt_pruefstatus === 'ungeprueft' ? '<span class="chip warn">Produktwerte ungeprüft</span>' : /^katalog-(wahrscheinlich|naeherung)$/.test(e.produkt_pruefstatus || '') ? '<span class="chip warn">Variante nicht bestätigt</span>' : ''}
-      <button class="still klein" data-a="tb-edit" data-v="${esc(e.id)}">bearbeiten</button><button class="still klein" data-a="tb-kopie" data-v="${esc(e.id)}">erneut</button><button class="still klein" data-a="tb-weg" data-v="${esc(e.id)}">löschen</button></span></li>`;
+      ${e.geplant && e.datum <= heute() ? `<button class="klein" data-a="tb-gegessen" data-v="${esc(e.id)}">${ico('haken', 'klein')} gegessen</button>` : ''}<button class="still klein" data-a="tb-edit" data-v="${esc(e.id)}">bearbeiten</button><button class="still klein" data-a="tb-kopie" data-v="${esc(e.id)}">erneut</button><button class="still klein" data-a="tb-weg" data-v="${esc(e.id)}">löschen</button></span></li>`;
 }
 /* Schnellwahl: eigene Mahlzeiten und zuletzt gebuchte Einträge */
 function schnellwahlHtml() {
   const mz = D.mahlzeiten || [];
   const gesehen = new Set(); const letzte = [];
-  [...D.tagebuch].sort((a, b) => (b.datum + (b.zeit || '')).localeCompare(a.datum + (a.zeit || ''))).forEach(e => { const k = (e.rezept || e.zutat || e.lebensmittel || e.titel) + '|' + (e.portionen || e.gramm); if (!gesehen.has(k) && letzte.length < 6) { gesehen.add(k); letzte.push(e); } });
+  [...D.tagebuch].filter(e => !e.geplant).sort((a, b) => (b.datum + (b.zeit || '')).localeCompare(a.datum + (a.zeit || ''))).forEach(e => { const k = (e.rezept || e.zutat || e.lebensmittel || e.titel) + '|' + (e.portionen || e.gramm); if (!gesehen.has(k) && letzte.length < 6) { gesehen.add(k); letzte.push(e); } });
   return `${mz.length ? `<h4>Eigene Mahlzeiten</h4><div class="schnellwahl">${mz.map(m => `<button class="klein" data-a="tb-mz-buchen" data-v="${esc(m.id)}">${esc(m.name)} · ${m.eintraege.length} Teile</button>`).join('')}</div>` : ''}
     ${letzte.length ? `<h4>Zuletzt</h4><div class="schnellwahl">${letzte.map(e => `<button class="klein" data-a="tb-kopie" data-v="${esc(e.id)}">${esc(kurztitel(e.titel))} · ${mengeText(e)}</button>`).join('')}</div>` : ''}`;
 }
 // Kopie eines Eintrags: Restportions-Verknüpfung entfällt, damit Ändern/Löschen der Kopie keine Restportion verändert
-function eintragKopie(e, datum, slot) { const n = JSON.parse(JSON.stringify(e)); n.id = uid('mz'); n.datum = datum; n.zeit = new Date().toTimeString().slice(0, 5); n.mahlzeit = slot || eintragSlot(e); delete n.kochprotokoll; delete n.restportion; if (n.quelle === 'restportion') n.quelle = 'kopie'; return n; }
+function eintragKopie(e, datum, slot) { const n = JSON.parse(JSON.stringify(e)); delete n.geplant; delete n.gegessen_am; n.id = uid('mz'); n.datum = datum; n.zeit = new Date().toTimeString().slice(0, 5); n.mahlzeit = slot || eintragSlot(e); delete n.kochprotokoll; delete n.restportion; if (n.quelle === 'restportion') n.quelle = 'kopie'; return n; }
 
 /* Meine Standardprodukte: angeheftete Lebensmittel/Produkte mit bevorzugter Menge – ein Tipp legt sie auf die Sammelliste, gebucht wird erst mit „Alle eintragen“ */
 function standardFuer(typ, id) { return (D.standardprodukte || []).find(s => s.typ === typ && s.id === id); }
@@ -105,13 +107,18 @@ let tbKopieVon = null;   // { slot: '' (ganzer Tag) | Mahlzeit }
 function kopierVorschauHtml(ein) {
   if (!tbKopieVon) return '';
   const liste = ein.filter(e => !tbKopieVon.slot || eintragSlot(e) === tbKopieVon.slot); if (!liste.length) return '';
-  const ziel = heute(); const schon = D.tagebuch.filter(e => e.datum === ziel).length;
-  return `<div class="flaeche"><h4 style="margin-top:0">${tbKopieVon.slot ? SLOT_NAME[tbKopieVon.slot] : 'Ganzen Tag'} kopieren – Vorschau</h4>
-    <form id="tb-kopie-form"><label class="feld"><span>Zieltag</span><input type="date" name="ziel" value="${ziel}" max="${heute()}" required></label>
+  // Vorschlag: die nächsten 7 Tage nach dem Quelltag (frühestens ab heute), höchstens bis zur Plangrenze
+  const ab = tbDatum >= heute() ? plusTage(tbDatum, 1) : heute(); const grenze = plusTage(heute(), PLAN_TAGE);
+  const tage = [...Array(7)].map((_, i) => plusTage(ab, i)).filter(t => t <= grenze);
+  const tagLabel = t => `${t === heute() ? 'Heute' : new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })}${D.tagebuch.some(e => e.datum === t) ? ' •' : ''}`;
+  return `<div class="flaeche" id="tb-kopie"><h4 style="margin-top:0">${tbKopieVon.slot ? SLOT_NAME[tbKopieVon.slot] : 'Ganzen Tag'} auf andere Tage übertragen</h4>
+    <form id="tb-kopie-form"><fieldset class="tage-wahl"><legend class="klein">Zieltage</legend><div class="chips-wrap">${tage.map(t => `<label class="filterchip"><input type="checkbox" name="ziel" value="${t}"> ${esc(tagLabel(t))}</label>`).join('')}</div>
+      <div class="knopfreihe" style="margin:6px 0"><button type="button" class="still klein" data-a="tb-kopie-alle">alle</button><button type="button" class="still klein" data-a="tb-kopie-werktage">nur Mo–Fr</button></div>
+      <label class="feld"><span>oder anderer Tag</span><input type="date" name="ziel_frei" min="${plusTage(heute(), -60)}" max="${grenze}"></label></fieldset>
     <ul class="eintraege">${liste.map(e => `<li><label><input type="checkbox" name="e" value="${esc(e.id)}" checked> ${esc(e.titel)} · ${mengeText(e)} · ${SLOT_NAME[eintragSlot(e)]}</label><span class="kcal">${e.naehr && e.naehr.kcal != null ? zahlDE(e.naehr.kcal) + ' kcal' : '? kcal'}</span></li>`).join('')}</ul>
-    <p class="leise klein" id="tb-kopie-hinweis">${kopierHinweis(ziel, schon)}</p>
+    <p class="leise klein" id="tb-kopie-hinweis">• = an dem Tag steht schon etwas; es bleibt erhalten, die Kopien kommen dazu. Künftige Tage werden als <b>Plan</b> eingetragen und zählen erst, wenn du sie am Tag als gegessen bestätigst.</p>
     <p class="leise klein">Kopiert werden die beim Buchen gespeicherten Werte und Mahlzeiten. Restportionen werden dabei nicht erneut abgezogen.</p>
-    <span class="knopfreihe"><button class="haupt klein" type="submit">Ausgewählte kopieren</button><button class="still klein" type="button" data-a="tb-kopie-ab">Abbrechen</button></span></form></div>`;
+    <span class="knopfreihe"><button class="haupt klein" type="submit">Übertragen</button><button class="still klein" type="button" data-a="tb-kopie-ab">Abbrechen</button></span></form></div>`;
 }
 function kopierHinweis(ziel, schon) { return schon ? `Am ${ziel === heute() ? 'heutigen Tag' : datumDE(ziel)} ${schon === 1 ? 'steht schon 1 Eintrag – er bleibt' : `stehen schon ${schon} Einträge – sie bleiben`} erhalten, die Kopien kommen dazu.` : `Am ${ziel === heute() ? 'heutigen Tag' : datumDE(ziel)} gibt es noch keine Einträge.`; }
 
@@ -139,8 +146,8 @@ function einkaufKostenHtml(liste) {
 /* ---------- Mehrtagesauswertung (nur vollständig markierte Tage zählen für Durchschnitte) ---------- */
 let tbZeitraum = 30;
 function auswertungHtml(tag) {
-  const n = tbZeitraum; const tage = [...Array(n)].map((_, i) => plusTage(tag, i - n + 1));
-  const mitEintrag = tage.filter(t => D.tagebuch.some(e => e.datum === t)); const voll = mitEintrag.filter(t => ((D.tage || {})[t] || {}).vollstaendig);
+  const n = tbZeitraum; const bis = tag > heute() ? heute() : tag; const tage = [...Array(n)].map((_, i) => plusTage(bis, i - n + 1));
+  const mitEintrag = tage.filter(t => D.tagebuch.some(e => e.datum === t && !e.geplant)); const voll = mitEintrag.filter(t => ((D.tage || {})[t] || {}).vollstaendig);
   const ziele = aktuelleZiele();
   const zeilen = MAKROS.map(([k, name, einh]) => { const werte = voll.map(t => tagWerte(t)); const unvoll = werte.some(s => s.fehlend[k]);
     const avg = werte.length ? werte.reduce((a, s) => a + s[k], 0) / werte.length : null; const z = ziele && ziele[k] != null && ziele[k] !== '' ? Number(ziele[k]) : null;
@@ -163,7 +170,7 @@ function refWert(k, p) {
 }
 function obergrenzeWert(k) { const o = K.referenz && K.referenz.obergrenze && K.referenz.obergrenze[k]; if (!o || !K.naehrstoffe[k]) return null; const f = einheitFaktor(o.einheit, K.naehrstoffe[k].einheit); return f == null ? null : Object.assign({}, o, { wertApp: o.wert * f }); }
 function mikroTrend(tag) {
-  const tage = [...Array(7)].map((_, i) => plusTage(tag, i - 6)).filter(t => ((D.tage || {})[t] || {}).vollstaendig && D.tagebuch.some(e => e.datum === t));
+  const tage = [...Array(7)].map((_, i) => plusTage(tag > heute() ? heute() : tag, i - 6)).filter(t => ((D.tage || {})[t] || {}).vollstaendig && D.tagebuch.some(e => e.datum === t && !e.geplant));
   if (tage.length < 3) return { n: tage.length, werte: null };
   const werte = {}; Object.keys(K.naehrstoffe || {}).forEach(k => { const je = tage.map(t => tagMikro(t).erg[k]); werte[k] = { w: je.reduce((s, x) => s + x.w, 0) / tage.length, unvollstaendig: je.some(x => x.ohne || x.abdeckung < 100) }; });
   return { n: tage.length, werte };
@@ -173,7 +180,7 @@ function mikroHtml(tag) {
   const ARTEN = { empfehlung: 'Empfehlung', schaetzwert: 'Schätzwert', richtwert: 'Richtwert' };
   if (!mk.n) return '<p class="leise">Noch keine Einträge an diesem Tag.</p>';
   /* Datenlage des Tages in Worten: Einträge ohne Mikrodaten, Rezepte mit Teilabdeckung, Etikett vs. allgemeine Werte */
-  const alleK = Object.keys(mk.erg).filter(k => k !== 'gesfs'); const tb = D.tagebuch.filter(e => e.datum === tag);
+  const alleK = Object.keys(mk.erg).filter(k => k !== 'gesfs'); const tb = D.tagebuch.filter(e => e.datum === tag && !e.geplant);
   const ohneMikro = tb.filter(e => !e.mikro || !Object.values(e.mikro).some(m => m && m.w != null));
   const rezTeil = tb.filter(e => e.rezept && e.mikro && Object.values(e.mikro).some(m => m && m.w != null && (m.abdeckung ?? 100) < 100));
   const mitEtikett = tb.filter(e => e.mikro && Object.values(e.mikro).some(m => m && m.quelle === 'etikett'));
@@ -615,16 +622,20 @@ document.addEventListener('click', ev => {
 document.addEventListener('input', ev => { const i = ev.target.dataset ? ev.target.dataset.korb : undefined; if (i != null && tbKorb[i]) tbKorb[i].menge = Number(String(ev.target.value).replace(',', '.')) || 0; });
 // Summe nach Mengenänderung neu berechnen (beim Verlassen des Felds, damit die Eingabe nicht unterbrochen wird)
 document.addEventListener('change', ev => { const i = ev.target.dataset ? ev.target.dataset.korb : undefined; if (i != null && tbKorb[i]) korbNeuZeichnen(); });
-document.addEventListener('change', ev => { const t = ev.target; if (t.name === 'ziel' && t.form && t.form.id === 'tb-kopie-form' && t.value) { const h = $('#tb-kopie-hinweis'); if (h) h.textContent = kopierHinweis(t.value, D.tagebuch.filter(e => e.datum === t.value).length); } });
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="tb-kopie-alle"], [data-a="tb-kopie-werktage"]'); if (!b) return; const f = $('#tb-kopie-form'); if (!f) return;
+  f.querySelectorAll('input[name="ziel"]').forEach(x => { const wt = new Date(x.value + 'T12:00:00').getDay(); x.checked = b.dataset.a === 'tb-kopie-alle' ? true : wt >= 1 && wt <= 5; }); });
 document.addEventListener('submit', ev => {
   const f = ev.target; if (f.id !== 'tb-kopie-form') return; ev.preventDefault();
-  const ziel = f.ziel.value; const ids = [...f.querySelectorAll('input[name="e"]:checked')].map(x => x.value);
-  if (!/^\d{4}-\d\d-\d\d$/.test(ziel) || ziel > heute()) { toast('Bitte einen Tag bis heute wählen'); return; }
+  const grenze = plusTage(heute(), PLAN_TAGE);
+  const ziele = [...new Set([...f.querySelectorAll('input[name="ziel"]:checked')].map(x => x.value).concat(f.ziel_frei && f.ziel_frei.value ? [f.ziel_frei.value] : []))].filter(t => /^\d{4}-\d\d-\d\d$/.test(t)).sort();
+  const ids = [...f.querySelectorAll('input[name="e"]:checked')].map(x => x.value);
+  if (!ziele.length) { toast('Bitte mindestens einen Zieltag wählen'); return; }
+  if (ziele.some(t => t > grenze)) { toast(`Planen geht bis ${datumDE(grenze)}`); return; }
   if (!ids.length) { toast('Bitte mindestens einen Eintrag auswählen'); return; }
   const knopf = f.querySelector('[type="submit"]'); if (knopf.disabled) return; knopf.disabled = true;
   const quelle = D.tagebuch.filter(e => ids.includes(e.id)); tbKopieVon = null;
-  aendere(`${quelle.length} Einträge nach ${ziel === heute() ? 'heute' : datumDE(ziel)} kopiert`, d => { quelle.forEach(e => { const n = eintragKopie(e, ziel, eintragSlot(e)); n.zeit = e.zeit || n.zeit; d.tagebuch.push(n); }); }, { neuZeichnen: false });
-  location.hash = '#/tagebuch/' + ziel; route();
+  const plan = ziele.filter(t => t > heute()).length;
+  aendere(`${quelle.length} ${quelle.length === 1 ? 'Eintrag' : 'Einträge'} auf ${ziele.length === 1 ? (ziele[0] === heute() ? 'heute' : datumDE(ziele[0])) : ziele.length + ' Tage'} übertragen${plan ? ' (als Plan)' : ''}`, d => { ziele.forEach(z => quelle.forEach(e => { const n = eintragKopie(e, z, eintragSlot(e)); n.zeit = e.zeit || n.zeit; d.tagebuch.push(n); })); });
 });
 document.addEventListener('submit', ev => {
   const f = ev.target; if (!f.dataset || !f.dataset.tbEdit) return; ev.preventDefault();
@@ -633,5 +644,7 @@ document.addEventListener('submit', ev => {
   tbEdit = null;
   aendere('Eintrag geändert', d => { const e = d.tagebuch.find(x => x.id === id); if (!e) return; const istPortion = e.einheit === 'Portion' || !e.einheit; const alt = istPortion ? (e.portionen || 1) : (e.gramm || 100);
     const q = istPortion && e.restportion ? d.restportionen.find(x => x.id === e.restportion) : null; if (q) { const diff = menge - alt; if (diff > q.portionen) { toast('So viel ist von der Restportion nicht mehr übrig'); return; } q.portionen = Math.round((q.portionen - diff) * 100) / 100; }
-    eintragSkalieren(e, menge / alt); if (istPortion) e.portionen = menge; else e.gramm = menge; e.mahlzeit = f.slot.value; if (f.zeit.value) e.zeit = f.zeit.value; e.bearbeitet = new Date().toISOString(); });
+    eintragSkalieren(e, menge / alt); if (istPortion) e.portionen = menge; else e.gramm = menge; e.mahlzeit = f.slot.value; if (f.zeit.value) e.zeit = f.zeit.value;
+    const nd = f.datum && f.datum.value; if (/^\d{4}-\d\d-\d\d$/.test(nd) && nd !== e.datum && nd <= plusTage(heute(), PLAN_TAGE) && !e.restportion) e.datum = nd;   // geplante Einträge bleiben geplant, bis sie bestätigt werden
+    e.bearbeitet = new Date().toISOString(); });
 });

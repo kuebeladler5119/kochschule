@@ -1,4 +1,4 @@
-/* Fitomat-Build 202611251834 */
+/* Fitomat-Build 202612011647 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -39,7 +39,7 @@ function letzteLeistung(uebungId, ausser, variante) {
   const passt = u => u.uebung === uebungId && (u.variante || '') === (variante || '');
   const e = trDaten().einheiten.filter(x => x.ende && x.id !== ausser && x.uebungen.some(passt)).sort((a, b) => b.start.localeCompare(a.start))[0];
   if (!e) return null; const u = e.uebungen.find(passt);
-  return { datum: e.start.slice(0, 10), saetze: u.saetze.filter(s => s.art === 'arbeit' && s.erledigt && !s.nur_seite) };
+  return { datum: tagVon(e.start), saetze: u.saetze.filter(s => s.art === 'arbeit' && s.erledigt && !s.nur_seite) };
 }
 const satzTeil = (w, kg) => `${w || '?'} × ${kgText(kg)}`;
 // Zeitübungen: Haltezeit in Sekunden (s.sek), Zusatzgewicht optional
@@ -138,7 +138,7 @@ function vTraining(teil, id) {
   const fokus = !akt && ap ? (heutig >= 0 ? heutig : naechste) : null; const fr = fokus != null ? t.routinen.find(r => r.id === ap.einheiten[fokus].routine) : null;
   const letzteVon = rid => t.einheiten.filter(e => e.ende && e.routine === rid).sort((a, b) => b.start.localeCompare(a.start))[0];
   const heuteKarte = akt ? (() => { const ar = akt.uebungen.flatMap(u => u.saetze.filter(s => s.art === 'arbeit')); return `<section class="tr-heute"><p class="leise klein" style="margin:0">Training läuft seit ${esc(new Date(akt.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))}</p><p class="titel">${esc(akt.name)}</p><p class="meta">${ar.filter(s => s.erledigt).length} von ${ar.length} Arbeitssätzen bestätigt</p><div class="knopfreihe"><a class="knopf haupt" href="#/training/${akt.fuehrung ? 'fuehrung' : 'einheit'}">Fortsetzen</a></div></section>`; })()
-    : fr ? `<section class="tr-heute"><p class="leise klein" style="margin:0">${fokus === heutig ? 'Heute laut Plan' : 'Als Nächstes im Plan'}</p><p class="titel">${esc(fr.name)}</p><p class="meta">${fr.uebungen.length} Übungen · ${esc(routineDauerText(fr))}${(() => { const l = letzteVon(fr.id); return l ? ' · zuletzt ' + esc(datumDE(l.start.slice(0, 10))) : ''; })()}</p><div class="knopfreihe">${startKnopf(fokus, true)}<a class="knopf" href="#/training/routine/${esc(fr.id)}">Übungen</a></div></section>`
+    : fr ? `<section class="tr-heute"><p class="leise klein" style="margin:0">${fokus === heutig ? 'Heute laut Plan' : 'Als Nächstes im Plan'}</p><p class="titel">${esc(fr.name)}</p><p class="meta">${fr.uebungen.length} Übungen · ${esc(routineDauerText(fr))}${(() => { const l = letzteVon(fr.id); return l ? ' · zuletzt ' + esc(datumDE(tagVon(l.start))) : ''; })()}</p><div class="knopfreihe">${startKnopf(fokus, true)}<a class="knopf" href="#/training/routine/${esc(fr.id)}">Übungen</a></div></section>`
     : `<section class="tr-heute"><p class="titel">${ap ? 'Plan ohne Einheiten' : 'Noch kein Plan aktiv'}</p><p class="meta">Ein Plan fasst deine Einheiten zusammen – mit Wochentagen oder flexibel in Reihenfolge.</p><div class="knopfreihe"><a class="knopf haupt" href="#/training/plaene">Plan übernehmen oder anlegen</a><button data-a="tr-start" data-v="">Freie Einheit</button></div></section>`;
   const inPlan = new Set(ap ? ap.einheiten.map(pe => pe.routine) : []); const andere = t.routinen.filter(r => !inPlan.has(r.id)); const weitere = t.plaene.filter(p => !p.aktiv && !p.archiviert);
   const planArt = p => p.art === 'historisch' ? 'Original (historische Vorlage)' : /variante/i.test(p.name) ? 'Variante' : (PLAN_ART[p.art] || '');
@@ -154,7 +154,7 @@ function vTraining(teil, id) {
   <div class="knopfreihe"><button data-a="tr-routine-neu">${ico('plus', 'klein')} Neue Routine</button><button class="still" data-a="tr-start" data-v="" ${akt ? 'disabled' : ''}>Freie Einheit</button>${!t.routinen.length && (K.uebungen || []).length ? `<button class="still" data-a="tr-beispiele">Beispielroutinen</button>` : ''}</div>
   <div class="abschnitt-kopf"><h2>Letzte Einheiten</h2><a href="#/training/verlauf">Verlauf</a></div>
   ${fertig.length ? `<ul class="eintraege">${fertig.slice(0, 5).map(e => { const n = e.uebungen.reduce((s, u) => s + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0); const beschw = e.uebungen.filter(u => u.beschwerde).length;
-    return `<li><span><a href="#/training/zusammenfassung/${esc(e.id)}"><b>${esc(e.name)}</b></a><br><span class="leise klein">${esc(datumDE(e.start.slice(0, 10)))} · ${n} Arbeitssätze · ${Math.round((new Date(e.ende) - new Date(e.start)) / 60000)} Min.${beschw ? ` · <span class="chip warn">Beschwerden notiert</span>` : ''}</span></span></li>`; }).join('')}</ul>` : '<p class="leise">Noch keine abgeschlossene Einheit.</p>'}
+    return `<li><span><a href="#/training/zusammenfassung/${esc(e.id)}"><b>${esc(e.name)}</b></a><br><span class="leise klein">${esc(datumDE(tagVon(e.start)))} · ${n} Arbeitssätze · ${Math.round((new Date(e.ende) - new Date(e.start)) / 60000)} Min.${beschw ? ` · <span class="chip warn">Beschwerden notiert</span>` : ''}</span></span></li>`; }).join('')}</ul>` : '<p class="leise">Noch keine abgeschlossene Einheit.</p>'}
   <p class="klein">Körpergewicht: ${kg ? `${esc(zahlDE(kg.kg, 1))} kg (${esc(datumDE(kg.datum))})` : 'noch nicht erfasst'} · <a href="#/training/gewicht">eintragen</a> <span class="leise">– getrennt von Trainingsgewichten gespeichert.</span></p>
   <details class="karte klein"><summary><b>Einstellungen: Pausentimer und Vorschläge</b></summary>
     <label><input type="checkbox" data-tr-einst="auto_pause" ${t.einstellungen.auto_pause !== false ? 'checked' : ''}> Tabellenansicht: Pause nach jedem abgeschlossenen Arbeitssatz automatisch starten</label>
@@ -168,16 +168,16 @@ function vTraining(teil, id) {
 /* Wochenüberblick als Kacheln: nur abgeschlossene Einheiten und bestätigte Arbeitssätze zählen (keine offenen/übersprungenen) */
 function trWochenKachelnHtml(t, kg) {
   const h = heute(); const wt = (new Date(h + 'T12:00:00').getDay() + 6) % 7; const mo = plusTage(h, -wt); const tage = [...Array(7)].map((_, i) => plusTage(mo, i));
-  const woche = t.einheiten.filter(e => e.ende && e.start.slice(0, 10) >= mo && e.start.slice(0, 10) <= h);
+  const woche = t.einheiten.filter(e => e.ende && tagVon(e.start) >= mo && tagVon(e.start) <= h);
   const saetze = woche.reduce((s, e) => s + e.uebungen.reduce((a, u) => a + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0), 0);
   const letzte = t.einheiten.filter(e => e.ende).sort((a, b) => b.start.localeCompare(a.start))[0];
   const kgs = [...t.koerpergewicht].sort((a, b) => a.datum.localeCompare(b.datum)).slice(-8);
   const spark = kgs.length >= 2 ? (() => { const v = kgs.map(x => Number(x.kg)); const mi = Math.min(...v), ma = Math.max(...v), sp = ma - mi || 1; return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" points="${v.map((x, i) => `${(i / (v.length - 1) * 100).toFixed(1)},${(26 - (x - mi) / sp * 24).toFixed(1)}`).join(' ')}"/></svg>`; })() : '';
   return `<div class="kacheln" aria-label="Diese Woche">
     <div class="kachel"><span class="k-name">Diese Woche</span><span class="k-wert">${woche.length} <small>Einheit${woche.length === 1 ? '' : 'en'}</small></span>
-      <span class="wochenpunkte" aria-hidden="true">${tage.map(d => `<i class="${woche.some(e => e.start.slice(0, 10) === d) ? 'an' : ''}${d === h ? ' heute' : ''}"></i>`).join('')}</span><span class="wochentage" aria-hidden="true">${['M', 'D', 'M', 'D', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</span></div>
+      <span class="wochenpunkte" aria-hidden="true">${tage.map(d => `<i class="${woche.some(e => tagVon(e.start) === d) ? 'an' : ''}${d === h ? ' heute' : ''}"></i>`).join('')}</span><span class="wochentage" aria-hidden="true">${['M', 'D', 'M', 'D', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</span></div>
     <div class="kachel"><span class="k-name">Arbeitssätze</span><span class="k-wert">${saetze}</span><span class="k-unter">bestätigt seit Montag</span></div>
-    <a class="kachel" href="${letzte ? '#/training/zusammenfassung/' + esc(letzte.id) : '#/training'}"><span class="k-name">Zuletzt</span><span class="k-wert" style="font-size:1.15rem">${letzte ? esc(letzte.name) : '–'}</span><span class="k-unter">${letzte ? esc(datumDE(letzte.start.slice(0, 10))) : 'noch keine Einheit'}</span></a>
+    <a class="kachel" href="${letzte ? '#/training/zusammenfassung/' + esc(letzte.id) : '#/training'}"><span class="k-name">Zuletzt</span><span class="k-wert" style="font-size:1.15rem">${letzte ? esc(letzte.name) : '–'}</span><span class="k-unter">${letzte ? esc(datumDE(tagVon(letzte.start))) : 'noch keine Einheit'}</span></a>
     <a class="kachel" href="#/training/gewicht"><span class="k-name">Körpergewicht</span><span class="k-wert">${kg ? esc(zahlDE(kg.kg, 1)) + ' <small>kg</small>' : '–'}</span>${spark ? `<span class="k-unter spark-wrap">${spark}</span>` : `<span class="k-unter">${kg ? esc(datumDE(kg.datum)) : 'noch nicht erfasst'}</span>`}</a></div>`;
 }
 /* ---------- Routine bearbeiten ---------- */
@@ -218,7 +218,7 @@ function vergleichbareEinheiten(uebungId, variante, ausser) {
     // Nur eine Seite absolviert: kein vollständiger Satz – zählt für Vorschläge nicht als geschafft
     .map(e => { const u = e.uebungen.find(passt); const ar = u.saetze.filter(s => s.art === 'arbeit' && s.methode !== 'lang_teil'); const fertig = ar.filter(s => s.erledigt && !s.nur_seite);
       const top = Math.max(0, ...fertig.map(s => Number(s.kg) || 0));
-      return { datum: e.start.slice(0, 10), saetze: fertig, geplant: ar.length, top, beschwerde: !!u.beschwerde, qualitaet: u.qualitaet || '', pause_s: u.pause_s, vorschlag: u.vorschlag || null }; });
+      return { datum: tagVon(e.start), saetze: fertig, geplant: ar.length, top, beschwerde: !!u.beschwerde, qualitaet: u.qualitaet || '', pause_s: u.pause_s, vorschlag: u.vorschlag || null }; });
 }
 // Ziel erreicht: alle Arbeitssätze mit gleichem Gewicht und Obergrenze geschafft, mit Reserve (RIR ≥ 1).
 // Ohne RIR-Angabe ist die Anstrengung unbekannt – dann erst bei mindestens 2 Wdh. über der Obergrenze (Trainingswissenschaft 14.7).
@@ -791,7 +791,7 @@ function trPlaeneHtml() {
 /* ---------- Verlauf und Statistik: nur bestätigte Sätze; Varianten/Geräte getrennt; fehlende Angaben = unbekannt ---------- */
 let trVZeit = '12w'; const trVVar = {};
 const TR_ZEITRAUM = [['4w', '4 Wochen', 28], ['12w', '12 Wochen', 84], ['alle', 'gesamt', 0]];
-const trZeitGrenze = () => { const z = TR_ZEITRAUM.find(x => x[0] === trVZeit) || TR_ZEITRAUM[1]; return z[2] ? new Date(Date.now() - z[2] * 864e5).toISOString().slice(0, 10) : '0000'; };
+const trZeitGrenze = () => { const z = TR_ZEITRAUM.find(x => x[0] === trVZeit) || TR_ZEITRAUM[1]; return z[2] ? isoLokal(new Date(Date.now() - z[2] * 864e5)) : '0000'; };
 const zeitChips = () => `<div class="fz-chips" role="group" aria-label="Zeitraum">${TR_ZEITRAUM.map(([k, n]) => `<button class="filterchip" data-a="tr-vz-zeit" data-v="${k}" aria-pressed="${trVZeit === k}">${n}</button>`).join('')}</div>`;
 // Linien-Diagramm über die Zeit (x = Datum); Werte zusätzlich als Tabelle darunter
 function linienSvg(punkte, titel, einheit) {
@@ -813,11 +813,11 @@ function uebungsSitzungen(id) {
   const out = {}; trDaten().einheiten.filter(e => e.ende).sort((a, b) => a.start.localeCompare(b.start)).forEach(e => e.uebungen.filter(u => u.uebung === id).forEach(u => {
     const k = u.variante || '';
     if (istZeit(u)) { const s = u.saetze.filter(x => x.art === 'arbeit' && x.erledigt && haltSek(x) > 0); if (!s.length) return;
-      (out[k] = out[k] || []).push({ zeit: true, datum: e.start.slice(0, 10), saetze: s, aufwaerm: u.saetze.filter(x => x.art === 'aufwaerm' && x.erledigt).length, topSek: Math.max(...s.map(haltSek)), summeSek: s.reduce((a, x) => a + haltSek(x), 0), rirFehlt: false, beschwerde: !!u.beschwerde, technik: s.map(x => x.technik).filter(Boolean) }); return; }
+      (out[k] = out[k] || []).push({ zeit: true, datum: tagVon(e.start), saetze: s, aufwaerm: u.saetze.filter(x => x.art === 'aufwaerm' && x.erledigt).length, topSek: Math.max(...s.map(haltSek)), summeSek: s.reduce((a, x) => a + haltSek(x), 0), rirFehlt: false, beschwerde: !!u.beschwerde, technik: s.map(x => x.technik).filter(Boolean) }); return; }
     const s = u.saetze.filter(x => x.art === 'arbeit' && x.erledigt && Number(x.wdh) > 0); if (!s.length) return;
     const voll = s.filter(x => !x.nur_seite); const top = [...(voll.length ? voll : s)].sort((a, b) => (Number(b.kg) || 0) - (Number(a.kg) || 0) || Number(b.wdh) - Number(a.wdh))[0];
     const e1 = s.filter(x => Number(x.wdh) <= 12 && Number(x.kg) > 0).map(x => Number(x.kg) * (1 + Number(x.wdh) / 30));
-    (out[k] = out[k] || []).push({ datum: e.start.slice(0, 10), saetze: s, aufwaerm: u.saetze.filter(x => x.art === 'aufwaerm' && x.erledigt).length, top, volumen: s.reduce((a, x) => a + (Number(x.kg) || 0) * Number(x.wdh), 0), e1rm: e1.length ? Math.max(...e1) : null, rirFehlt: s.some(x => x.rir === '' || x.rir == null), beschwerde: !!u.beschwerde, technik: s.map(x => x.technik).filter(Boolean) }); }));
+    (out[k] = out[k] || []).push({ datum: tagVon(e.start), saetze: s, aufwaerm: u.saetze.filter(x => x.art === 'aufwaerm' && x.erledigt).length, top, volumen: s.reduce((a, x) => a + (Number(x.kg) || 0) * Number(x.wdh), 0), e1rm: e1.length ? Math.max(...e1) : null, rirFehlt: s.some(x => x.rir === '' || x.rir == null), beschwerde: !!u.beschwerde, technik: s.map(x => x.technik).filter(Boolean) }); }));
   return out;
 }
 function uebungVerlaufHtml(id) {
@@ -835,7 +835,7 @@ function uebungVerlaufHtml(id) {
   ${(() => { const e = trDaten().einheiten.filter(x => x.ende && x.uebungen.some(u => u.uebung === id && (u.variante || '') === v && u.saetze.some(s => s.seiten && s.erledigt))).sort((a, b) => b.start.localeCompare(a.start))[0]; if (!e) return '';
     const ss = e.uebungen.find(u => u.uebung === id && (u.variante || '') === v).saetze.filter(s => s.seiten && s.erledigt); const beide = ss.filter(s => !s.nur_seite); const sum = k => beide.reduce((a, s) => a + (Number(s.seiten[k].wdh) || 0) * (Number(s.seiten[k].kg) || 0), 0);
     const diff = beide.filter(s => !s.seiten.gleich && (Number(s.seiten.l.wdh) !== Number(s.seiten.r.wdh) || Number(s.seiten.l.kg) !== Number(s.seiten.r.kg))).length;
-    return `<p class="klein">Links/rechts zuletzt (${esc(datumDE(e.start.slice(0, 10)))}): ${ss.map(s => esc(seitenText(s))).join(' · ')}${sum('l') && sum('r') ? ` – Volumen (Gewicht × Wdh.) L ${zahlDE(sum('l'))} kg, R ${zahlDE(sum('r'))} kg` : ''}. ${diff ? `In ${diff} von ${beide.length} Sätzen unterschieden sich die Seiten. ` : beide.length ? 'Beide Seiten gleich. ' : ''}<span class="leise">Kleine Seitenunterschiede sind häufig und allein kein Befund; bei Schmerzen ärztlich abklären lassen.</span></p>`; })()}
+    return `<p class="klein">Links/rechts zuletzt (${esc(datumDE(tagVon(e.start)))}): ${ss.map(s => esc(seitenText(s))).join(' · ')}${sum('l') && sum('r') ? ` – Volumen (Gewicht × Wdh.) L ${zahlDE(sum('l'))} kg, R ${zahlDE(sum('r'))} kg` : ''}. ${diff ? `In ${diff} von ${beide.length} Sätzen unterschieden sich die Seiten. ` : beide.length ? 'Beide Seiten gleich. ' : ''}<span class="leise">Kleine Seitenunterschiede sind häufig und allein kein Befund; bei Schmerzen ärztlich abklären lassen.</span></p>`; })()}
   ${l.length ? `${linienSvg(l.map(s => ({ datum: s.datum, y: Number(s.top.kg) || 0, hohl: s.rirFehlt })), 'Gewicht des schwersten Arbeitssatzes (kg)', 'kg')}
     ${linienSvg(l.map(s => ({ datum: s.datum, y: Number(s.top.wdh) || 0 })), 'Wiederholungen in diesem Satz', 'Wdh.')}
     <details class="klein"><summary>Volumen und geschätzte Maximalkraft</summary>
@@ -850,7 +850,7 @@ function uebungVerlaufZeitHtml(id, vars, v, l) {
   const zus = l.length >= 2 ? `${l.length} Einheiten im Zeitraum. Längste Haltezeit: ${erste.topSek} s (${datumDE(erste.datum)}) → ${letzte.topSek} s (${datumDE(letzte.datum)})${letzte.topSek > erste.topSek ? ' – länger gehalten' : letzte.topSek < erste.topSek ? ' – kürzer gehalten' : ' – gleich lang'}. Länger halten ist nur sinnvoll, solange die Ausführung sauber bleibt.` : l.length ? '1 Einheit im Zeitraum – für einen Vergleich sind mindestens zwei nötig.' : 'Keine Einheit in diesem Zeitraum.';
   const lr = (() => { const e = trDaten().einheiten.filter(x => x.ende && x.uebungen.some(u => u.uebung === id && (u.variante || '') === v && u.saetze.some(s => s.seiten && s.erledigt))).sort((a, b) => b.start.localeCompare(a.start))[0]; if (!e) return '';
     const ss = e.uebungen.find(u => u.uebung === id && (u.variante || '') === v).saetze.filter(s => s.seiten && s.erledigt);
-    return `<p class="klein">Links/rechts zuletzt (${esc(datumDE(e.start.slice(0, 10)))}): ${ss.map(s => esc(seitenText(s))).join(' · ')}. <span class="leise">Gezählt wird je Satz die kürzere Seite. Kleine Seitenunterschiede sind häufig und allein kein Befund.</span></p>`; })();
+    return `<p class="klein">Links/rechts zuletzt (${esc(datumDE(tagVon(e.start)))}): ${ss.map(s => esc(seitenText(s))).join(' · ')}. <span class="leise">Gezählt wird je Satz die kürzere Seite. Kleine Seitenunterschiede sind häufig und allein kein Befund.</span></p>`; })();
   return `<h2>Verlauf</h2>
   ${vars.length > 1 ? `<p class="klein" style="margin:0">Variante/Gerät (getrennt geführt, nicht vergleichbar):</p><div class="fz-chips">${vars.map(x => `<button class="filterchip" data-a="tr-vz-var" data-u="${esc(id)}" data-v="${esc(x)}" aria-pressed="${x === v}">${esc(x || 'ohne Angabe')}</button>`).join('')}</div>` : v ? `<p class="leise klein">Variante: ${esc(v)}</p>` : ''}
   ${zeitChips()}<p class="klein">${esc(zus)}</p>${lr}
@@ -859,7 +859,7 @@ function uebungVerlaufZeitHtml(id, vars, v, l) {
     <table class="mikro verlauf-tabelle"><thead><tr><th>Datum</th><th>Arbeitssätze</th></tr></thead><tbody>${[...l].reverse().map(s => `<tr><td>${esc(datumDE(s.datum))}</td><td>${s.saetze.map(x => x.seiten ? esc(seitenText(x)) : `${esc(String(haltSek(x)))} s`).join('<br>')}${s.beschwerde ? '<br><span class="chip warn">Beschwerden</span>' : ''}</td></tr>`).join('')}</tbody></table>` : ''}`;
 }
 function trVerlaufHtml() {
-  const t = trDaten(); const grenze = trZeitGrenze(); const fertig = t.einheiten.filter(e => e.ende && e.start.slice(0, 10) >= grenze).sort((a, b) => b.start.localeCompare(a.start));
+  const t = trDaten(); const grenze = trZeitGrenze(); const fertig = t.einheiten.filter(e => e.ende && tagVon(e.start) >= grenze).sort((a, b) => b.start.localeCompare(a.start));
   const sets = fertig.flatMap(e => e.uebungen.flatMap(u => u.saetze.filter(s => s.erledigt).map(s => ({ s, u, info: ueb(u.uebung) }))));
   const ar = sets.filter(x => x.s.art === 'arbeit'), aw = sets.filter(x => x.s.art === 'aufwaerm');
   // Wochen = gewählter Zeitraum, aber höchstens seit der ersten Einheit darin (sonst wird „pro Woche“ bei kurzen Verläufen zu niedrig)
@@ -882,9 +882,9 @@ function trVerlaufHtml() {
   <section class="karte"><h2 style="margin-top:0">Subjektive Angaben (Arbeitssätze)</h2>
     <p class="klein"><b>Ausführung:</b> ${verteilung(tech, TECHNIK)}</p><p class="klein"><b>Zielmuskel gespürt:</b> ${verteilung(gef, GEFUEHL)}</p><p class="klein"><b>RIR eingetragen:</b> ${ar.length - rir.unb} von ${ar.length} Sätzen${ar.length - rir.unb ? ' (' + [0, 1, 2, 3, 4, '5+'].map(x => `${x}: ${rir.c[String(x)] || 0}`).join(' · ') + ')' : ''}</p><p class="klein"><b>Beschwerden notiert:</b> bei ${beschw} Übungseinträgen</p>
     <p class="leise klein">Getrennt von der Leistung ausgewertet. Fehlende Angaben sind „unbekannt“, nicht null. Das Zielmuskelgefühl ist ein subjektiver Eindruck und kein Messwert für Muskelwachstum.</p></section>` : ''}
-  <h2>Je Übung</h2>${Object.keys(jeUebung).length ? `<ul class="eintraege">${Object.values(jeUebung).sort((a, b) => b.letzte.localeCompare(a.letzte)).map(x => `<li><span><b><a href="#/training/uebung/${esc(x.uebung)}">${esc(ueb(x.uebung).name)}</a></b><br><span class="leise klein">${x.n} Einheiten · zuletzt ${esc(datumDE(x.letzte.slice(0, 10)))}${x.varianten.size > 1 ? ` · ${x.varianten.size} Varianten getrennt` : ''}</span></span><span><a class="knopf klein" href="#/training/uebung/${esc(x.uebung)}">Grafik</a></span></li>`).join('')}</ul>` : '<p class="leise">Noch keine abgeschlossenen Einheiten.</p>'}
+  <h2>Je Übung</h2>${Object.keys(jeUebung).length ? `<ul class="eintraege">${Object.values(jeUebung).sort((a, b) => b.letzte.localeCompare(a.letzte)).map(x => `<li><span><b><a href="#/training/uebung/${esc(x.uebung)}">${esc(ueb(x.uebung).name)}</a></b><br><span class="leise klein">${x.n} Einheiten · zuletzt ${esc(datumDE(tagVon(x.letzte)))}${x.varianten.size > 1 ? ` · ${x.varianten.size} Varianten getrennt` : ''}</span></span><span><a class="knopf klein" href="#/training/uebung/${esc(x.uebung)}">Grafik</a></span></li>`).join('')}</ul>` : '<p class="leise">Noch keine abgeschlossenen Einheiten.</p>'}
   <h2>Körpergewicht</h2>${kg.length ? linienSvg(kg.map(x => ({ datum: x.datum, y: Number(x.kg) })), 'Körpergewicht (kg)', 'kg') : '<p class="leise">Keine Einträge im Zeitraum.</p>'}<p class="klein"><a href="#/training/gewicht">Eintragen und alle Werte</a></p>
-  <h2>Einheiten</h2>${fertig.length ? `<ul class="eintraege">${fertig.slice(0, 40).map(e => { const n = e.uebungen.reduce((s, u) => s + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0); return `<li><span><b><a href="#/training/zusammenfassung/${esc(e.id)}">${esc(e.name)}</a></b><br><span class="leise klein">${esc(datumDE(e.start.slice(0, 10)))} · ${n} Arbeitssätze · ${Math.round((new Date(e.ende) - new Date(e.start)) / 60000)} Min.</span></span></li>`; }).join('')}</ul>` : '<p class="leise">Keine Einheiten im Zeitraum.</p>'}`;
+  <h2>Einheiten</h2>${fertig.length ? `<ul class="eintraege">${fertig.slice(0, 40).map(e => { const n = e.uebungen.reduce((s, u) => s + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0); return `<li><span><b><a href="#/training/zusammenfassung/${esc(e.id)}">${esc(e.name)}</a></b><br><span class="leise klein">${esc(datumDE(tagVon(e.start)))} · ${n} Arbeitssätze · ${Math.round((new Date(e.ende) - new Date(e.start)) / 60000)} Min.</span></span></li>`; }).join('')}</ul>` : '<p class="leise">Keine Einheiten im Zeitraum.</p>'}`;
 }
 
 /* ---------- Mobility und Stretching (Inhalte aus 65 Mobility; persönliche Daten nur lokal) ---------- */
@@ -1594,7 +1594,7 @@ function trZusammenfassungHtml(id) {
       ${u.beschwerde ? `<p class="hinweis warn klein">Beschwerden notiert${u.beschwerde_text ? ': ' + esc(u.beschwerde_text) : ''}. Beim nächsten Mal keine Steigerung.</p>` : ''}
       ${vs ? `<p class="klein" style="margin:.2em 0"><b>Nächstes Mal:</b> ${esc(vs.titel)}<br><span class="leise">${esc(vs.begruendung)}</span></p>` : ''}</li>`; }).join('');
   return `<p class="klein"><a class="knopf still klein" href="#/training">${ico('zurueck', 'klein')} Training</a></p><h1>Zusammenfassung</h1>
-  <p class="leise klein">${esc(e.name)} · ${esc(datumDE(e.start.slice(0, 10)))}${dauer != null ? ` · ${dauer} Min.` : ''} · ${(n => n + (n === 1 ? ' bestätigter Arbeitssatz' : ' bestätigte Arbeitssätze'))(e.uebungen.reduce((s, u) => s + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0))}</p>
+  <p class="leise klein">${esc(e.name)} · ${esc(datumDE(tagVon(e.start)))}${dauer != null ? ` · ${dauer} Min.` : ''} · ${(n => n + (n === 1 ? ' bestätigter Arbeitssatz' : ' bestätigte Arbeitssätze'))(e.uebungen.reduce((s, u) => s + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0))}</p>
   <p class="leise klein">Bestleistungen nur im Vergleich mit derselben Übung und Variante und nur, wenn kein früherer Satz mit mindestens gleichem Gewicht und gleich vielen Wiederholungen existiert. Vorschläge beruhen ausschließlich auf deinen bestätigten Sätzen.</p>
   <ol class="tr-liste">${zeilen}</ol>
   <label class="feld"><span>Notiz zur Einheit</span><input value="${esc(e.notiz || '')}" data-tr-z-notiz="${esc(e.id)}" placeholder="z. B. Schlaf, Energie"></label>

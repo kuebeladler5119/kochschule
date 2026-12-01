@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.28.0';
-const APP_BUILD = '202611251834';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.29.0';
+const APP_BUILD = '202612011647';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -14,8 +14,13 @@ const ZWISCHEN_SPEICHER = SPEICHER + '.zwischenstaende';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const heute = () => new Date().toISOString().slice(0, 10);
-const plusTage = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+// Lokales Datum (nicht UTC): sonst landen Einträge zwischen 0 und 1 Uhr (Sommerzeit: 0–2 Uhr) am Vortag
+const isoLokal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const heute = () => isoLokal(new Date());
+// Kalendertag/Uhrzeit eines gespeicherten Zeitstempels (ISO mit „Z“) in Ortszeit; reine Datumsangaben bleiben unverändert
+const tagVon = iso => { const s = String(iso || ''); if (s.length <= 10) return s; const d = new Date(s); return isNaN(d) ? s.slice(0, 10) : isoLokal(d); };
+const zeitVon = iso => { const d = new Date(iso); return isNaN(d) ? String(iso || '').slice(11, 16) : d.toTimeString().slice(0, 5); };
+const plusTage = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoLokal(d); };
 const tageBis = iso => Math.round((new Date(iso + 'T12:00:00') - new Date(heute() + 'T12:00:00')) / 864e5);
 const datumDE = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '';
 const uid = p => p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -108,16 +113,21 @@ function zwischenstandRoh(grund, daten) {
 function zwischenstand(grund) { zwischenstandRoh(grund, JSON.stringify(D)); }
 let D = laden();
 let speicherFehler = false;
+/* Essensplanung: Einträge an künftigen Tagen sind immer „geplant“. Geplante Einträge zählen nirgends als gegessen,
+   bis sie mit „✓ gegessen“ bestätigt werden (auch nicht, wenn ihr Tag erreicht oder vorbei ist). */
+function planNormalisieren(d) { const h = heute(); (d.tagebuch || []).forEach(e => { if (e.datum > h && !e.geplant) e.geplant = true; }); }
+const istGegessen = e => !e.geplant;
 function speichern() {
   if (schreibschutz) { toast('Nicht gespeichert: Bitte zuerst die App aktualisieren (Mehr).'); navZaehler(); return; }
   D.geschrieben_von = { version: APP_VERSION, build: APP_BUILD };
+  planNormalisieren(D);
   try { localStorage.setItem(SPEICHER, JSON.stringify(D)); speicherFehler = false; } catch (e) { speicherFehler = true; toast('Speichern fehlgeschlagen – bitte jetzt exportieren.'); }
   navZaehler();
 }
 const undoStapel = [];
 function aendere(text, fn, { neuZeichnen = true } = {}) {
   undoStapel.push(JSON.stringify(D)); if (undoStapel.length > 25) undoStapel.shift();
-  const zs = zwischenstaende(); if (!zs.length || zs[0].zeit.slice(0, 10) !== heute()) zwischenstand('automatisch: erste Änderung des Tages');
+  const zs = zwischenstaende(); if (!zs.length || tagVon(zs[0].zeit) !== heute()) zwischenstand('automatisch: erste Änderung des Tages');
   fn(D); speichern();
   /* Erfolg erst melden, wenn die Ansicht tatsächlich aufgebaut wurde (route() liefert false bei einem Darstellungsfehler) */
   const ok = neuZeichnen ? route() !== false : true;
@@ -297,7 +307,7 @@ function prioritaetsZutaten() {
 function letzteKochung(rid) { const p = D.kochprotokolle.filter(k => k.rezept === rid).sort((a, b) => b.datum.localeCompare(a.datum))[0]; return p || null; }
 function tagesSumme(tag) {
   const s = { kcal: 0, protein: 0, kh: 0, fett: 0, eintraege: 0, unvollstaendig: false };
-  D.tagebuch.filter(e => e.datum === tag).forEach(e => { s.eintraege++; for (const k of ['kcal', 'protein', 'kh', 'fett']) { if (e.naehr && e.naehr[k] != null) s[k] += e.naehr[k]; else s.unvollstaendig = true; } if (e.status === 'unvollstaendig') s.unvollstaendig = true; });
+  D.tagebuch.filter(e => e.datum === tag && istGegessen(e)).forEach(e => { s.eintraege++; for (const k of ['kcal', 'protein', 'kh', 'fett']) { if (e.naehr && e.naehr[k] != null) s[k] += e.naehr[k]; else s.unvollstaendig = true; } if (e.status === 'unvollstaendig') s.unvollstaendig = true; });
   return s;
 }
 function bewerte(r, filter) {
@@ -1002,7 +1012,7 @@ function vMehr() {
     ${eintrag('#/einstellungen', 'Küche und Einstellungen', 'Geräte, Geräte-Hinweise, Grundvorrat, Ausschlüsse, Anzeige')}
     ${eintrag('#/produkte', 'Produkte und eigene Mahlzeiten', `${(D.lebensmittel || []).length} Produkt(e) · ${(D.mahlzeiten || []).length} eigene Mahlzeit(en) – mit Etikettwerten, Barcode und Prüfstatus`)}
     ${eintrag('#/profile', 'Profile auf diesem Gerät', `${profilListe().length} Profil(e) · getrennte Daten, kein Passwortschutz`)}
-    ${eintrag('#/daten', 'Daten sichern', `Export, Wiederherstellung, Zwischenstände${D.letzter_export ? ' · letzter Export ' + esc(datumDE(D.letzter_export.slice(0, 10))) : ' · noch nie exportiert'}`)}
+    ${eintrag('#/daten', 'Daten sichern', `Export, Wiederherstellung, Zwischenstände${D.letzter_export ? ' · letzter Export ' + esc(datumDE(tagVon(D.letzter_export))) : ' · noch nie exportiert'}`)}
     ${eintrag('#/info', 'Über diese App', 'Prüfstand, Quellen, Techniken, Bildnachweise')}
   </ul>
   <div class="karte"><h3 style="margin-top:0">App-Version</h3>
@@ -1078,13 +1088,20 @@ function importiere(obj) {
     // Person: Alter, Geschlecht, Größe, Alltag, Training und Ziel werden übernommen; das Gewicht nur, wenn noch keins eingetragen ist (es ist eine frühere Angabe, kein neuer Messwert)
     const personText = pe ? ` Person: ${pe.alter} J., ${pe.geschlecht === 'm' ? 'männlich' : pe.geschlecht === 'w' ? 'weiblich' : '–'}, ${pe.groesse} cm, Alltag ${pe.alltag}, ${pe.training_einheiten} × ${pe.training_minuten} Min. ${pe.training_art === 'kraft' ? 'Krafttraining' : pe.training_art}, Ziel ${pe.ziel}${pe.defizit_kcal ? ' −' + pe.defizit_kcal + ' kcal' : ''}. Gewicht: ${alt.gewicht ? `bleibt bei deinem eingetragenen Wert (${alt.gewicht} kg)` : `${pe.gewicht} kg (${pe.gewicht_hinweis || 'frühere Angabe'})`}.` : '';
     const rgh = e.rezept_geraetehinweise || null;
-    const teile = [e.ausschluesse ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
-    return { text: `Profil-Import: ${teile.join(', ') || 'keine Einstellungen'}.${personText} Vorrat, Tagebuch, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
+    const mzNeu = arr(obj.mahlzeiten).filter(m => m && m.id && !arr(D.mahlzeiten).some(x => x.id === m.id)); const lmNeu = arr(obj.lebensmittel).filter(l => l && l.id && !arr(D.lebensmittel).some(x => x.id === l.id));
+    const abNeu = Object.entries(e.abneigungen || {}).filter(([k]) => (D.einstellungen.abneigungen || {})[k] == null);
+    const teile = [mzNeu.length ? `${mzNeu.length} Mahlzeit-Vorlagen (${mzNeu.map(m => m.name).join(', ')})` : '', lmNeu.length ? `${lmNeu.length} eigene Lebensmittel (${lmNeu.map(l => l.name).join(', ')})` : '', abNeu.length ? `Abneigungen: ${abNeu.map(([k, v]) => ((typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k) + ' – ' + ((typeof ABNEIGUNG !== 'undefined' && ABNEIGUNG[v]) || v)).join(', ')} (nur, wo du noch nichts gewählt hast)` : '',
+      e.ausschluesse ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
+    return { text: `Profil-Import: ${teile.join(', ') || 'keine Einstellungen'}.${personText}${pe && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} Vorrat, Tagebuch, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
       if (rgh) d.einstellungen.rezept_geraetehinweise = Object.assign({}, d.einstellungen.rezept_geraetehinweise || {}, rgh);
+      // Vorlagen und eigene Lebensmittel nur ergänzen, nie überschreiben (eigene Änderungen bleiben)
+      mzNeu.forEach(m => { d.mahlzeiten = d.mahlzeiten || []; if (!d.mahlzeiten.some(x => x.id === m.id)) d.mahlzeiten.push(JSON.parse(JSON.stringify(m))); });
+      lmNeu.forEach(l => { d.lebensmittel = d.lebensmittel || []; if (!d.lebensmittel.some(x => x.id === l.id)) d.lebensmittel.push(JSON.parse(JSON.stringify(l))); });
+      abNeu.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; if (d.einstellungen.abneigungen[k] == null) d.einstellungen.abneigungen[k] = v; });
       // Standardprofil: Einrichtung nicht erneut erzwingen; berechnete Ziele nur einschalten, wenn noch keine Ziele gewählt waren
       if (d.einstellungen.einrichtung == null) d.einstellungen.einrichtung = 'importiert';
       if (pe && pe.ziel && pe.ziel !== 'keins' && (!d.einstellungen.ziele || !d.einstellungen.ziele.modus || d.einstellungen.ziele.modus === 'keine')) d.einstellungen.ziele = { modus: 'auto' };
-      if (pe) { const p = d.einstellungen.person = Object.assign({}, d.einstellungen.person || {}); ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal'].forEach(k => { if (pe[k] != null && pe[k] !== '') p[k] = pe[k]; }); if (!p.gewicht && pe.gewicht) p.gewicht = pe.gewicht; } } }; }
+      if (pe) { const p = d.einstellungen.person = Object.assign({}, d.einstellungen.person || {}); ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'protein_gkg', 'protein_bezug'].forEach(k => { if (pe[k] != null && pe[k] !== '') p[k] = pe[k]; }); if (!p.gewicht && pe.gewicht) p.gewicht = pe.gewicht; } } }; }
   if (obj.art === 'fitomat-trainingsplan') return trainingsplanImport(obj);
   if (obj.art !== 'kochschule-export' || !obj.daten || typeof obj.daten.schema !== 'number') throw new Error('Unbekanntes Format (erwartet: kochschule-export).');
   if (obj.daten.schema > SCHEMA) throw new Error('Die Datei stammt von einer neueren App-Version – bitte zuerst die App aktualisieren (Mehr).');
@@ -1210,12 +1227,12 @@ document.addEventListener('click', ev => {
     case 'vorrat-fokus': vorratFokus = v || null; route(); break;
     case 'vorrat-weg': aendere('Aus dem Vorrat entfernt', d => { d.vorrat = d.vorrat.filter(x => x.id !== v); }); break;
     case 'rest-essen': { const p = D.restportionen.find(x => x.id === v); if (p.verbrauchen_bis && tageBis(p.verbrauchen_bis) < 0 && !bestaetigt('Die Aufbewahrungsgrenze ist überschritten. Trotzdem als gegessen eintragen?')) break;
-      const menge = Math.min(Number(b.dataset.p) || 1, p.portionen); aendere(`${zahlDE(menge, 2)} Restportion gegessen und eingetragen – Zutaten wurden beim Kochen schon abgezogen`, d => { const q = d.restportionen.find(x => x.id === v); q.portionen = Math.max(0, Math.round((q.portionen - menge) * 100) / 100); d.tagebuch.push({ id: uid('mz'), datum: (location.hash.startsWith('#/tagebuch') && typeof tbDatum === 'string' && tbDatum) ? tbDatum : heute(), zeit: new Date().toTimeString().slice(0, 5), quelle: 'restportion', mahlzeit: typeof neuerEintragSlot === 'function' ? neuerEintragSlot() : undefined, restportion: q.id, rezept: q.rezept, titel: q.titel, portionen: menge, einheit: 'Portion', naehr: mal(q.naehr_pro_portion, menge), mikro: q.mikro_pro_portion ? JSON.parse(JSON.stringify(q.mikro_pro_portion)) : null, status: q.status }); if (menge !== 1 && d.tagebuch[d.tagebuch.length - 1].mikro) { const e = d.tagebuch[d.tagebuch.length - 1]; e.mikro = Object.fromEntries(Object.entries(e.mikro).map(([k, x]) => [k, { w: x.w == null ? null : Math.round(x.w * menge * 1000) / 1000, abdeckung: x.abdeckung }])); } }); break; }
+      const menge = Math.min(Number(b.dataset.p) || 1, p.portionen); aendere(`${zahlDE(menge, 2)} Restportion gegessen und eingetragen – Zutaten wurden beim Kochen schon abgezogen`, d => { const q = d.restportionen.find(x => x.id === v); q.portionen = Math.max(0, Math.round((q.portionen - menge) * 100) / 100); d.tagebuch.push({ id: uid('mz'), datum: (location.hash.startsWith('#/tagebuch') && typeof tbDatum === 'string' && tbDatum && tbDatum <= heute()) ? tbDatum : heute(), zeit: new Date().toTimeString().slice(0, 5), quelle: 'restportion', mahlzeit: typeof neuerEintragSlot === 'function' ? neuerEintragSlot() : undefined, restportion: q.id, rezept: q.rezept, titel: q.titel, portionen: menge, einheit: 'Portion', naehr: mal(q.naehr_pro_portion, menge), mikro: q.mikro_pro_portion ? JSON.parse(JSON.stringify(q.mikro_pro_portion)) : null, status: q.status }); if (menge !== 1 && d.tagebuch[d.tagebuch.length - 1].mikro) { const e = d.tagebuch[d.tagebuch.length - 1]; e.mikro = Object.fromEntries(Object.entries(e.mikro).map(([k, x]) => [k, { w: x.w == null ? null : Math.round(x.w * menge * 1000) / 1000, abdeckung: x.abdeckung }])); } }); break; }
     case 'rest-weg': aendere('Restportion als verworfen markiert', d => { const q = d.restportionen.find(x => x.id === v); q.verworfen = q.portionen; q.portionen = 0; }); break;
     case 'rest-tk': aendere('Als eingefroren markiert', d => { const q = d.restportionen.find(x => x.id === v); const r = R[q.rezept]; q.lagerort = 'tiefkuehler'; q.eingefroren_am = heute(); const gr = r ? restGrenze(r, 'tiefkuehler') : { bis: null, beleg: 'Tiefkühl-Dauer nicht belegt' }; q.verbrauchen_bis = gr.bis; q.grenze_beleg = gr.beleg; }); break;
     case 'tb-weg': { const e0 = D.tagebuch.find(x => x.id === v); const rp = e0 && e0.restportion ? D.restportionen.find(x => x.id === e0.restportion) : null;
       aendere(rp ? 'Eintrag gelöscht – Restportion zurückgelegt' : 'Eintrag gelöscht', d => { d.tagebuch = d.tagebuch.filter(x => x.id !== v); if (rp) { const q = d.restportionen.find(x => x.id === rp.id); if (q && !q.verworfen) q.portionen = Math.round((q.portionen + (e0.portionen || 1)) * 100) / 100; } }); break; }
-    case 'tb-kopie': { const ziel = (location.hash.startsWith('#/tagebuch') && typeof tbDatum === 'string' && tbDatum) ? tbDatum : heute(); aendere(ziel === heute() ? 'Erneut eingetragen (heute)' : 'Erneut eingetragen (' + datumDE(ziel) + ')', d => { const e = d.tagebuch.find(x => x.id === v); const n2 = JSON.parse(JSON.stringify(e)); Object.assign(n2, { id: uid('mz'), datum: ziel, zeit: new Date().toTimeString().slice(0, 5), quelle: 'kopie', mahlzeit: typeof neuerEintragSlot === 'function' ? neuerEintragSlot() : e.mahlzeit }); delete n2.restportion; delete n2.kochprotokoll; d.tagebuch.push(n2); }); break; }
+    case 'tb-kopie': { const ziel = (location.hash.startsWith('#/tagebuch') && typeof tbDatum === 'string' && tbDatum) ? tbDatum : heute(); aendere(ziel === heute() ? 'Erneut eingetragen (heute)' : 'Erneut eingetragen (' + datumDE(ziel) + ')', d => { const e = d.tagebuch.find(x => x.id === v); const n2 = JSON.parse(JSON.stringify(e)); Object.assign(n2, { id: uid('mz'), datum: ziel, zeit: new Date().toTimeString().slice(0, 5), quelle: 'kopie', mahlzeit: typeof neuerEintragSlot === 'function' ? neuerEintragSlot() : e.mahlzeit }); delete n2.restportion; delete n2.kochprotokoll; delete n2.geplant; delete n2.gegessen_am; d.tagebuch.push(n2); }); break; }
     case 'teil-export': case 'teil-export-kopie': { const w = [...document.querySelectorAll('input[name="teil-export"]:checked')].map(x => x.value); if (!w.length) { toast('Bitte mindestens einen Bereich wählen'); return; }
       const obj = teilExport(w); const txt = JSON.stringify(obj, null, 1);
       if (a === 'teil-export') { const url = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); const l = document.createElement('a'); l.href = url; l.download = `fitomat-bereiche-${heute()}.json`; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); toast(`Teilexport erstellt (${w.length} Bereiche)`); }
