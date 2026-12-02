@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.35.0';
-const APP_BUILD = '202612012122';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.36.0';
+const APP_BUILD = '202612021800';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -138,7 +138,8 @@ function aendere(text, fn, { neuZeichnen = true } = {}) {
   fn(D); heutePlanenAnwenden(D, vorherIds); speichern();
   /* Erfolg erst melden, wenn die Ansicht tatsächlich aufgebaut wurde (route() liefert false bei einem Darstellungsfehler) */
   const ok = neuZeichnen ? route() !== false : true;
-  if (text && ok && !speicherFehler) toast(text, true);
+  const regelHw = typeof tagesRegelHinweis === 'function' ? tagesRegelHinweis(vorherIds) : '';
+  if (ok && !speicherFehler && (text || regelHw)) toast([text, regelHw].filter(Boolean).join(' – '), true);
   if (typeof ersetzenPruefen === 'function') ersetzenPruefen(vorherIds);
 }
 function rueckgaengig() { const s = undoStapel.pop(); if (!s) return; D = JSON.parse(s); speichern(); toast('Rückgängig gemacht'); route(); }
@@ -557,7 +558,8 @@ function rezeptKarte(r, b, ger) {
   const inAuswahl = D.auswahl.some(a => a.rezept === r.id);
   const np = r.naehrwerte.pro_portion; const i = b.info;
   const gruende = b.gruende.filter(([k, t]) => !/^aktiv |^vorkochbar|^zuletzt|^heute gekocht/.test(t)).slice(0, 1);
-  const zk = zeitKurz(r);
+  const zk = zeitKurz(r); const pp = arr(r.meta.kategorien).includes('mini_protein') && typeof portionsPreisText === 'function' ? portionsPreisText(r) : '';
+  if (pp) gruende.unshift(['akzent', pp + ' (deine Preise)']);
   return `<article class="rezeptkarte"><a class="rk" href="#/rezept/${esc(r.id)}">${bildHtml(r)}
     <h3>${esc(r.titel)}</h3>
     <span class="meta">${zk ? `<span>${ico('uhr', 'klein')} ${esc(zk)}</span>` : ''}${np.kcal != null ? `<span>${zahlDE(np.kcal)} kcal · ${zahlDE(np.protein)} g Protein <span class="leise">je Portion</span></span>` : ''}<span>${esc([BEREICH_NAME[r.meta.bereich] || '', ...rezeptKuechen(r).map(k => KUECHE_NAME[k])].filter(Boolean).join(' · '))}</span>${r.angepasst ? '<span class="chip akzent">angepasst</span>' : ''}</span>
@@ -641,7 +643,7 @@ function vRezept(id) {
   <div class="chips">${info.veg ? (() => { const vg = istVegan(r); const ohne = vg ? info.veganOhne : info.vegOhne; return `<span class="chip gut" title="${esc(ohne.length ? 'Nur ohne die optionalen Zutaten: ' + ohne.join(', ') : 'abgeleitet aus den notwendigen Zutaten')}">${vg ? 'vegan' : 'vegetarisch'}${ohne.length ? ' ohne ' + esc(ohne.join(', ')) : ''}</span>${info.vegUnklar.length ? `<span class="chip warn" title="Bei diesen Zutaten hängt es vom Produkt ab (z. B. tierisches Lab) – Etikett prüfen">${esc(info.vegUnklar.join(', '))}: Etikett prüfen</span>` : ''}`; })() : ''}${istProteinreich(r) ? `<span class="chip gut" title="${esc(EIGENSCHAFT_ERKLAERUNG.proteinreich)}">proteinreich</span>` : ''}${m.kosten_klasse ? `<span class="chip" title="${esc(EIGENSCHAFT_ERKLAERUNG.guenstig)}">Kosten: ${esc({ guenstig: 'eher günstig', mittel: 'mittel', hoeher: 'eher höher' }[m.kosten_klasse] || m.kosten_klasse)} (Schätzung)</span>` : ''}${info.pruefen.length ? `<span class="chip warn">prüfen: ${esc(info.pruefen.map(z => z.name).join(', '))}</span>` : ''}${arr(m.zubereitung).map(z => ZUB_NAME[z] ? `<span class="chip info">${ZUB_NAME[z]}</span>` : '').join('')}</div>
   ${m.zubereitung_hinweis ? `<p class="leise klein" style="margin:.3em 0 0">${esc(m.zubereitung_hinweis)}</p>` : ''}
   <details class="herkunft-kurz"><summary><span class="chip">${pruefText(m.pruefstand)}</span> Herkunft und offene Punkte</summary>
-    ${herkunftHtml(r)}<p class="klein">${esc({ original_benannter_koch: 'Original eines benannten Kochs, angepasst', angepasste_variante: 'angepasste Variante', restaurantstil: 'Restaurantstil', eigener_entwurf: 'eigener quellenbasierter Entwurf' }[m.herkunftstyp] || '')}${m.koch ? ' · ' + esc(m.koch) : ''}${quelle ? '<br>' + quelle : ''}</p>
+    ${herkunftHtml(r)}<p class="klein">${m.herkunft === 'eigene_kombination' ? esc(m.herkunft_notiz || 'Eigene Kombination, Nährwerte aus BLS/Etikett berechnet') : esc({ original_benannter_koch: 'Original eines benannten Kochs, angepasst', angepasste_variante: 'angepasste Variante', restaurantstil: 'Restaurantstil', eigener_entwurf: 'eigener quellenbasierter Entwurf' }[m.herkunftstyp] || '')}${m.koch ? ' · ' + esc(m.koch) : ''}${quelle ? '<br>' + quelle : ''}</p>
     ${ein.herkunft.map(t => md(t)).join('')}
     <p class="leise klein">„Quellengeprüft“ heißt: auf Grundlage gelesener Quellen geschrieben – nicht, dass das Rezept in dieser Form schon gekocht wurde. Mit <span class="ug">ungeprüft</span> markierte Angaben sind eigene Vorschläge ohne direkt gelesene Quelle.</p></details></div>
   ${persoenlichLeisteHtml(r)}
@@ -1037,6 +1039,7 @@ function vMehr() {
     ${eintrag('#/daten', 'Daten sichern', `Export, Wiederherstellung, Zwischenstände${D.letzter_export ? ' · letzter Export ' + esc(datumDE(tagVon(D.letzter_export))) : ' · noch nie exportiert'}`)}
     ${eintrag('#/info', 'Über diese App', 'Prüfstand, Quellen, Techniken, Bildnachweise')}
   </ul>
+  <div class="karte"><h3 style="margin-top:0">App weitergeben</h3><p class="leise klein">Teilt nur die öffentliche Adresse – keine Daten, kein Profil. Jede Person richtet die App auf ihrem Gerät selbst ein.</p><div class="knopfreihe"><button data-a="app-teilen">${ico('plus', 'klein')} App teilen</button></div></div>
   ${meldungenHtml()}
   <div class="karte"><h3 style="margin-top:0">App-Version</h3>
     <p>Installiert: <b id="app-version">${esc(APP_VERSION)}</b> <span class="leise klein">· Stand ${esc(buildText(APP_BUILD))}</span></p>
@@ -1075,7 +1078,10 @@ function vEinstellungen() {
   const geraete = [...new Set(K.rezepte.flatMap(r => [...arr(r.meta.geraete_noetig), ...arr(r.meta.geraete_optional)]))];
   const grund = [...new Set(K.rezepte.flatMap(r => r.zutaten.filter(z => z.bedarf === 'grundvorrat' && z.zutat).map(z => z.zutat)))];
   const z = e.ziele || {};
-  return `<h1>Einstellungen</h1><form id="einst-form">
+  return `<h1>Einstellungen</h1>
+  <div class="karte farbwahl"><h2 style="margin-top:0">Mahlzeiten am Tag</h2><p class="leise klein">Gilt für Tagebuch, „Heute“ und „Woche füllen“. Vorhandene Einträge behalten ihre Mahlzeit.</p>
+    <div class="segment" role="group" aria-label="Mahlzeiten am Tag">${[['vier', '4: Frühstück, Mittag, Abend, Snack'], ['fuenf', '5: + Vormittag und Nachmittag']].map(([k, n]) => `<button type="button" data-a="mahlzeiten-zahl" data-v="${k}" aria-pressed="${(e.mahlzeiten === 'fuenf' ? 'fuenf' : 'vier') === k}">${n}</button>`).join('')}</div></div>
+  <form id="einst-form">
   <div class="karte"><h2 style="margin-top:0">Ausschlüsse</h2><p class="leise klein">${e.ausschluesse == null ? 'Noch nicht festgelegt.' : 'Rezepte mit diesen Zutaten werden ausgeblendet; unklare Produkte werden als „prüfen“ markiert.'}</p>
     ${gruppen.map(g => `<label style="display:flex"><input type="checkbox" name="aus" value="${esc(g)}" ${(e.ausschluesse || []).includes(g) ? 'checked' : ''}> ${esc(gName[g] || g)}</label>`).join('')}</div>
   <div class="karte"><h2 style="margin-top:0">Geräte</h2><p class="leise klein">${e.geraete == null ? 'Noch nicht erfasst – Rezepte werden nicht nach Geräten gefiltert.' : 'Rezepte, die ein fehlendes Gerät brauchen, werden ausgeblendet.'}</p>
@@ -1141,6 +1147,10 @@ function importiere(obj) {
     const neuer = (alt, neu) => (Number(alt.version) || 1) < (Number(neu.version) || 1);
     const mzUpd = arr(obj.mahlzeiten).filter(m => m && m.id && arr(D.mahlzeiten).some(x => x.id === m.id && neuer(x, m))); const lmUpd = arr(obj.lebensmittel).filter(l => l && l.id && arr(D.lebensmittel).some(x => x.id === l.id && neuer(x, l)));
     const abNeu = Object.entries(e.abneigungen || {}).filter(([k]) => (D.einstellungen.abneigungen || {})[k] == null);
+    // 2.36: ausdrücklich festgelegte Abneigungen („esse ich nie“) setzen auch einen vorhandenen Wert; Mahlzeitenzahl und Regeln für „Woche füllen“
+    const abFest = Object.entries(e.abneigungen_fest || {}).filter(([k, v]) => (D.einstellungen.abneigungen || {})[k] !== v);
+    const mzZahl = (e.mahlzeiten === 'fuenf' || e.mahlzeiten === 'vier') && e.mahlzeiten !== (D.einstellungen.mahlzeiten || 'vier') ? e.mahlzeiten : null;
+    const wfNeu = e.wf_regeln && typeof e.wf_regeln === 'object' && JSON.stringify(e.wf_regeln) !== JSON.stringify(D.einstellungen.wf_regeln || null) ? e.wf_regeln : null;
     // 2.34: „passt zu“-Mahlzeiten einer Vorlage nur ergänzen, wenn dort noch keine gewählt sind (eigene Änderungen bleiben)
     const mzSlots = arr(obj.mahlzeiten).filter(m => m && m.id && arr(m.slots).length && !mzUpd.includes(m) && arr(D.mahlzeiten).some(x => x.id === m.id && !arr(x.slots).length));
     // 2.34: Preise reisen mit den Vorlagen-Codes (Zeilenformat wie Einkauf › Preise); gleiche Preise werden übersprungen
@@ -1152,6 +1162,8 @@ function importiere(obj) {
     const teile = [mzNeu.length ? `${mzNeu.length} Mahlzeit-${mzNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} (${mzNeu.map(m => m.name).join(', ')})` : '', lmNeu.length ? `${lmNeu.length} eigene${lmNeu.length === 1 ? 's Lebensmittel' : ' Lebensmittel'} (${lmNeu.map(l => l.name).join(', ')})` : '',
       mzUpd.length ? `${mzUpd.length} ${mzUpd.length === 1 ? 'Vorlage' : 'Vorlagen'} aktualisiert (${mzUpd.map(m => m.name).join(', ')}; schon gebuchte Einträge bleiben)` : '', lmUpd.length ? `${lmUpd.length} ${lmUpd.length === 1 ? 'Produkt' : 'Produkte'} aktualisiert (${lmUpd.map(l => l.name).join(', ')}; deine Preise daran bleiben)` : '', abNeu.length ? `Abneigungen: ${abNeu.map(([k, v]) => ((typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k) + ' – ' + ((typeof ABNEIGUNG !== 'undefined' && ABNEIGUNG[v]) || v)).join(', ')} (nur, wo du noch nichts gewählt hast)` : '',
       mzSlots.length ? `Mahlzeit-Zuordnung für ${mzSlots.map(m => m.name).join(', ')}` : '',
+      abFest.length ? `festgelegt: ${abFest.map(([k, v]) => ((typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k) + ' – ' + ((typeof ABNEIGUNG !== 'undefined' && ABNEIGUNG[v]) || v)).join(', ')}` : '',
+      mzZahl ? `${mzZahl === 'fuenf' ? '5' : '4'} Mahlzeiten am Tag (vorhandene Einträge behalten ihre Mahlzeit)` : '', wfNeu ? 'Regeln für „Woche füllen“' : '',
       pRein.length ? `${pRein.length} ${pRein.length === 1 ? 'Preis' : 'Preise'} (${[...new Set(pRein.map(p => p.haendler))].join(', ')})${pAb.gleich.length ? `, ${pAb.gleich.length} schon vorhanden` : ''}` : '',
       e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
     const ziel0 = !D.einstellungen.ziele || !D.einstellungen.ziele.modus || D.einstellungen.ziele.modus === 'keine';
@@ -1165,6 +1177,9 @@ function importiere(obj) {
       lmUpd.forEach(l => { const i = arr(d.lebensmittel).findIndex(x => x.id === l.id); if (i < 0 || !neuer(d.lebensmittel[i], l)) return; const alt = d.lebensmittel[i]; const n = JSON.parse(JSON.stringify(l));
         if (alt.preis != null && alt.preis !== '') { n.preis = alt.preis; n.preis_datum = alt.preis_datum; if (alt.haendler) n.haendler = alt.haendler; } d.lebensmittel[i] = n; });
       abNeu.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; if (d.einstellungen.abneigungen[k] == null) d.einstellungen.abneigungen[k] = v; });
+      abFest.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; d.einstellungen.abneigungen[k] = v; });
+      if (mzZahl) { arr(d.tagebuch).forEach(x => { if (!x.mahlzeit && typeof slotVonZeitVier === 'function') { const [h, mi] = String(x.zeit || '12:00').split(':').map(Number); x.mahlzeit = slotVonZeitVier(h * 60 + (mi || 0)); } }); d.einstellungen.mahlzeiten = mzZahl; }
+      if (wfNeu) d.einstellungen.wf_regeln = JSON.parse(JSON.stringify(wfNeu));
       if (pRein.length) { d.preise = arr(d.preise); pAb.konflikt.forEach(({ alt: a0, p }) => { const x = d.preise.find(y => y.id === a0.id); if (x) { x.ersetzt = p.id; x.ersetzt_am = heute(); } }); pRein.forEach(p => { if (!d.preise.some(y => y.id === p.id)) d.preise.push(p); }); }
       // Standardprofil: Einrichtung nicht erneut erzwingen; berechnete Ziele nur einschalten, wenn noch keine Ziele gewählt waren
       if (d.einstellungen.einrichtung == null) d.einstellungen.einrichtung = 'importiert';
@@ -1432,6 +1447,8 @@ window.addEventListener('hashchange', () => { if (location.hash.startsWith('#/pr
 try { const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   if (standalone && !sessionStorage.getItem('fitomat-start') && (location.hash === '#/entdecken' || location.hash === '')) history.replaceState(null, '', location.pathname + location.search + '#/heute');
   sessionStorage.setItem('fitomat-start', '1'); } catch (e) { /* privates Fenster */ }
+try { if (typeof kraftMigration === 'function') kraftMigration(); } catch (e) { console.error('kraftMigration', e); }
+try { if (typeof slotMigration === 'function') slotMigration(); } catch (e) { console.error('slotMigration', e); }
 if (!profilImportAusAdresse()) route();
 // Sobald persönliche Daten vorhanden sind, einmalig dauerhaften Speicher anfragen (der Browser entscheidet; kein Versprechen)
 try { if (!istNeu && navigator.storage && navigator.storage.persisted && navigator.storage.persist) navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist().catch(() => {}); }).catch(() => {}); } catch (e) { /* */ }

@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612012122 */
+/* Fitomat-Build 202612021800 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -89,15 +89,15 @@ function zielBerechnung(p0 = D.einstellungen.person || {}) {
   const zf = ZIELE[p.ziel][1]; const abbauKcal = p.ziel === 'abbau' && p.defizit_kcal ? Number(p.defizit_kcal) : null; const abbauStufe = p.ziel === 'abbau' && !abbauKcal ? (p.defizit || 0.10) : null;
   const kcal = p.ziel === 'abbau' ? rund(abbauKcal ? gesamt - abbauKcal : gesamt * (1 - abbauStufe), 50) : rund(gesamt * (1 + zf), 50);
   let bezug = p.gewicht, bezugText = 'aktuelles Körpergewicht';
-  if (p.groesse > 120 && p.protein_bezug !== 'aktuell') { const bmi = p.gewicht / Math.pow(p.groesse / 100, 2); if (bmi > 25) { bezug = 25 * Math.pow(p.groesse / 100, 2); bezugText = `Gewicht bei BMI 25 (${Math.round(bezug)} kg), weil die DGE bei Übergewicht das Normalgewicht zugrunde legt${p.kraft ? ' – für die ISSN-Spanne hier ebenso vorsichtig übernommen (eigene Festlegung)' : ''}`; } }
+  if (p.groesse > 120 && p.protein_bezug !== 'aktuell') { const bmi = p.gewicht / Math.pow(p.groesse / 100, 2); if (bmi > 25) { bezug = 25 * Math.pow(p.groesse / 100, 2); bezugText = `Gewicht bei BMI 25 (${Math.round(bezug)} kg), weil die DGE bei Übergewicht das Normalgewicht zugrunde legt${istKraft(p) ? ' – für die ISSN-Spanne hier ebenso vorsichtig übernommen (eigene Festlegung)' : ''}`; } }
   const bmiWert = p.groesse > 120 ? p.gewicht / Math.pow(p.groesse / 100, 2) : null;
   let gkg, protQuelle;
-  if (p.kraft && p.ziel === 'aufbau') { gkg = 1.6; protQuelle = 'ISSN: 1,4–2,0 g/kg für Trainierende (Aufbau: 1,6)'; }
-  else if (p.kraft && p.ziel === 'abbau') { gkg = 2.0; protQuelle = 'ISSN: 1,4–2,0 g/kg, im Defizit oberes Ende (2,0)'; }
-  else if (p.kraft) { gkg = 1.4; protQuelle = 'ISSN: 1,4–2,0 g/kg für Trainierende (Erhalt: 1,4)'; }
+  if (istKraft(p) && p.ziel === 'aufbau') { gkg = 1.6; protQuelle = 'ISSN: 1,4–2,0 g/kg für Trainierende (Aufbau: 1,6)'; }
+  else if (istKraft(p) && p.ziel === 'abbau') { gkg = 2.0; protQuelle = 'ISSN: 1,4–2,0 g/kg, im Defizit oberes Ende (2,0)'; }
+  else if (istKraft(p)) { gkg = 1.4; protQuelle = 'ISSN: 1,4–2,0 g/kg für Trainierende (Erhalt: 1,4)'; }
   else { gkg = p.alter >= 65 ? 1.0 : 0.8; protQuelle = p.alter >= 65 ? 'DGE: 1,0 g/kg ab 65 Jahren (Schätzwert)' : 'DGE: 0,8 g/kg (Breitensport braucht laut DGE keine erhöhte Zufuhr)'; }
   // Eigene Wahl (nur bei Krafttraining angeboten): überschreibt den Standardfaktor, Rechenweg bleibt sichtbar
-  const eigenGkg = p.kraft && Number(p.protein_gkg) >= 1.2 && Number(p.protein_gkg) <= 3 ? Number(p.protein_gkg) : null;
+  const eigenGkg = istKraft(p) && Number(p.protein_gkg) >= 1.2 && Number(p.protein_gkg) <= 3 ? Number(p.protein_gkg) : null;
   if (eigenGkg) { protQuelle = `eigene Wahl ${zahlDE(eigenGkg, 1)} g/kg (Standard wäre ${zahlDE(gkg, 1)}). Einordnung: Der Muskelzuwachs flacht in Studien ab etwa 1,6 g/kg ab (Morton 2018, obere Grenze des Vertrauensbereichs ≈ 2,2); im Defizit liegen höhere Werte im untersuchten, unbedenklichen Bereich für Gesunde`; gkg = eigenGkg; }
   const protein = rund(gkg * bezug, 5);
   const fettAnteil = pal >= 1.7 ? 0.35 : 0.30;
@@ -123,6 +123,9 @@ function zielBerechnung(p0 = D.einstellungen.person || {}) {
   return { ok: true, ree, pal, gesamt, alltagKcal, trKcal, kcal, protein, fett, kh, ballaststoffe: 30, khAnteil, schritte, tr, gewicht: p.gewicht, gewichtQuelle: gw.quelle };
 }
 /* Trainingsangaben; ältere Profile (nur Stufe „wenig/regelmäßig“) werden mit Annahmen übersetzt und als solche gekennzeichnet */
+// 2.36: Krafttraining für den Proteinbedarf folgt aus der Trainingsart (überwiegend Kraft = ja); das Häkchen gibt es nur noch
+// zusätzlich für Ausdauer-Sportler, die auch regelmäßig Kraft trainieren. Behebt: Auswahl „Krafttraining“ ohne Häkchen → 0,8 g/kg.
+function istKraft(p) { return !!p && (p.kraft === true || (p.training_art === 'kraft' && p.kraft_nein !== true)); }
 function trainingAngaben(p) {
   if (p.training_art) return { art: p.training_art, n: Number(p.training_einheiten) || 0, min: Number(p.training_minuten) || 60, alt: false };
   const t = p.training || 'keins'; if (t === 'keins') return { art: 'keins', n: 0, min: 0, alt: false }; if (t === 'viel') return { art: 'leistung', n: 6, min: 60, alt: true };
@@ -191,7 +194,7 @@ function vEinrichtung(teil) {
     `<fieldset><legend>Alltag – ohne Sport</legend><div class="wahl">${Object.entries(PAL_ALLTAG).map(([k, [, t]]) => radio('alltag', k, t, '', p.alltag === k)).join('')}</div></fieldset>
      <fieldset><legend>Training – getrennt erfasst</legend>${(() => { const tr = trainingAngaben(p); return `<div class="wahl">${[['keins', 'kein regelmäßiges Training', ''], ['kraft', 'überwiegend Krafttraining', 'Gerätetraining, Hanteln, Körpergewicht'], ['ausdauer', 'überwiegend Ausdauer oder anstrengender Sport', 'Laufen, Rad, Mannschaftssport'], ['leistung', 'Leistungssport', 'dann Ziele von Hand']].map(([k, t, u]) => radio('training_art', k, t, u, tr.art === k)).join('')}</div>
       <div class="zeile"><label class="feld"><span>Einheiten pro Woche</span><input type="number" name="training_einheiten" min="0" max="14" step="0.5" inputmode="decimal" value="${esc(tr.alt ? '' : (p.training_einheiten ?? ''))}" placeholder="${tr.alt ? zahlDE(tr.n, 1) : ''}" style="width:6em"></label><label class="feld"><span>Minuten je Einheit</span><input type="number" name="training_minuten" min="10" max="240" step="5" inputmode="numeric" value="${esc(tr.alt ? '' : (p.training_minuten ?? ''))}" placeholder="${tr.alt ? tr.min : '60'}" style="width:6em"></label></div>`; })()}
-      <label style="margin-top:12px"><input type="checkbox" name="kraft" ${p.kraft ? 'checked' : ''}> Ich mache regelmäßig Krafttraining <small class="leise">(für den Proteinbedarf)</small></label>
+      <label class="einr-kraft-zusatz" style="margin-top:12px"><input type="checkbox" name="kraft" ${p.kraft && p.training_art !== 'kraft' ? 'checked' : ''}> Zusätzlich regelmäßig Krafttraining <small class="leise">(nur bei Ausdauer wichtig – erhöht den Proteinbedarf; bei „überwiegend Krafttraining“ ist das schon berücksichtigt)</small></label>
       <p class="leise klein">Training wird nur einmal angerechnet: Krafttraining über den Energieumsatz laut Compendium of Physical Activities (Pausen eingerechnet), Ausdauer über den DGE-Zuschlag. Schritte im Alltag gehören zur Alltagsaktivität oben.</p></fieldset>`,
     `<fieldset><legend>Ernährungsweise</legend><div class="wahl">${WEISEN.map(([k, t, u]) => radio('weise', k, t, u, (e.ernaehrungsweise || 'alles') === k)).join('')}</div></fieldset>
      <fieldset><legend>Allergien und Unverträglichkeiten</legend><p class="leise klein">Werden als <b>harte Filter</b> behandelt. Grundlage sind Zutatenarten; bei gekauften Produkten zählt immer das Etikett – die App garantiert keine Verträglichkeit.</p>
@@ -202,6 +205,7 @@ function vEinrichtung(teil) {
       <datalist id="zutaten-liste-e">${K.zutaten.map(z => `<option value="${esc(z.name)}">`).join('')}</datalist></fieldset>`,
     `<fieldset><legend>Deine Küche</legend><p class="leise klein">Rezepte, die ein fehlendes Gerät brauchen, werden ausgeblendet. Leer lassen = noch nicht erfasst (kein Filter).</p>
       <div class="wahl">${[...new Set(K.rezepte.flatMap(r => [...arr(r.meta.geraete_noetig), ...arr(r.meta.geraete_optional)]))].map(g => `<label><input type="checkbox" name="ger" value="${esc(g)}" ${(e.geraete || []).includes(g) ? 'checked' : ''}><span>${esc(GERAETE[g] || g)}</span></label>`).join('')}</div></fieldset>
+     ${einrZielVorschauHtml()}
      <fieldset><legend>Optional</legend><div class="zeile">
       <label class="feld"><span>Budget pro Portion</span><select name="budget"><option value="">egal</option>${['günstig', 'mittel', 'darf mehr kosten'].map(b => `<option ${e.budget === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
       <label class="feld"><span>Typische Kochzeit an Werktagen</span><select name="kochzeit"><option value="">egal</option>${[20, 30, 45, 60, 90].map(n => `<option value="${n}" ${String(e.kochzeit) === String(n) ? 'selected' : ''}>bis ${n} Min.</option>`).join('')}</select></label></div></fieldset>`
@@ -216,6 +220,26 @@ function vEinrichtung(teil) {
       <button type="button" class="still" data-a="einr-ueberspringen">Einrichtung überspringen</button></div></form>
     <p class="leise klein">Hinweis: Deine Angaben liegen nur auf diesem Gerät, in diesem Profil. Es gibt kein Konto und keinen Abgleich mit anderen Geräten.</p></div>`;
 }
+// 2.36: Ziel-Zusammenfassung im letzten Einrichtungsschritt – damit Ausreißer (z. B. 0,8 g/kg Protein bei Krafttraining) sofort auffallen
+function einrZielVorschauHtml() {
+  const p = D.einstellungen.person || {}; if (!p.ziel || p.ziel === 'keins') return '';
+  const b = zielBerechnung(); if (!b.ok) return `<fieldset class="einr-ziele"><legend>Deine Ziele</legend><p class="klein">${esc((b.grund || ['Für eine Berechnung fehlen Angaben.']).join(' '))} Ziele kannst du danach unter Profil › Ziele von Hand festlegen.</p></fieldset>`;
+  const gkg = b.gewicht ? Math.round(b.protein / b.gewicht * 10) / 10 : null; const kraft = istKraft(p);
+  return `<fieldset class="einr-ziele"><legend>Deine Ziele (Vorschau)</legend><dl class="kosten-liste">
+    <dt>Energie</dt><dd><b>${zahlDE(b.kcal)} kcal</b> <span class="leise klein">– ${p.ziel === 'aufbau' ? 'Erhaltung + 10 % für Muskelaufbau' : p.ziel === 'abbau' ? 'Erhaltung minus Defizit' : 'Erhaltung'}</span></dd>
+    <dt>Protein</dt><dd><b>${zahlDE(b.protein)} g</b>${gkg ? ` (${zahlDE(gkg, 1)} g/kg)` : ''} <span class="leise klein">– ${kraft ? 'mit Krafttraining (ISSN 1,4–2,0 g/kg)' : 'ohne Krafttraining (DGE 0,8 g/kg)'}</span></dd>
+    <dt>Fett</dt><dd><b>${zahlDE(b.fett)} g</b> <span class="leise klein">– 30–35 % der Energie</span></dd>
+    <dt>Kohlenhydrate</dt><dd><b>${zahlDE(b.kh)} g</b> <span class="leise klein">– Rest der Energie</span></dd></dl>
+    <p class="leise klein">Stimmt etwas nicht (z. B. Protein zu niedrig, obwohl du Kraft trainierst)? Mit „Zurück“ die Angaben prüfen. Den ganzen Rechenweg zeigt danach Profil › Ziele.</p></fieldset>`;
+}
+// 2.36: Bestehende Profile – Krafttraining war als Art gewählt, aber das Zusatz-Häkchen fehlte → Proteinziel war zu niedrig.
+// Einmalig korrigieren (Häkchen setzen, festgehaltenes Auto-Ziel neu rechnen) und sichtbar melden; Rückgängig möglich.
+function kraftMigration() {
+  const p = D.einstellungen && D.einstellungen.person; if (!p || p.training_art !== 'kraft' || p.kraft === true || p.kraft_nein === true) return;
+  const z = D.einstellungen.ziele || {}; const altP = z.modus === 'auto' && z.festgelegt ? z.festgelegt.protein : null;
+  aendere(null, d => { const pp = d.einstellungen.person; pp.kraft = true; const zz = d.einstellungen.ziele || {};
+    if (zz.modus === 'auto' && zz.festgelegt) { const b = zielBerechnung(); if (b.ok) { zz.festgelegt = zielSchnappschuss(b); d.einstellungen.hinweis_protein = { alt: altP, neu: b.protein, datum: heute() }; } } }, { neuZeichnen: false });
+}
 function abneigungZeile(zid, st) {
   const z = Z[zid]; if (!z) return '';
   return `<div class="zeile abneigung-zeile" style="align-items:center;margin:6px 0"><span style="flex:1 1 120px">${esc(z.name)}</span><select data-abneigung="${esc(zid)}" aria-label="Stufe für ${esc(z.name)}">${Object.entries(ABNEIGUNG).map(([k, t]) => `<option value="${k}" ${Number(st) === Number(k) ? 'selected' : ''}>${t}</option>`).join('')}</select><button type="button" class="klein" data-a="abneigung-weg" data-v="${esc(zid)}" aria-label="${esc(z.name)} entfernen">✕ entfernen</button></div>`;
@@ -227,7 +251,7 @@ function einrichtungSpeichern(form, weiter) {
     const zahl = k => { const v = fd.get(k); return v === null || v === '' ? null : Number(v); };
     if (s === 0) { p.ziel = fd.get('ziel') || 'keins'; if (p.ziel !== 'keins' && (!e.ziele || e.ziele.modus === 'keine')) e.ziele = { modus: 'auto' }; if (p.ziel === 'keins') e.ziele = Object.assign({}, e.ziele, { modus: (e.ziele && e.ziele.modus === 'manuell') ? 'manuell' : 'keine' }); }
     if (s === 1) { p.alter = zahl('alter'); p.gewicht = zahl('gewicht'); p.groesse = zahl('groesse'); p.geschlecht = fd.get('geschlecht') || null; p.besonders = !!fd.get('besonders'); }
-    if (s === 2) { p.alltag = fd.get('alltag') || null; const alt = trainingAngaben(p); p.training_art = fd.get('training_art') || 'keins'; p.training_einheiten = zahl('training_einheiten') ?? (p.training_art === 'keins' ? 0 : alt.n); p.training_minuten = zahl('training_minuten') ?? (alt.min || 60); p.training = p.training_art === 'keins' ? 'keins' : p.training_art === 'leistung' ? 'viel' : (p.training_einheiten >= 4 ? 'regelmaessig' : 'wenig'); p.kraft = !!fd.get('kraft'); }
+    if (s === 2) { p.alltag = fd.get('alltag') || null; const alt = trainingAngaben(p); p.training_art = fd.get('training_art') || 'keins'; p.training_einheiten = zahl('training_einheiten') ?? (p.training_art === 'keins' ? 0 : alt.n); p.training_minuten = zahl('training_minuten') ?? (alt.min || 60); p.training = p.training_art === 'keins' ? 'keins' : p.training_art === 'leistung' ? 'viel' : (p.training_einheiten >= 4 ? 'regelmaessig' : 'wenig'); p.kraft = p.training_art === 'kraft' || (p.training_art === 'ausdauer' && !!fd.get('kraft')); delete p.kraft_nein; }
     if (s === 3) { e.ernaehrungsweise = fd.get('weise') || 'alles'; e.allergien = fd.getAll('allergie'); $$('[data-abneigung]', form).forEach(sel => { const v = Number(sel.value); if (!e.abneigungen) e.abneigungen = {}; if (v) e.abneigungen[sel.dataset.abneigung] = v; else delete e.abneigungen[sel.dataset.abneigung]; }); }
     if (s === 4) { const g = fd.getAll('ger'); e.geraete = g.length ? g : null; e.budget = fd.get('budget') || null; e.kochzeit = fd.get('kochzeit') || null; }
     if (weiter && s === EINR_SCHRITTE.length - 1) e.einrichtung = 'erledigt';
@@ -238,6 +262,9 @@ function einrichtungSpeichern(form, weiter) {
 vEinrichtung.danach = () => {
   const f = $('#einr-form'); if (!f) return;
   f.addEventListener('submit', ev => { ev.preventDefault(); einrichtungSpeichern(f, true); });
+  // Zusatz-Häkchen „Krafttraining“ nur bei Ausdauer zeigen
+  const zus = f.querySelector('.einr-kraft-zusatz'); const art = () => (f.querySelector('input[name=training_art]:checked') || {}).value;
+  if (zus) { const an = () => { zus.hidden = art() !== 'ausdauer'; }; an(); f.addEventListener('change', ev => { if (ev.target.name === 'training_art') an(); }); }
 };
 
 /* ---------- Profil & Ziele ---------- */
@@ -265,7 +292,7 @@ function vZiele() {
     <p class="leise klein">Grenzen: Formeln schätzen Durchschnitte – der tatsächliche Verbrauch kann deutlich abweichen. Entscheidend ist langfristig der Verlauf deines Körpergewichts (DGE). Einzelne Wiegetage ändern hier nichts.</p></div>`
     : `<div class="hinweis">Keine automatische Berechnung: ${b.grund.map(esc).join(' ')}</div>`}
   ${p.ziel === 'abbau' ? `<label class="feld"><span>Defizit beim Fettabbau</span><select name="defizit">${[['k200', '−200 kcal (klein)'], ['k250', '−250 kcal (klein)'], ['k300', '−300 kcal (klein)'], ['0.1', '−10 %'], ['0.15', '−15 %'], ['0.2', '−20 %']].map(([v, t]) => `<option value="${v}" ${(p.defizit_kcal ? 'k' + p.defizit_kcal : String(p.defizit || 0.1)) === v ? 'selected' : ''}>${t}</option>`).join('')}</select><small>Ein kleines Defizit verlangsamt den Fettabbau, ist aber leichter durchzuhalten (eigene Einordnung).</small></label>` : ''}
-  ${p.kraft ? `<div class="zeile"><label class="feld"><span>Protein pro kg</span><select name="protein_gkg"><option value="">Standard (${p.ziel === 'aufbau' ? '1,6' : p.ziel === 'abbau' ? '2,0' : '1,4'} g/kg)</option>${[1.6, 1.8, 2.0, 2.2, 2.5].map(x => `<option value="${x}" ${Number(p.protein_gkg) === x ? 'selected' : ''}>${zahlDE(x, 1)} g/kg</option>`).join('')}</select></label>
+  ${istKraft(p) ? `<div class="zeile"><label class="feld"><span>Protein pro kg</span><select name="protein_gkg"><option value="">Standard (${p.ziel === 'aufbau' ? '1,6' : p.ziel === 'abbau' ? '2,0' : '1,4'} g/kg)</option>${[1.6, 1.8, 2.0, 2.2, 2.5].map(x => `<option value="${x}" ${Number(p.protein_gkg) === x ? 'selected' : ''}>${zahlDE(x, 1)} g/kg</option>`).join('')}</select></label>
     <label class="feld"><span>Bezogen auf</span><select name="protein_bezug"><option value="">Normalgewicht bei BMI über 25 (vorsichtig)</option><option value="aktuell" ${p.protein_bezug === 'aktuell' ? 'selected' : ''}>aktuelles Körpergewicht</option></select></label></div>
     <p class="leise klein" style="margin-top:-4px">Mehr Protein ist für Gesunde unbedenklich, bringt über ca. 1,6–2,2 g/kg aber kaum zusätzlichen Muskelzuwachs – im Defizit hilft es beim Sattwerden und Muskelerhalt. Beim Speichern mit „Berechnen“ wird das Ziel neu übernommen.</p>` : ''}
   <h2>2. Selbst festgelegtes Ziel</h2><p class="leise klein">Gelten, wenn „Selbst festlegen“ gewählt ist. Leere Felder = kein Ziel für diesen Wert.</p>
@@ -307,7 +334,7 @@ function eingabenHtml(p, b) {
       <tr><th>Alter</th><td>${f(p.alter)}${p.alter ? ' Jahre' : ''}</td></tr><tr><th>Formel für</th><td>${p.geschlecht === 'm' ? 'Männer' : p.geschlecht === 'w' ? 'Frauen' : f(null)}</td></tr>
       <tr><th>Gewicht</th><td>${f(p.gewicht)}${p.gewicht ? ' kg' : ''}</td></tr><tr><th>Größe</th><td>${f(p.groesse)}${p.groesse ? ' cm' : ''} <span class="leise">(nur für den Protein-Bezug)</span></td></tr>
       <tr><th>Alltag ohne Sport</th><td>${p.alltag ? `PAL ${PAL_ALLTAG[p.alltag][0].toLocaleString('de-DE')} – ${esc(PAL_ALLTAG[p.alltag][1])}` : f(null)}</td></tr>
-      <tr><th>Training</th><td>${trText}</td></tr><tr><th>Krafttraining (Protein)</th><td>${p.kraft ? 'ja' : 'nein'}</td></tr>
+      <tr><th>Training</th><td>${trText}</td></tr><tr><th>Krafttraining (Protein)</th><td>${istKraft(p) ? 'ja' : 'nein'}${p.training_art === 'kraft' ? ' <span class="leise klein">(aus der Trainingsart)</span>' : ''}</td></tr>
       <tr><th>Ziel</th><td>${p.ziel ? esc(ZIELE[p.ziel] ? ZIELE[p.ziel][0] : p.ziel) : f(null)}${p.ziel === 'abbau' ? ` (${p.defizit_kcal ? '−' + p.defizit_kcal + ' kcal' : '−' + Math.round((p.defizit || 0.1) * 100) + ' %'})` : ''}</td></tr>
     </tbody></table>
     <p class="leise klein">Bürojob mit wenigen Schritten = „überwiegend sitzend“ (PAL 1,4). Sport gehört nur in „Training“, nicht zusätzlich in den Alltag – sonst wird er doppelt gezählt. <a href="#/einrichtung/1">Angaben ändern</a></p></details>`;
@@ -611,6 +638,11 @@ function tbTreffer() {
   const mk = (K.produkte || []).map(p => [p, Math.min(sb(p.name, [markeName(p), (p.marke || '') + ' ' + p.name, p.linie || '', p.gtin || '']), sb(markeName(p), []), ober(p))]).filter(([, s]) => s < 99).sort((a, b) => a[1] - b[1] || markeName(a[0]).length - markeName(b[0]).length).slice(0, 10).map(([p]) => p);
   const rz = K.rezepte.map(r => [r, rang(r.titel)]).filter(([, p]) => p < 99).sort((a, b) => a[1] - b[1]).slice(0, 5).map(([r]) => r);
   const mz = (D.mahlzeiten || []).filter(m => rang(m.name) < 99).slice(0, 4);
+  // 2.36: Rezepte, die nicht zur Ernährungsweise/zu Allergien passen, ans Ende und gekennzeichnet (eintragen bleibt möglich – z. B. bei Einladungen)
+  const rzAus = r => (typeof ausgeschlossen === 'function' ? arr(ausgeschlossen(r)) : []);
+  rz.sort((a, b) => (rzAus(a).length ? 1 : 0) - (rzAus(b).length ? 1 : 0));
+  const weiseName = ((WEISEN.find(w => w[0] === D.einstellungen.ernaehrungsweise) || [])[1] || '').toLowerCase();
+  const rzHinweis = r => { const a = rzAus(r); return a.length ? `<br><span class="chip warn">passt nicht ${weiseName && weiseName !== 'alles' ? 'zu ' + esc(weiseName) : 'zu deinen Einstellungen'} (${esc(a.slice(0, 2).join(', '))})</span>` : ''; };
   // „Gericht aus Zutaten zusammenstellen“, wenn kein Rezept genau passt und im Namen Zutaten erkannt werden
   const gv = roh.length >= 3 && typeof gerichtVorschlag === 'function' ? gerichtVorschlag(roh) : [];
   const gerichtKarte = gv.length && !rz.some(r => rang(r.titel) <= 1) && (gv.filter(p => !/^Vorschlag/.test(p.grund)).length >= 2 || gv.some(p => p.rolle === 'sauce'))
@@ -624,7 +656,7 @@ function tbTreffer() {
     const online = qn.length >= 3 || istBarcode(qn);
     return `<div class="hinweis klein"><b>${rz.length ? `Kein einzelnes Lebensmittel oder Produkt „${esc(tbSuche.trim())}“ – aber ${rz.length === 1 ? 'ein passendes Rezept' : 'passende Rezepte'} (unten).` : `In der App-Datenbank und deinen Produkten nichts zu „${esc(tbSuche.trim())}“.`}</b>${online ? (istBarcode(qn) ? ' Die Barcode-Abfrage läuft darunter.' : ' Darunter kannst du bei Open Food Facts suchen.') : ''}${tipp.length ? `<br>Meintest du: ${tipp.map(z => `<button class="klein still" data-a="tb-suche-setzen" data-v="${esc(z.name)}">${esc(z.name)}</button>`).join(' ')}` : ''}${verw.length ? `<br>Ähnlich, aber nicht gleich (Werte weichen ab): ${verw.map(z => `<button class="klein still" data-a="tb-suche-setzen" data-v="${esc(z.name)}">${esc(z.name)}</button>`).join(' ')}` : ''}
       ${online ? '' : '<br>Für die Online-Suche mindestens 3 Zeichen oder einen Barcode eingeben. Oder <a href="#/produkte/neu">Produkt mit den Werten vom Etikett anlegen</a>.'}</div>`
-      + gerichtKarte + (rz.length ? `<h4 class="tg-titel">Rezepte mit „${esc(tbSuche.trim())}“</h4><ul class="eintraege treffer">${rz.map(r => `<li><span class="tz-name"><b>${esc(r.titel)}</b><br><span class="leise klein">Rezept</span></span><span class="tz-aktion"><button class="haupt klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="1">${ico('plus', 'klein')} 1 Portion</button>${rzKnopf(r)}</span></li>`).join('')}</ul>` : '');
+      + gerichtKarte + (rz.length ? `<h4 class="tg-titel">Rezepte mit „${esc(tbSuche.trim())}“</h4><ul class="eintraege treffer">${rz.map(r => `<li><span class="tz-name"><b>${esc(r.titel)}</b><br><span class="leise klein">Rezept</span>${rzHinweis(r)}</span><span class="tz-aktion"><button class="haupt klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="1">${ico('plus', 'klein')} 1 Portion</button>${rzKnopf(r)}</span></li>`).join('')}</ul>` : '');
   }
   const gruppe = (titel, inhalt) => inhalt ? `<h4 class="tg-titel">${titel}</h4><ul class="eintraege treffer">${inhalt}</ul>` : '';
   const lmZeile = z => { const c = Object.keys(z.bls)[0]; const sm = startMenge(z); const fl = istFluessig(z); const zust = zustandText(z);
@@ -633,7 +665,7 @@ function tbTreffer() {
       <button class="haupt klein" data-a="tb-lm" data-v="${esc(z.id)}">${ico('plus', 'klein')} Eintragen</button><button class="klein" data-a="tb-korb-add" data-t="lm" data-v="${esc(z.id)}">+ Liste</button>${standardKnopf('lm', z.id)}<button class="klein still" data-a="preis-dlg" data-t="lm" data-v="${esc(z.id)}">€ Preis</button></span></li>`; };
   const egZeile = l => `<li><span class="tz-name"><b>${esc(l.name)}</b>${l.marke ? ' · ' + esc(l.marke) : ''}<br><span class="leise klein">eigenes Produkt · ${l.naehr.kcal != null ? zahlDE(l.naehr.kcal) + ' kcal/100 ' + (l.bezug === '100ml' ? 'ml' : 'g') : 'kcal unbekannt'}</span></span>
       <span class="tz-aktion"><label class="feld menge-feld"><span class="sr-only">Menge ${esc(l.name)}</span><input type="number" min="1" value="${esc(l.portion || 100)}" data-gramm="${esc(l.id)}" inputmode="decimal"></label><span class="einh">${l.bezug === '100ml' ? 'ml' : 'g'}</span><button class="haupt klein" data-a="tb-eigen" data-v="${esc(l.id)}">${ico('plus', 'klein')} Eintragen</button><button class="klein" data-a="tb-korb-add" data-t="eigen" data-v="${esc(l.id)}">+ Liste</button>${standardKnopf('eigen', l.id)}<button class="klein still" data-a="preis-dlg" data-t="eigen" data-v="${esc(l.id)}">€ Preis</button></span></li>`;
-  const rzZeile = r => `<li><span class="tz-name"><b>${esc(r.titel)}</b><br><span class="leise klein">Rezept · ${r.naehrwerte.pro_portion.kcal != null ? zahlDE(r.naehrwerte.pro_portion.kcal) + ' kcal/Portion' : 'kcal unbekannt'}</span></span><span class="tz-aktion"><button class="haupt klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="1">${ico('plus', 'klein')} 1 Portion</button><button class="klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="0.5">½ Portion</button><button class="klein" data-a="tb-korb-add" data-t="rezept" data-v="${esc(r.id)}" data-p="1">+ Liste</button>${rzKnopf(r)}</span></li>`;
+  const rzZeile = r => `<li><span class="tz-name"><b>${esc(r.titel)}</b><br><span class="leise klein">Rezept · ${r.naehrwerte.pro_portion.kcal != null ? zahlDE(r.naehrwerte.pro_portion.kcal) + ' kcal/Portion' : 'kcal unbekannt'}</span>${rzHinweis(r)}</span><span class="tz-aktion"><button class="haupt klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="1">${ico('plus', 'klein')} 1 Portion</button><button class="klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="0.5">½ Portion</button><button class="klein" data-a="tb-korb-add" data-t="rezept" data-v="${esc(r.id)}" data-p="1">+ Liste</button>${rzKnopf(r)}</span></li>`;
   const mzZeile = m => `<li><span class="tz-name"><b>${esc(m.name)}</b><br><span class="leise klein">eigene Mahlzeit · ${m.eintraege.length} Teile</span></span><span class="tz-aktion"><button class="haupt klein" data-a="tb-mz-buchen" data-v="${esc(m.id)}">${ico('plus', 'klein')} Eintragen</button></span></li>`;
   const mkZeile = p => { const einh = p.bezug === '100ml' ? 'ml' : 'g'; const start = (standardFuer('marke', p.id) || {}).menge || (arr(p.portionen)[0] || {}).menge || (Number(p.packung) && p.packung <= 250 ? p.packung : 100);
     // Kompakt: Name, Marke/Variante, Packung, kcal + Eiweiß, knapper Prüfstatus – Quelle, Methodik, Zutaten und Unsicherheiten unter „Details“

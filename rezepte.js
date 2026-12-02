@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612012122 */
+/* Fitomat-Build 202612021800 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -41,7 +41,11 @@ const EIGENSCHAFTEN = [
   ['wenig-abwasch', 'wenig Abwasch', r => rezeptGefaesse(r).length <= 1 && arr(r.meta.geraete_noetig).length <= 5],
   ['wenige-zutaten', 'wenige Zutaten', r => r.zutaten.filter(z => z.bedarf !== 'grundvorrat' && z.bedarf !== 'optional').length <= 7],
   ['mehrere-portionen', 'gut für mehrere Portionen', r => Number(r.meta.portionen) >= 4 && r.meta.vorkochen_kuehlschrank === 'ja'],
-  ['date', 'Date-geeignet', (r, i) => i.kat.includes('date')]
+  ['date', 'Date-geeignet', (r, i) => i.kat.includes('date')],
+  // 2.36: Mini-Mahlzeiten (2–10 Min., ≥ 25 g Protein) und ihre Alltagsmerkmale aus dem Rezeptfeld `kategorien`
+  ['mini', 'Mini-Mahlzeit (≥ 25 g Protein)', (r, i) => i.kat.includes('mini_protein')],
+  ['mitnehmen', 'zum Mitnehmen', (r, i) => i.kat.includes('mitnehmen')],
+  ['kalt', 'kalt essbar', (r, i) => i.kat.includes('kalt')]
 ];
 // Koch- und Backgefäße laut „Geräte nötig“ (Topf, Pfanne, Blech, Auflaufform)
 function rezeptGefaesse(r) { return arr(r.meta.geraete_noetig).filter(g => ['topf', 'pfanne', 'backblech', 'auflaufform'].includes(g)); }
@@ -202,8 +206,12 @@ function abschnitteTeile(r) {
   });
   return t;
 }
+/* 2.36: Warenwert je Portion aus den eigenen Preisen (nur Anzeige; „mind.“, wenn Preise fehlen; ohne eigene Preise nichts) */
+function portionsPreisText(r) { try { if (!preise().length) return ''; const k = kostenRechnung([{ rezept: r.id, portionen: 1 }], 'beide'); if (!k.posten.length || !k.mit.length) return '';
+  return `${k.mit.length < k.posten.length ? 'mind. ' : '≈ '}${euro(k.anteil)} je Portion`; } catch (e) { return ''; } }
 /* Einstiegssammlungen – setzen nur Filter, kein Plan */
 const SAMMLUNGEN = [
+  ['mini-protein', 'Mini-Mahlzeiten: schnell & proteinreich', { richtung: ['mini'] }],
   ['schnell-protein', 'Schnell & proteinreich', { richtung: ['schnell', 'proteinreich'] }],
   ['japanisch', 'Japanisch entdecken', { kuechen: ['japanisch'] }],
   ['vorkochen', 'Gut vorzukochen', { richtung: ['vorkochen'] }],
@@ -711,7 +719,7 @@ function vPlanung() {
     <details class="klein pl-mehr"><summary>Mehr Einstellungen</summary>
       <div class="zeile">${zahl('max_aktiv', 'Aktive Zeit je Termin (Min.)', 10, 180, 5)}${zahl('wiederholen', 'Gleiches Gericht höchstens (Tage)', 1, 7)}
       <label class="feld"><span>Abwechslung</span><select data-pl="abwechslung">${['niedrig', 'mittel', 'hoch'].map(x => `<option ${c.abwechslung === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-      <label class="feld"><span>Händler</span><select data-pl="haendler">${[['beide', 'REWE und Lidl'], ['rewe', 'nur REWE'], ['lidl', 'nur Lidl']].map(([k, n]) => `<option value="${k}" ${c.haendler === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <label class="feld"><span>Händler</span><select data-pl="haendler">${[['beide', 'alle Händler'], ...(typeof haendlerMitPreisen === 'function' ? haendlerMitPreisen().map(k => [k, 'nur ' + haendlerName(k)]) : [])].map(([k, n]) => `<option value="${k}" ${c.haendler === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="chips-wrap" style="margin-top:6px">${chk('opt', 'zwei', c.zwei, 'zwei Gerichte je Kochtermin')}${chk('opt', 'einfrieren', c.einfrieren, 'vorkochen und einfrieren ok')}${chk('opt', 'restportionen', c.restportionen, 'vorhandene Restportionen einplanen')}${chk('opt', 'ziele', c.ziele, 'Ernährungsziele berücksichtigen')}</div>
       <p class="klein" style="margin:.5em 0 .2em">Bevorzugte Küchen</p><div class="chips-wrap">${kuechen.map(k => chk('kuechen', k, c.kuechen.includes(k), esc(KUECHE_NAME[k] || k))).join('')}</div></details>
     <p class="klein pl-zusammenfassung" role="status"><b>Du planst:</b> ${esc(zusammenfassung)}</p>
