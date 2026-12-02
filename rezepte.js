@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612021800 */
+/* Fitomat-Build 202612021957 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -8,7 +8,7 @@ const KUECHEN_GRUPPEN = [
   ['asiatisch', 'Asiatisch', [['japanisch', 'Japanisch'], ['koreanisch', 'Koreanisch'], ['chinesisch', 'Chinesisch'], ['thailaendisch', 'Thailändisch'], ['vietnamesisch', 'Vietnamesisch'], ['indonesisch', 'Indonesisch'], ['malaysisch', 'Malaysisch'], ['philippinisch', 'Philippinisch'], ['taiwanisch', 'Taiwanisch'], ['srilankisch', 'Sri-lankisch'], ['indisch', 'Indisch'], ['pakistanisch', 'Pakistanisch'], ['nepalesisch', 'Nepalesisch'], ['myanmarisch', 'Myanmarisch'], ['kambodschanisch', 'Kambodschanisch'], ['laotisch', 'Laotisch'], ['singapurisch', 'Singapurisch'], ['bangladeschisch', 'Bangladeschisch']]],
   ['zentralasien', 'Zentralasien & Kaukasus', [['usbekisch', 'Usbekisch'], ['georgisch', 'Georgisch']]],
   ['orient', 'Türkei, Nahost & Nordafrika', [['tuerkisch', 'Türkisch'], ['levantinisch', 'Levantinisch'], ['persisch', 'Persisch'], ['nordafrikanisch', 'Nordafrikanisch']]],
-  ['europaeisch', 'Europäisch', [['italienisch', 'Italienisch'], ['griechisch', 'Griechisch'], ['spanisch', 'Spanisch'], ['franzoesisch', 'Französisch'], ['deutsch', 'Deutsch'], ['oesterreichisch', 'Österreichisch'], ['britisch', 'Britisch']]],
+  ['europaeisch', 'Europäisch', [['italienisch', 'Italienisch'], ['griechisch', 'Griechisch'], ['spanisch', 'Spanisch'], ['franzoesisch', 'Französisch'], ['deutsch', 'Deutsch'], ['bayerisch', 'Bayerisch'], ['oesterreichisch', 'Österreichisch'], ['britisch', 'Britisch']]],
   ['amerika', 'Amerika', [['mexikanisch', 'Mexikanisch'], ['texmex', 'Tex-Mex'], ['us_amerikanisch', 'US-amerikanisch'], ['peruanisch', 'Peruanisch'], ['kolumbianisch', 'Kolumbianisch'], ['venezolanisch', 'Venezolanisch'], ['argentinisch', 'Argentinisch'], ['chilenisch', 'Chilenisch'], ['karibisch', 'Karibisch'], ['brasilianisch', 'Brasilianisch']]],
   ['afrika', 'Afrika (südlich der Sahara)', [['aethiopisch', 'Äthiopisch'], ['ostafrikanisch', 'Ostafrikanisch'], ['westafrikanisch', 'Westafrikanisch'], ['suedafrikanisch', 'Südafrikanisch']]]
 ];
@@ -45,7 +45,11 @@ const EIGENSCHAFTEN = [
   // 2.36: Mini-Mahlzeiten (2–10 Min., ≥ 25 g Protein) und ihre Alltagsmerkmale aus dem Rezeptfeld `kategorien`
   ['mini', 'Mini-Mahlzeit (≥ 25 g Protein)', (r, i) => i.kat.includes('mini_protein')],
   ['mitnehmen', 'zum Mitnehmen', (r, i) => i.kat.includes('mitnehmen')],
-  ['kalt', 'kalt essbar', (r, i) => i.kat.includes('kalt')]
+  ['kalt', 'kalt essbar', (r, i) => i.kat.includes('kalt')],
+  // 2.37: Küche deutsch (inkl. bayerisch) / international
+  ['deutsch', 'Küche: deutsch', r => arr(r.meta.kuechen).some(k => k === 'deutsch' || k === 'bayerisch')],
+  ['deutsch_einfach', 'Deutsch & bayerisch – einfach', (r, i) => i.kat.includes('deutsch_einfach')],
+  ['international', 'Küche: international', r => !arr(r.meta.kuechen).some(k => k === 'deutsch' || k === 'bayerisch')]
 ];
 // Koch- und Backgefäße laut „Geräte nötig“ (Topf, Pfanne, Blech, Auflaufform)
 function rezeptGefaesse(r) { return arr(r.meta.geraete_noetig).filter(g => ['topf', 'pfanne', 'backblech', 'auflaufform'].includes(g)); }
@@ -211,6 +215,7 @@ function portionsPreisText(r) { try { if (!preise().length) return ''; const k =
   return `${k.mit.length < k.posten.length ? 'mind. ' : '≈ '}${euro(k.anteil)} je Portion`; } catch (e) { return ''; } }
 /* Einstiegssammlungen – setzen nur Filter, kein Plan */
 const SAMMLUNGEN = [
+  ['deutsch-einfach', 'Deutsch & bayerisch – einfach', { richtung: ['deutsch_einfach'] }],
   ['mini-protein', 'Mini-Mahlzeiten: schnell & proteinreich', { richtung: ['mini'] }],
   ['schnell-protein', 'Schnell & proteinreich', { richtung: ['schnell', 'proteinreich'] }],
   ['japanisch', 'Japanisch entdecken', { kuechen: ['japanisch'] }],
@@ -221,7 +226,7 @@ const SAMMLUNGEN = [
   ['one-pot', 'One-Pot', { richtung: ['ein-topf'] }],
   ['reiskocher', 'Aus dem Reiskocher', { richtung: ['reiskocher'] }]
 ];
-const SCHNELLFILTER = ['schnell', 'proteinreich', 'vegetarisch', 'vorkochen'];
+const SCHNELLFILTER = ['schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
 function aktiveFilter(f) {
   const a = [];
   if (f.bereich) a.push(['bereich', BEREICH_NAME[f.bereich] || f.bereich, `data-a="bereich" data-v=""`]);

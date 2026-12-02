@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612021800 */
+/* Fitomat-Build 202612021957 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -63,7 +63,7 @@ function rezeptPruefung(r) {
 /* ---------- Ziele (Methode: Vault-Notiz „Ernährungsziele – Methode“) ---------- */
 const PAL_ALLTAG = { sitzend: [1.4, 'überwiegend sitzend (Büro), sonst wenig Bewegung'], gemischt: [1.6, 'sitzend, aber zeitweise gehend oder stehend'], stehend: [1.8, 'überwiegend gehend oder stehend (z. B. Verkauf, Handwerk)'], schwer: [2.0, 'körperlich schwere Arbeit'] };
 const TRAINING = { keins: [0, 'kein regelmäßiger Sport'], wenig: [0.15, '1–3 Einheiten pro Woche (30–60 Min.)'], regelmaessig: [0.3, '4–5 Einheiten pro Woche (30–60 Min.)'], viel: [null, 'mehr als 5 Einheiten oder Leistungssport'] };
-const ZIELE = { aufbau: ['Muskelaufbau', 0.10], halten: ['Gewicht halten', 0], abbau: ['Fettabbau', -0.10], keins: ['Nur kochen, kein Ziel', null] };
+const ZIELE = { aufbau: ['Muskelaufbau', 0.10], rekomposition: ['Muskelaufbau mit etwas Fettverlust (Rekomposition)', 0], halten: ['Gewicht halten', 0], abbau: ['Fettabbau', -0.10], keins: ['Nur kochen, kein Ziel', null] };
 const rund = (x, s) => Math.round(x / s) * s;
 function zielBerechnung(p0 = D.einstellungen.person || {}) {
   const gw = gewichtAktuell(p0); const p = gw.kg ? Object.assign({}, p0, { gewicht: gw.kg }) : p0;
@@ -87,17 +87,20 @@ function zielBerechnung(p0 = D.einstellungen.person || {}) {
   else if (tr.art === 'unklar') { const alsKraft = (3.5 - 1) * p.gewicht * (tr.min / 60) * tr.n / 7; const alsAusd = ree * (tr.n >= 4 ? 0.3 : 0.15); trText = `Trainingsart unbekannt (ältere Angabe ohne Art) – deshalb NICHT angerechnet. Als Krafttraining wären es etwa +${Math.round(alsKraft)} kcal/Tag, als Ausdauer etwa +${Math.round(alsAusd)} kcal/Tag. Bitte unter „Angaben ändern“ Art, Einheiten und Minuten eintragen`; }
   const alltagKcal = ree * palA; const gesamt = alltagKcal + trKcal; const pal = Math.round(gesamt / ree * 100) / 100;
   const zf = ZIELE[p.ziel][1]; const abbauKcal = p.ziel === 'abbau' && p.defizit_kcal ? Number(p.defizit_kcal) : null; const abbauStufe = p.ziel === 'abbau' && !abbauKcal ? (p.defizit || 0.10) : null;
-  const kcal = p.ziel === 'abbau' ? rund(abbauKcal ? gesamt - abbauKcal : gesamt * (1 - abbauStufe), 50) : rund(gesamt * (1 + zf), 50);
+  // 2.37 Rekomposition: Energie etwa beim Erhaltungsbedarf, wählbar 0 bis −250 kcal
+  const rekompKcal = p.ziel === 'rekomposition' ? Math.max(0, Math.min(250, Number(p.rekomp_kcal) || 0)) : 0;
+  const kcal = p.ziel === 'abbau' ? rund(abbauKcal ? gesamt - abbauKcal : gesamt * (1 - abbauStufe), 50) : p.ziel === 'rekomposition' ? rund(gesamt - rekompKcal, 50) : rund(gesamt * (1 + zf), 50);
   let bezug = p.gewicht, bezugText = 'aktuelles Körpergewicht';
   if (p.groesse > 120 && p.protein_bezug !== 'aktuell') { const bmi = p.gewicht / Math.pow(p.groesse / 100, 2); if (bmi > 25) { bezug = 25 * Math.pow(p.groesse / 100, 2); bezugText = `Gewicht bei BMI 25 (${Math.round(bezug)} kg), weil die DGE bei Übergewicht das Normalgewicht zugrunde legt${istKraft(p) ? ' – für die ISSN-Spanne hier ebenso vorsichtig übernommen (eigene Festlegung)' : ''}`; } }
   const bmiWert = p.groesse > 120 ? p.gewicht / Math.pow(p.groesse / 100, 2) : null;
   let gkg, protQuelle;
-  if (istKraft(p) && p.ziel === 'aufbau') { gkg = 1.6; protQuelle = 'ISSN: 1,4–2,0 g/kg für Trainierende (Aufbau: 1,6)'; }
+  if (p.ziel === 'rekomposition') { gkg = 1.8; protQuelle = 'Rekomposition: 1,8–2,0 g/kg (eigene Festlegung im oberen Teil der ISSN-Spanne 1,4–2,0 g/kg für Trainierende; Konzept Rekomposition: Barakat et al. 2020, Strength and Conditioning Journal 42(5):7–21). Gerechnet wird mit dem unteren Wert 1,8' + (istKraft(p) ? '' : ' – Rekomposition setzt regelmäßiges Krafttraining voraus'); }
+  else if (istKraft(p) && p.ziel === 'aufbau') { gkg = 1.6; protQuelle = 'ISSN: 1,4–2,0 g/kg für Trainierende (Aufbau: 1,6)'; }
   else if (istKraft(p) && p.ziel === 'abbau') { gkg = 2.0; protQuelle = 'ISSN: 1,4–2,0 g/kg, im Defizit oberes Ende (2,0)'; }
   else if (istKraft(p)) { gkg = 1.4; protQuelle = 'ISSN: 1,4–2,0 g/kg für Trainierende (Erhalt: 1,4)'; }
   else { gkg = p.alter >= 65 ? 1.0 : 0.8; protQuelle = p.alter >= 65 ? 'DGE: 1,0 g/kg ab 65 Jahren (Schätzwert)' : 'DGE: 0,8 g/kg (Breitensport braucht laut DGE keine erhöhte Zufuhr)'; }
   // Eigene Wahl (nur bei Krafttraining angeboten): überschreibt den Standardfaktor, Rechenweg bleibt sichtbar
-  const eigenGkg = istKraft(p) && Number(p.protein_gkg) >= 1.2 && Number(p.protein_gkg) <= 3 ? Number(p.protein_gkg) : null;
+  const eigenGkg = (istKraft(p) || p.ziel === 'rekomposition') && Number(p.protein_gkg) >= 1.2 && Number(p.protein_gkg) <= 3 ? Number(p.protein_gkg) : null;
   if (eigenGkg) { protQuelle = `eigene Wahl ${zahlDE(eigenGkg, 1)} g/kg (Standard wäre ${zahlDE(gkg, 1)}). Einordnung: Der Muskelzuwachs flacht in Studien ab etwa 1,6 g/kg ab (Morton 2018, obere Grenze des Vertrauensbereichs ≈ 2,2); im Defizit liegen höhere Werte im untersuchten, unbedenklichen Bereich für Gesunde`; gkg = eigenGkg; }
   const protein = rund(gkg * bezug, 5);
   const fettAnteil = pal >= 1.7 ? 0.35 : 0.30;
@@ -111,7 +114,7 @@ function zielBerechnung(p0 = D.einstellungen.person || {}) {
     `Geschätzter Erhaltungsbedarf ≈ ${Math.round(alltagKcal)} + ${Math.round(trKcal)} ≈ ${Math.round(gesamt)} kcal (entspricht PAL ${pal.toLocaleString('de-DE')}). Schon ±0,1 PAL verschieben das um etwa ±${Math.round(ree * 0.1)} kcal – realistisch ist eher eine Spanne von ${rund(gesamt - ree * 0.15, 50).toLocaleString('de-DE')} bis ${rund(gesamt + ree * 0.15, 50).toLocaleString('de-DE')} kcal.`,
     ...(p.alltag === 'sitzend' && trKcal > 0 ? [`Warum andere Rechner oft höher liegen: Viele setzen bei Büroarbeit mit Sport pauschal PAL 1,6 an. Mit PAL 1,6 plus demselben Training wären es ≈ ${Math.round(ree * 1.6 + trKcal)} kcal – das Training stünde dann zum Teil doppelt drin (einmal im PAL, einmal als Zuschlag). Hier zählt es nur einmal.`] : []),
     ...(() => { const pl = typeof trDaten === 'function' ? arr(trDaten().plaene).find(x => x.aktiv) : null; const n = pl ? pl.einheiten.length : 0; return pl && tr.art === 'kraft' && n && n !== tr.n ? [`Abgleich: Dein aktiver Trainingsplan „${pl.name}“ hat ${n} Einheiten pro Woche, gerechnet wird mit ${zahlDE(tr.n, 1)} (unter „Angaben ändern“ anpassen).`] : []; })(),
-    p.ziel === 'halten' ? 'Ziel „Gewicht halten“: keine Anpassung.' : p.ziel === 'aufbau' ? 'Ziel „Muskelaufbau“: +10 % (unteres Ende der Spanne 10–20 % aus einer Übersichtsarbeit zur Aufbauphase).' : abbauKcal ? `Ziel „Fettabbau“: −${abbauKcal} kcal (selbst gewähltes kleines Defizit).` : `Ziel „Fettabbau“: −${Math.round(abbauStufe * 100)} % (vorsichtiger Startwert, eigener Vorschlag).`,
+    p.ziel === 'rekomposition' ? `Ziel „Rekomposition“ (Muskelaufbau mit etwas Fettverlust): Energie etwa beim Erhaltungsbedarf${rekompKcal ? `, −${rekompKcal} kcal (selbst gewählt)` : ''} – Muskelaufbau bei gleichzeitigem Fettverlust ist auch bei Trainierten beschrieben (Barakat et al. 2020); Voraussetzung sind Krafttraining und viel Protein.` : p.ziel === 'halten' ? 'Ziel „Gewicht halten“: keine Anpassung.' : p.ziel === 'aufbau' ? 'Ziel „Muskelaufbau“: +10 % (unteres Ende der Spanne 10–20 % aus einer Übersichtsarbeit zur Aufbauphase).' : abbauKcal ? `Ziel „Fettabbau“: −${abbauKcal} kcal (selbst gewähltes kleines Defizit).` : `Ziel „Fettabbau“: −${Math.round(abbauStufe * 100)} % (vorsichtiger Startwert, eigener Vorschlag).`,
     `Energieziel ≈ ${kcal.toLocaleString('de-DE')} kcal (auf 50 gerundet – genauer lässt es sich nicht schätzen). Das ist ein berechneter Startwert; der tatsächliche Bedarf zeigt sich erst am Gewichtsverlauf.`,
     `Protein: ${gkg.toLocaleString('de-DE')} g/kg × ${Math.round(bezug)} kg (${bezugText}) ≈ ${protein} g – ${protQuelle}.`,
     `Fett: ${Math.round(fettAnteil * 100)} % der Energie (DGE-Richtwert${fettAnteil > 0.3 ? ' für körperlich Aktive' : ''}) ≈ ${fett} g.`,
@@ -180,7 +183,7 @@ function vEinrichtung(teil) {
   const radio = (name, wert, titel, unter = '', aktiv) => `<label><input type="radio" name="${name}" value="${esc(wert)}" ${aktiv ? 'checked' : ''}><span>${esc(titel)}${unter ? `<small>${esc(unter)}</small>` : ''}</span></label>`;
   const teile = [
     `<fieldset><legend>Was möchtest du mit der App?</legend><div class="wahl">
-      ${radio('ziel', 'aufbau', 'Muskelaufbau', 'mit leichtem Energieüberschuss', p.ziel === 'aufbau')}${radio('ziel', 'halten', 'Gewicht halten', '', p.ziel === 'halten')}
+      ${radio('ziel', 'aufbau', 'Muskelaufbau', 'mit leichtem Energieüberschuss', p.ziel === 'aufbau')}${radio('ziel', 'rekomposition', 'Muskelaufbau mit etwas Fettverlust', 'Rekomposition: Energie etwa wie Bedarf, viel Protein', p.ziel === 'rekomposition')}${radio('ziel', 'halten', 'Gewicht halten', '', p.ziel === 'halten')}
       ${radio('ziel', 'abbau', 'Fettabbau', 'mit moderatem Defizit', p.ziel === 'abbau')}${radio('ziel', 'keins', 'Nur kochen', 'ohne Ernährungsziele', p.ziel === 'keins' || !p.ziel)}</div>
       <p class="leise klein">Ziele lassen sich jederzeit ändern oder ganz von Hand festlegen. Ohne Ziel funktioniert alles außer dem Zielvergleich.</p></fieldset>`,
     `<fieldset><legend>Angaben für die Berechnung <span class="leise klein">(optional)</span></legend>
@@ -197,6 +200,8 @@ function vEinrichtung(teil) {
       <label class="einr-kraft-zusatz" style="margin-top:12px"><input type="checkbox" name="kraft" ${p.kraft && p.training_art !== 'kraft' ? 'checked' : ''}> Zusätzlich regelmäßig Krafttraining <small class="leise">(nur bei Ausdauer wichtig – erhöht den Proteinbedarf; bei „überwiegend Krafttraining“ ist das schon berücksichtigt)</small></label>
       <p class="leise klein">Training wird nur einmal angerechnet: Krafttraining über den Energieumsatz laut Compendium of Physical Activities (Pausen eingerechnet), Ausdauer über den DGE-Zuschlag. Schritte im Alltag gehören zur Alltagsaktivität oben.</p></fieldset>`,
     `<fieldset><legend>Ernährungsweise</legend><div class="wahl">${WEISEN.map(([k, t, u]) => radio('weise', k, t, u, (e.ernaehrungsweise || 'alles') === k)).join('')}</div></fieldset>
+     <fieldset><legend>Nico-Modus</legend><label><input type="checkbox" name="nico" ${e.nico && e.nico.an ? 'checked' : ''}> <b>Nico-Modus</b> – ich esse sehr wählerisch und will es einfach</label>
+      <p class="leise klein">Du tippst an, was du gern isst („Das esse ich“). Vorschläge kommen dann nur von dieser Liste, auf „Heute“ gibt es große Ein-Tipp-Knöpfe, keine Bewertungen. Jederzeit abschaltbar, ohne Datenverlust.</p></fieldset>
      <fieldset><legend>Allergien und Unverträglichkeiten</legend><p class="leise klein">Werden als <b>harte Filter</b> behandelt. Grundlage sind Zutatenarten; bei gekauften Produkten zählt immer das Etikett – die App garantiert keine Verträglichkeit.</p>
       <div class="wahl">${ALLERGENE.map(([k, t]) => `<label><input type="checkbox" name="allergie" value="${k}" ${(e.allergien || []).includes(k) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div></fieldset>
      <fieldset><legend>Abneigungen</legend><p class="leise klein">„esse ich nie“ blendet Rezepte aus, die anderen Stufen sortieren nur nach hinten.</p>
@@ -226,8 +231,8 @@ function einrZielVorschauHtml() {
   const b = zielBerechnung(); if (!b.ok) return `<fieldset class="einr-ziele"><legend>Deine Ziele</legend><p class="klein">${esc((b.grund || ['Für eine Berechnung fehlen Angaben.']).join(' '))} Ziele kannst du danach unter Profil › Ziele von Hand festlegen.</p></fieldset>`;
   const gkg = b.gewicht ? Math.round(b.protein / b.gewicht * 10) / 10 : null; const kraft = istKraft(p);
   return `<fieldset class="einr-ziele"><legend>Deine Ziele (Vorschau)</legend><dl class="kosten-liste">
-    <dt>Energie</dt><dd><b>${zahlDE(b.kcal)} kcal</b> <span class="leise klein">– ${p.ziel === 'aufbau' ? 'Erhaltung + 10 % für Muskelaufbau' : p.ziel === 'abbau' ? 'Erhaltung minus Defizit' : 'Erhaltung'}</span></dd>
-    <dt>Protein</dt><dd><b>${zahlDE(b.protein)} g</b>${gkg ? ` (${zahlDE(gkg, 1)} g/kg)` : ''} <span class="leise klein">– ${kraft ? 'mit Krafttraining (ISSN 1,4–2,0 g/kg)' : 'ohne Krafttraining (DGE 0,8 g/kg)'}</span></dd>
+    <dt>Energie</dt><dd><b>${zahlDE(b.kcal)} kcal</b> <span class="leise klein">– ${p.ziel === 'aufbau' ? 'Erhaltung + 10 % für Muskelaufbau' : p.ziel === 'abbau' ? 'Erhaltung minus Defizit' : p.ziel === 'rekomposition' ? 'etwa Erhaltung (Rekomposition)' : 'Erhaltung'}</span></dd>
+    <dt>Protein</dt><dd><b>${zahlDE(b.protein)} g</b>${gkg ? ` (${zahlDE(gkg, 1)} g/kg)` : ''} <span class="leise klein">– ${p.ziel === 'rekomposition' ? 'Rekomposition: Spanne 1,8–2,0 g/kg' : kraft ? 'mit Krafttraining (ISSN 1,4–2,0 g/kg)' : 'ohne Krafttraining (DGE 0,8 g/kg)'}</span></dd>
     <dt>Fett</dt><dd><b>${zahlDE(b.fett)} g</b> <span class="leise klein">– 30–35 % der Energie</span></dd>
     <dt>Kohlenhydrate</dt><dd><b>${zahlDE(b.kh)} g</b> <span class="leise klein">– Rest der Energie</span></dd></dl>
     <p class="leise klein">Stimmt etwas nicht (z. B. Protein zu niedrig, obwohl du Kraft trainierst)? Mit „Zurück“ die Angaben prüfen. Den ganzen Rechenweg zeigt danach Profil › Ziele.</p></fieldset>`;
@@ -252,12 +257,13 @@ function einrichtungSpeichern(form, weiter) {
     if (s === 0) { p.ziel = fd.get('ziel') || 'keins'; if (p.ziel !== 'keins' && (!e.ziele || e.ziele.modus === 'keine')) e.ziele = { modus: 'auto' }; if (p.ziel === 'keins') e.ziele = Object.assign({}, e.ziele, { modus: (e.ziele && e.ziele.modus === 'manuell') ? 'manuell' : 'keine' }); }
     if (s === 1) { p.alter = zahl('alter'); p.gewicht = zahl('gewicht'); p.groesse = zahl('groesse'); p.geschlecht = fd.get('geschlecht') || null; p.besonders = !!fd.get('besonders'); }
     if (s === 2) { p.alltag = fd.get('alltag') || null; const alt = trainingAngaben(p); p.training_art = fd.get('training_art') || 'keins'; p.training_einheiten = zahl('training_einheiten') ?? (p.training_art === 'keins' ? 0 : alt.n); p.training_minuten = zahl('training_minuten') ?? (alt.min || 60); p.training = p.training_art === 'keins' ? 'keins' : p.training_art === 'leistung' ? 'viel' : (p.training_einheiten >= 4 ? 'regelmaessig' : 'wenig'); p.kraft = p.training_art === 'kraft' || (p.training_art === 'ausdauer' && !!fd.get('kraft')); delete p.kraft_nein; }
-    if (s === 3) { e.ernaehrungsweise = fd.get('weise') || 'alles'; e.allergien = fd.getAll('allergie'); $$('[data-abneigung]', form).forEach(sel => { const v = Number(sel.value); if (!e.abneigungen) e.abneigungen = {}; if (v) e.abneigungen[sel.dataset.abneigung] = v; else delete e.abneigungen[sel.dataset.abneigung]; }); }
+    if (s === 3) { const nn = !!fd.get('nico'); if (nn || (e.nico && e.nico.an)) { e.nico = Object.assign({ bairisch: true, spass: true }, e.nico || {}, { an: nn }); if (nn && !e.nico.seit) e.nico.seit = heute(); }
+      e.ernaehrungsweise = fd.get('weise') || 'alles'; e.allergien = fd.getAll('allergie'); $$('[data-abneigung]', form).forEach(sel => { const v = Number(sel.value); if (!e.abneigungen) e.abneigungen = {}; if (v) e.abneigungen[sel.dataset.abneigung] = v; else delete e.abneigungen[sel.dataset.abneigung]; }); }
     if (s === 4) { const g = fd.getAll('ger'); e.geraete = g.length ? g : null; e.budget = fd.get('budget') || null; e.kochzeit = fd.get('kochzeit') || null; }
     if (weiter && s === EINR_SCHRITTE.length - 1) e.einrichtung = 'erledigt';
   }, { neuZeichnen: false });
   if (weiter && s < EINR_SCHRITTE.length - 1) location.hash = '#/einrichtung/' + (s + 1);
-  else if (weiter) { toast('Eingerichtet – du kannst alles unter Profil ändern.'); location.hash = '#/ziele'; }
+  else if (weiter) { toast('Eingerichtet – du kannst alles unter Profil ändern.'); location.hash = D.einstellungen.nico && D.einstellungen.nico.an && !arr(D.einstellungen.lieblinge).length ? '#/lieblinge' : '#/ziele'; }   // 2.37: im Nico-Modus direkt zur Lieblingsliste
 }
 vEinrichtung.danach = () => {
   const f = $('#einr-form'); if (!f) return;
@@ -292,7 +298,8 @@ function vZiele() {
     <p class="leise klein">Grenzen: Formeln schätzen Durchschnitte – der tatsächliche Verbrauch kann deutlich abweichen. Entscheidend ist langfristig der Verlauf deines Körpergewichts (DGE). Einzelne Wiegetage ändern hier nichts.</p></div>`
     : `<div class="hinweis">Keine automatische Berechnung: ${b.grund.map(esc).join(' ')}</div>`}
   ${p.ziel === 'abbau' ? `<label class="feld"><span>Defizit beim Fettabbau</span><select name="defizit">${[['k200', '−200 kcal (klein)'], ['k250', '−250 kcal (klein)'], ['k300', '−300 kcal (klein)'], ['0.1', '−10 %'], ['0.15', '−15 %'], ['0.2', '−20 %']].map(([v, t]) => `<option value="${v}" ${(p.defizit_kcal ? 'k' + p.defizit_kcal : String(p.defizit || 0.1)) === v ? 'selected' : ''}>${t}</option>`).join('')}</select><small>Ein kleines Defizit verlangsamt den Fettabbau, ist aber leichter durchzuhalten (eigene Einordnung).</small></label>` : ''}
-  ${istKraft(p) ? `<div class="zeile"><label class="feld"><span>Protein pro kg</span><select name="protein_gkg"><option value="">Standard (${p.ziel === 'aufbau' ? '1,6' : p.ziel === 'abbau' ? '2,0' : '1,4'} g/kg)</option>${[1.6, 1.8, 2.0, 2.2, 2.5].map(x => `<option value="${x}" ${Number(p.protein_gkg) === x ? 'selected' : ''}>${zahlDE(x, 1)} g/kg</option>`).join('')}</select></label>
+  ${p.ziel === 'rekomposition' ? `<label class="feld"><span>Energie bei der Rekomposition</span><select name="rekomp">${[0, 100, 150, 200, 250].map(v => `<option value="${v}" ${(Number(p.rekomp_kcal) || 0) === v ? 'selected' : ''}>${v ? '−' + v + ' kcal' : 'Erhaltungsbedarf (±0)'}</option>`).join('')}</select><small>Etwa beim Bedarf essen; ein kleines Minus ist möglich (0 bis −250 kcal).</small></label>` : ''}
+  ${istKraft(p) || p.ziel === 'rekomposition' ? `<div class="zeile"><label class="feld"><span>Protein pro kg</span><select name="protein_gkg"><option value="">Standard (${p.ziel === 'rekomposition' ? '1,8' : p.ziel === 'aufbau' ? '1,6' : p.ziel === 'abbau' ? '2,0' : '1,4'} g/kg)</option>${[1.6, 1.8, 2.0, 2.2, 2.5].map(x => `<option value="${x}" ${Number(p.protein_gkg) === x ? 'selected' : ''}>${zahlDE(x, 1)} g/kg</option>`).join('')}</select></label>
     <label class="feld"><span>Bezogen auf</span><select name="protein_bezug"><option value="">Normalgewicht bei BMI über 25 (vorsichtig)</option><option value="aktuell" ${p.protein_bezug === 'aktuell' ? 'selected' : ''}>aktuelles Körpergewicht</option></select></label></div>
     <p class="leise klein" style="margin-top:-4px">Mehr Protein ist für Gesunde unbedenklich, bringt über ca. 1,6–2,2 g/kg aber kaum zusätzlichen Muskelzuwachs – im Defizit hilft es beim Sattwerden und Muskelerhalt. Beim Speichern mit „Berechnen“ wird das Ziel neu übernommen.</p>` : ''}
   <h2>2. Selbst festgelegtes Ziel</h2><p class="leise klein">Gelten, wenn „Selbst festlegen“ gewählt ist. Leere Felder = kein Ziel für diesen Wert.</p>
@@ -308,6 +315,7 @@ vZiele.danach = () => { const f = $('#ziel-form'); if (!f) return; f.addEventLis
     e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})), defizit: (e.person || {}).defizit ?? null, defizit_kcal: (e.person || {}).defizit_kcal ?? null }].slice(-10);
     e.ziele = { modus: fd.get('modus') || 'keine', manuell: { kcal: n('m_kcal'), protein: n('m_protein'), kh: n('m_kh'), fett: n('m_fett'), ballaststoffe: n('m_ballaststoffe') }, quelle: fd.get('m_quelle') || '', geaendert_am: heute() };
     if (fd.has('protein_gkg')) { const pp = Object.assign({}, e.person); const g = Number(fd.get('protein_gkg')); if (g > 0) pp.protein_gkg = g; else delete pp.protein_gkg; if (fd.get('protein_bezug') === 'aktuell') pp.protein_bezug = 'aktuell'; else delete pp.protein_bezug; e.person = pp; }
+    if (fd.has('rekomp')) e.person = Object.assign({}, e.person, { rekomp_kcal: Number(fd.get('rekomp')) || 0 });
     const df = fd.get('defizit'); if (df) { const pp = Object.assign({}, e.person); if (df.startsWith('k')) { pp.defizit_kcal = Number(df.slice(1)); } else { pp.defizit = Number(df); delete pp.defizit_kcal; } e.person = pp; }
     // Speichern mit „Berechnen“ = die heutige Berechnung bewusst übernehmen
     if (e.ziele.modus === 'auto') { const b = zielBerechnung(e.person || {}); if (b.ok) e.ziele.festgelegt = zielSchnappschuss(b); } }, { mitUndo: true }); }); };
@@ -470,7 +478,8 @@ function mengenWahlHtml(id, typ, p) {
   const opt = []; const einh = p.bezug === '100ml' ? 'ml' : 'g'; const pe = p.packung_einheit || einh;
   // Packung in ml, Werte je 100 g (oder umgekehrt): Menge wird 1:1 übernommen und so gekennzeichnet
   const packText = pe === einh ? `${zahlDE(p.packung)} ${einh}` : `${zahlDE(p.packung)} ${pe}, als ≈ ${zahlDE(p.packung)} ${einh} gerechnet`;
-  if (Number(p.packung) > 0) { opt.push([`Packung (${packText})`, p.packung]); opt.push([`½ Packung`, Math.round(p.packung / 2)]); }
+  // 2.37: Werte für die zubereitete Speise (z. B. Instant-Suppe) → Packungsgewicht ist das Trockengewicht, deshalb keine „Packung“-Schnellwahl
+  if (Number(p.packung) > 0 && !/^ZUBEREITET:/.test(p.zubereitung || '')) { opt.push([`Packung (${packText})`, p.packung]); opt.push([`½ Packung`, Math.round(p.packung / 2)]); }
   if (Number(p.abtropf) > 0) opt.push([`abgetropft (${zahlDE(p.abtropf)} g)`, p.abtropf]);
   arr(p.portionen).forEach(x => opt.push([`${x.name} (${zahlDE(x.menge)} ${einh})`, x.menge]));
   // 2.28: zuletzt gebuchte Menge desselben Lebensmittels/Produkts als erste Auswahl

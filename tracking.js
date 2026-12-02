@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612021800 */
+/* Fitomat-Build 202612021957 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -57,9 +57,15 @@ function eintragZeile(e) {
       <label class="feld"><span>Uhrzeit</span><input name="zeit" type="time" value="${esc(e.zeit || '')}"></label>
       <label class="feld"><span>Tag</span><input name="datum" type="date" value="${esc(e.datum)}" max="${plusTage(heute(), PLAN_TAGE)}"></label>
       <span class="knopfreihe"><button class="haupt klein" type="submit">Speichern</button><button class="still klein" type="button" data-a="tb-edit-ab">Abbrechen</button></span></form>
+      ${e.titel_lang ? `<p class="leise klein" style="grid-column:1/-1;margin:0">Produkt: ${esc(e.titel_lang)}</p>` : ''}
       <p class="leise klein" style="grid-column:1/-1;margin:0">Nährwerte werden aus den beim Buchen gespeicherten Werten umgerechnet – spätere Rezept- oder Produktänderungen wirken nicht zurück.</p></li>`;
   }
   // 2.33 kompakt: Name, „Menge · Protein“, kcal rechts; „✓“ nur bei Geplantem; alles andere hinter „…“. Hinweise als ein ruhiges Wort.
+  // 2.37 A9: im Nico-Modus keine Fachbegriffe – nur sagen, was fehlt (oder nichts, wenn nur Nebenwerte fehlen)
+  if (typeof nicoAn === 'function' && nicoAn()) { const fehl = ['kcal', 'protein', 'kh', 'fett'].filter(k => !e.naehr || e.naehr[k] == null); const hw = fehl.length ? `ohne ${fehl.map(k => ({ kcal: 'kcal', protein: 'Protein', kh: 'KH', fett: 'Fett' })[k]).join('/')}` : '';
+    return `<li class="ez${e.geplant ? ' geplant' : ''}"><span class="ez-text"><b class="ez-name"${e.titel_lang ? ` title="${esc(e.titel_lang)}"` : ''}>${titel}</b><span class="ez-unter">${esc(e.portion_name || mengeText(e))} · ${e.naehr && e.naehr.protein != null ? zahlDE(e.naehr.protein, 1) + ' g P' : '? g P'}${e.geplant ? ' · <span class="ez-plan">geplant</span>' : ''}${hw ? ` · <span class="ez-warn">${hw}</span>` : ''}</span></span>
+    <span class="ez-kcal">${e.naehr && e.naehr.kcal != null ? zahlDE(e.naehr.kcal) : '?'}<small> kcal</small></span>
+    ${e.geplant && e.datum <= heute() ? `<button class="ez-ok" data-a="tb-gegessen" data-v="${esc(e.id)}" aria-label="${esc(kurztitel(e.titel || ''))} als gegessen bestätigen">${ico('haken')}</button>` : ''}${eintragMenue(e)}</li>`; }
   const hinweis = e.status === 'unvollstaendig' ? 'Werte unvollständig' : e.produkt_pruefstatus === 'ungeprueft' ? 'Produktwerte ungeprüft' : e.produkt_pruefstatus === 'etikett-fehlt' ? 'Etikett fehlt – allgemeiner Wert' : /^katalog-(wahrscheinlich|naeherung)$/.test(e.produkt_pruefstatus || '') ? 'Variante nicht bestätigt' : '';
   const p = e.naehr && e.naehr.protein != null ? zahlDE(e.naehr.protein, 1) + ' g P' : '? g P';
   return `<li class="ez${e.geplant ? ' geplant' : ''}"><span class="ez-text"><b class="ez-name">${titel}</b><span class="ez-unter">${mengeText(e)} · ${p}${e.geplant ? ' · <span class="ez-plan">geplant</span>' : ''}${e.quelle === 'restportion' ? ' · Restportion' : ''}${hinweis ? ` · <span class="ez-warn">${hinweis}</span>` : ''}</span></span>
@@ -299,7 +305,7 @@ function mikroHtml(tag) {
     const ueber = o && v.mit && o.gilt_fuer === 'gesamtzufuhr' && v.w > o.wertApp;
     const wert = v.mit ? (mind ? 'mind. ' : '') + fmt(v.w, k) : 'unbekannt';
     const lage = v.mit ? `Werte aus ${v.mit} von ${v.mit + v.ohne} Einträgen${v.ohne ? ` (ohne Wert: ${esc(v.ohneTitel.slice(0, 3).join(', '))}${v.ohneTitel.length > 3 ? ' …' : ''})` : ''}${v.minAbd < 100 ? `; in mindestens einem Gericht nur ${v.minAbd} % der Zutatenmenge mit Wert` : ''}.${v.etikett ? ` ${v.etikett}× Etikettwert, ${v.allgemein}× allgemeiner Wert.` : ''}` : 'Kein Eintrag dieses Tages liefert hierfür einen Wert – unbekannt, nicht 0.';
-    return `<details class="mikro-zeile${v.mit ? '' : ' unbekannt'}"><summary><span class="mz-name">${esc(K.naehrstoffe[k].name)}</span><span class="mz-wert">${wert}</span><span class="mz-anteil">${anteil != null ? `<span class="spur mini" aria-hidden="true"><i style="width:${Math.min(100, anteil)}%"></i></span><span>${mind ? '≥ ' : ''}${anteil} %</span>` : '<span class="leise">–</span>'}</span>${ueber ? '<span class="chip warn mz-chip">über EFSA-Höchstmenge laut Protokoll</span>' : ''}</summary>
+    return `<details class="mikro-zeile${v.mit ? '' : ' unbekannt'}"><summary><span class="mz-name">${esc(K.naehrstoffe[k].name)}</span><span class="mz-wert">${wert}</span><span class="mz-anteil">${anteil != null ? `<span class="spur mini" aria-hidden="true"><i style="width:${Math.min(100, anteil)}%"></i></span><span>${mind ? '≥ ' : ''}${anteil} %</span>` : '<span class="leise">–</span>'}</span>${ueber && !(typeof nicoAn === 'function' && nicoAn()) ? '<span class="chip warn mz-chip">über EFSA-Höchstmenge laut Protokoll</span>' : ''}</summary>
       <dl class="mz-details"><dt>Referenz pro Tag</dt><dd>${r ? `${r.mehrere ? zahlDE(r.min, 1) + '–' : ''}${fmt(r.max, k)} (${esc(ARTEN[r.art] || r.art)})${anteil != null ? ` – Anteil gegen den ${r.mehrere ? 'höheren ' : ''}Wert` : ''}` : (p ? 'kein Referenzwert hinterlegt' : 'Profilangaben fehlen (Alter, Geschlecht)')}</dd>
       <dt>Ø vollständige Tage</dt><dd>${tr.werte ? (tr.werte[k].unvollstaendig ? 'mind. ' : '') + fmt(tr.werte[k].w, k) + ` (${tr.n} Tage)` : `erst ab 3 vollständigen Tagen (bisher ${tr.n})`}</dd>
       <dt>Datenlage</dt><dd>${lage}</dd>${k === 'vit_d' ? `<dt>Hinweis</dt><dd class="vitd-hinweis">Vitamin D bildet der Körper bei regelmäßigem Aufenthalt im Freien zu etwa 80–90 % selbst in der Haut (Sonnenlicht). Über übliche Lebensmittel kommen bei Erwachsenen nur etwa 2–4 µg am Tag zusammen – ein niedriger Wert hier sagt deshalb wenig über deine Versorgung. Ob eine Ergänzung für dich sinnvoll ist, klärst du am besten mit deiner Hausarztpraxis. <span class="leise">Quelle: DGE, Referenzwerte Vitamin D und „Ausgewählte Fragen und Antworten zu Vitamin D“ (dge.de, abgerufen 2026-12-02).</span></dd>` : ''}${o && o.gilt_fuer !== 'gesamtzufuhr' ? `<dt>Höchstmenge</dt><dd>EFSA-Höchstmenge gilt hier nur für Nahrungsergänzung bzw. eine bestimmte Form – kein Vergleich mit dem Protokoll.</dd>` : ''}</dl></details>`;
@@ -864,11 +870,11 @@ document.addEventListener('submit', ev => { const f = ev.target; if (f.id !== 's
   aendere(`${neu.length} Starter-${neu.length === 1 ? 'Vorlage' : 'Vorlagen'} übernommen`, d => { d.mahlzeiten = arr(d.mahlzeiten); neu.forEach(m => { if (!d.mahlzeiten.some(x => x.id === m.id)) d.mahlzeiten.push(m); }); }, { neuZeichnen: false });
   location.hash = '#/tagebuch'; });
 function vorlagenKachelnHtml() {
-  const l = arr(D.mahlzeiten); if (!l.length) return starterRezepte().length ? `<h4>Deine Vorlagen</h4><p class="leise klein">Noch keine. Vorlagen trägst du mit einem Tipp ein, und „Woche füllen“ plant damit.</p><p><a class="knopf klein" href="#/produkte/starter">Mit Starter-Vorlagen beginnen</a></p>` : '';
+  const l = arr(D.mahlzeiten); if (!l.length) return starterRezepte().length && !(typeof nicoAn === 'function' && nicoAn()) ? `<h4>Deine Vorlagen</h4><p class="leise klein">Noch keine. Vorlagen trägst du mit einem Tipp ein, und „Woche füllen“ plant damit.</p><p><a class="knopf klein" href="#/produkte/starter">Mit Starter-Vorlagen beginnen</a></p>` : '';
   return `<h4>Deine Vorlagen</h4><div class="vorlagen-kacheln">${l.map(m => { const w = vorlageWerte(m); const c = vorlageKosten(m);
     return `<div class="vk"><button class="vk-haupt" data-a="tb-mz-buchen" data-v="${esc(m.id)}"><b>${esc(m.name)}</b><span class="vk-zahlen">${zahlDE(w.kcal)} kcal · ${zahlDE(w.protein)} g P · ${kostenText(c)}</span></button>
       ${aktionsMenue(`Aktionen für Vorlage ${m.name}`, [{ a: 'vk-bearbeiten', v: m.id, text: 'Bearbeiten' }, { a: 'tb-mz-weg', v: m.id, text: 'Löschen', gefahr: true }])}</div>`; }).join('')}</div>
-    <p class="leise klein">€ je Portion mit dem günstigsten gespeicherten Preis; „mind.“ = für einzelne Teile fehlt ein Preis.${starterRezepte().some(r => !l.some(m => m.id === 'mzs-' + r.id)) ? ' · <a href="#/produkte/starter">Weitere Starter-Vorlagen</a>' : ''}</p>`;
+    <p class="leise klein">€ je Portion mit dem günstigsten gespeicherten Preis; „mind.“ = für einzelne Teile fehlt ein Preis.${!(typeof nicoAn === 'function' && nicoAn()) && starterRezepte().some(r => !l.some(m => m.id === 'mzs-' + r.id)) ? ' · <a href="#/produkte/starter">Weitere Starter-Vorlagen</a>' : ''}</p>`;
 }
 /* ---------- Vorlage bearbeiten: Mengen ändern, Teil tauschen oder entfernen. Version + 1; gebuchte Einträge bleiben, wie sie sind ---------- */
 function vorlageEditorHtml(m) {
@@ -970,10 +976,10 @@ function wocheFuellen(o) {
   const kMin = R0.kcal_spanne ? Number(R0.kcal_spanne[0]) : K0 * 0.95, kMax = R0.kcal_spanne ? Number(R0.kcal_spanne[1]) : K0 * 1.05; const kMitte = (kMin + kMax) / 2;
   const tage = [...Array(o.tage || 7)].map((_, i) => plusTage(heute(), i)).filter(t => !D.tagebuch.some(e => e.datum === t));
   const train = trainingstage(); const nur = o.nurHaendler || (o.nurRewe ? 'rewe' : undefined); const fuenf = fuenfMahlzeiten();
-  const V = arr(D.mahlzeiten).filter(m => !o.erlaubt || o.erlaubt.includes(m.id)).filter(m => !arr(m.eintraege).some(e => { const z = eintragZutat(e); return z && Number(abn[z]) >= 2; }))
+  const V = (o.vorlagen || arr(D.mahlzeiten)).filter(m => !o.erlaubt || o.erlaubt.includes(m.id)).filter(m => !arr(m.eintraege).some(e => { const z = eintragZutat(e); return z && Number(abn[z]) >= 2; }))
     .map(m => { const w = vorlageWerte(m); const c = vorlageKosten(m, nur); const gramm = {}; const haupt = new Set();
       arr(m.eintraege).forEach(e => { const z = eintragZutat(e); if (!z) return; if (e.einheit !== 'Portion') gramm[z] = (gramm[z] || 0) + (Number(e.gramm) || 0); if ((Number(e.naehr && e.naehr.protein) || 0) >= 10) haupt.add(z); });
-      return { m, kcal: w.kcal, protein: w.protein, fett: w.fett, bal: w.ballaststoffe, k: c.k, offen: c.offen, shake: istShake(m), slots: vorlageSlots(m), fest: mengeFest(m), mit: istMitnehmen(m), gramm, haupt: [...haupt] }; });
+      return { m, kcal: w.kcal, protein: w.protein, fett: w.fett, bal: w.ballaststoffe, k: c.k, offen: c.offen, shake: istShake(m), slots: vorlageSlots(m), fest: mengeFest(m), mit: istMitnehmen(m), gramm, haupt: [...haupt], gruppe: m.gruppe || m.id }; });
   if (!V.length) return { fehler: 'Keine Vorlage ausgewählt.' };
   const proG = V.filter(v => !v.offen && v.protein > 0 && v.k > 0).map(v => v.k / v.protein).sort((a, b) => a - b); const med = proG.length ? proG[Math.floor(proG.length / 2)] : 0.02;
   V.forEach(v => { v.kWahl = v.offen ? Math.max(v.k, med * v.protein) : v.k; });
@@ -991,8 +997,9 @@ function wocheFuellen(o) {
   for (const t of tage) {
     const wt = WT_KEY[new Date(t + 'T12:00:00').getDay()]; const tr = train.has(wt);
     const shakeErlaubt = i => { const v = V[i]; if (!v.shake) return true; if (tr) return !festIds.length; return !o.shakeNurTraining; };
-    const ids = V.map((v, i) => i).filter(shakeErlaubt);
-    const festListe = tr && festIds.length ? festIds.map(id => V.findIndex(v => v.m.id === id)) : [-1];
+    const ids = V.map((v, i) => i).filter(shakeErlaubt).filter(i => typeof vorlagePasstOrt !== 'function' || vorlagePasstOrt(V[i].m, t));   // 2.37: Geräte/Kühlschrank am Ort des Tages
+    const festOrt = tr && festIds.length ? festIds.map(id => V.findIndex(v => v.m.id === id)).filter(i => i >= 0 && (typeof vorlagePasstOrt !== 'function' || vorlagePasstOrt(V[i].m, t))) : [];   // 2.37: auch der feste Shake braucht passende Geräte/Kühlschrank am Ort
+    const festListe = festOrt.length ? festOrt : [-1];
     const gestern = hauptVerlauf[hauptVerlauf.length - 1] || [], vorgestern = hauptVerlauf[hauptVerlauf.length - 2] || [];
     let best = null, naechst = null;
     const suche = (frei, fest) => {
@@ -1006,7 +1013,8 @@ function wocheFuellen(o) {
       const regelOk = () => Object.entries(zaehl).every(([z, n]) => (!R0.hauptzutat_max || n <= R0.hauptzutat_max) && (!R0.einmal_taeglich.includes(z) || n <= 1));
       if (fest >= 0) zaehlen(fest, 1);
       const blatt = () => {
-        const snackSets = [[]]; sn.forEach((a, x) => { if (wahl.includes(a)) return; snackSets.push([a]); if (snackMax > 1) sn.slice(x + 1).forEach(b => { if (!wahl.includes(b)) snackSets.push([a, b]); }); });
+        const snackSets = [[]]; const gleich = (i, j) => j != null && V[j].gruppe === V[i].gruppe;
+        sn.forEach((a, x) => { if (wahl.includes(a) || wahl.some(j => gleich(a, j))) return; snackSets.push([a]); if (snackMax > 1) sn.slice(x + 1).forEach(b => { if (!wahl.includes(b) && !wahl.some(j => gleich(b, j)) && !gleich(a, b)) snackSets.push([a, b]); }); });
         for (const sset of snackSets) {
           sset.forEach(i => zaehlen(i, 1)); if (!regelOk()) { sset.forEach(i => zaehlen(i, -1)); continue; }
           const alle = [...wahl.map((i, x) => ({ i, s: slots[x] })).filter(x => x.i != null), ...sset.map(i => ({ i, s: 'snack' })), ...(fest >= 0 ? [{ i: fest, s: festSlot }] : [])];
@@ -1031,7 +1039,7 @@ function wocheFuellen(o) {
       const wahlRek = j => {
         if (j === slots.length) return blatt();
         const l = listen[j]; if (!l.length) { wahl.push(null); wahlRek(j + 1); wahl.pop(); return; }
-        for (const i of l) { if (wahl.includes(i) || i === fest) continue;
+        for (const i of l) { if (wahl.includes(i) || i === fest || wahl.some(j => j != null && V[j].gruppe === V[i].gruppe) || (fest >= 0 && V[fest].gruppe === V[i].gruppe)) continue;   // 2.37: dieselbe Sache (andere Portion/Variante) nur einmal am Tag
           if (!frei && ['mittag', 'abend'].includes(slots[j]) && gestern.includes(i) && vorgestern.includes(i)) continue;   // höchstens 2 Tage hintereinander (im Notfall-Durchgang gelockert, Hinweis am Tag)
           zaehlen(i, 1); if (regelOk()) { wahl.push(i); wahlRek(j + 1); wahl.pop(); } zaehlen(i, -1); }
         // 2.36: Zwischenmahlzeit notfalls frei lassen (z. B. wenn jede passende Vorlage gegen eine Regel verstößt) – mit Aufschlag, damit sie nur im Notfall leer bleibt
@@ -1040,7 +1048,7 @@ function wocheFuellen(o) {
       wahlRek(0);
     };
     festListe.forEach(fe => suche(false, fe)); let ueberGrenze = false;
-    if (!best) { const n0 = naechst; naechst = null; festListe.forEach(fe => suche(true, fe)); if (best) ueberGrenze = true; else if (n0 && (!naechst || n0.d <= naechst.d + 0.02)) naechst = n0; }
+    if (!best) { const n0 = naechst; naechst = null; festListe.forEach(fe => suche(true, fe)); if (best) ueberGrenze = true; else if (n0 && (!naechst || n0.d <= naechst.d + 0.02)) naechst = n0; else if (naechst) ueberGrenze = true; }
     const r = best || naechst;
     if (!r) { plan.push({ tag: t, training: tr, vorlagen: [], ok: false, kcal: 0, protein: 0, fett: 0, ballaststoffe: 0, kosten: 0, offen: false, grund: 'Keine passende Kombination – für einzelne Mahlzeiten fehlen passende Vorlagen.' }); hauptVerlauf.push([]); tagWahl.push([]); continue; }
     tagWahl.push(r.wahl.slice()); hauptVerlauf.push(r.wahl.filter((i, x) => ['mittag', 'abend'].includes(r.slots[x])));
@@ -1050,20 +1058,21 @@ function wocheFuellen(o) {
     if (fettAnteil < R0.fett_min_anteil) hinweiseD.push({ art: 'fett', text: `Fett niedrig (${Math.round(fettAnteil * 100)} % der Energie, ${Math.round(r.fett)} g)` });
     if (r.bal < R0.ballaststoffe_min) hinweiseD.push({ art: 'ballaststoffe', text: `Ballaststoffe niedrig (${Math.round(r.bal)} g von ${R0.ballaststoffe_min} g)` });
     const reihe = SLOTS_ALLE.map(([k]) => k); const ord = r.wahl.map((i, x) => x).sort((a, b) => reihe.indexOf(r.slots[a]) - reihe.indexOf(r.slots[b]));
-    plan.push({ tag: t, training: tr, vorlagen: ord.map(x => ({ id: V[r.wahl[x]].m.id, slot: r.slots[x], f: r.fak[x] })), kcal: r.k, protein: r.p, fett: r.fett, ballaststoffe: r.bal, kosten: echt, offen: offenNamen.length > 0, ok: !!best, ueberGrenze, weich: hinweiseD,
-      hinweis: best ? '' : `Ziel knapp verfehlt (${dk > 0 ? '+' : ''}${dk} % kcal${dp < 0 ? `, ${dp} g Protein` : ''})`,
+    plan.push({ tag: t, ort: typeof orteAn === 'function' && orteAn() ? ortAm(t) : null, training: tr, vorlagen: ord.map(x => ({ id: V[r.wahl[x]].m.id, slot: r.slots[x], f: r.fak[x] })), kcal: r.k, protein: r.p, fett: r.fett, ballaststoffe: r.bal, kosten: echt, offen: offenNamen.length > 0, ok: !!best, ueberGrenze, weich: hinweiseD,
+      hinweis: best ? '' : `${Math.abs(dk) <= 10 && dp >= -P0 * 0.1 ? 'Ziel knapp verfehlt' : dk < 0 || dp < 0 ? 'deutlich unter dem Ziel' : 'deutlich über dem Ziel'} (${dk > 0 ? '+' : ''}${dk} % kcal${dp < 0 ? `, ${dp} g Protein` : ''})`,
       grund: [tr ? (r.fest >= 0 ? 'Trainingstag – Shake fest eingeplant' + (std && !festIds.includes(std.m.id) && (!o.shakeVorlage || o.shakeVorlage === 'auto') ? ` (gleichwertig statt „${std.m.name}“, dort fehlt ein Preis)` : '') : 'Trainingstag') : 'Ruhetag' + (o.shakeNurTraining ? ' – ohne Shake' : ''), best ? `günstigste Kombination mit ${R0.kcal_spanne ? zahlDE(kMin) + '–' + zahlDE(kMax) + ' kcal' : 'kcal ±5 %'} und Protein ≥ Ziel` : 'nächstliegende Kombination',
         ueberGrenze ? `Wiederholungsgrenze (${max}× in 7 Tagen bzw. 2 Tage hintereinander) überschritten – zu wenige Vorlagen` : '', offenNamen.length ? `Preis fehlt bei ${[...new Set(offenNamen)].join(', ')} – bitte eintragen` : ''].filter(Boolean).join(' · ') });
   }
   const nHaupt = V.filter(v => !v.shake && v.slots.some(s => s === 'mittag' || s === 'abend')).length;
   const kapazitaet = nHaupt * max < 14 ? `Mit ${nHaupt} Vorlagen für Mittag/Abend und höchstens ${max}× in 7 Tagen lassen sich nur ${nHaupt * max} der 14 Mittag-/Abend-Plätze einer Woche füllen. Grenze auf ${Math.ceil(14 / Math.max(1, nHaupt))} erhöhen oder weitere Vorlagen anlegen.` : '';
-  return { plan, K0, P0, kMin, kMax, nur, leer: tage.length, festIds, max, kapazitaet, fuenf };
+  return { plan, K0, P0, kMin, kMax, nur, leer: tage.length, festIds, max, kapazitaet, fuenf, virtuell: o.vorlagen || null };
 }
 // Prüfregeln für einen Vorschlag (für Tests und zur Kontrolle): liefert Liste der Verstöße
 function wocheRegelVerstoesse(vs) {
-  const f = []; let vor = [], vorvor = []; const R0 = wfRegeln(); const vm = id => arr(D.mahlzeiten).find(x => x.id === id);
+  const f = []; let vor = [], vorvor = []; const R0 = wfRegeln(); const vm = id => arr(D.mahlzeiten).find(x => x.id === id) || arr(vs.virtuell).find(x => x.id === id);
   vs.plan.forEach(z => { const ids = z.vorlagen.map(v => v.id); const d = z.tag;
     if (new Set(ids).size !== ids.length) f.push(d + ': Vorlage doppelt');
+    else if (new Set(ids.map(id => (vm(id) || {}).gruppe || id)).size !== ids.length) f.push(d + ': dieselbe Sache in zwei Portionen');
     SLOTS_ALLE.map(([k]) => k).filter(s => s !== 'snack').forEach(s => { if (z.vorlagen.filter(v => v.slot === s).length > 1) f.push(d + ': zwei Vorlagen für ' + s); });
     if (z.vorlagen.filter(v => v.slot === 'snack').length > 3) f.push(d + ': zu viele Snacks');
     const haupt = z.vorlagen.filter(v => ['mittag', 'abend'].includes(v.slot)).map(v => v.id); haupt.forEach(h => { if (!z.ueberGrenze && vor.includes(h) && vorvor.includes(h)) f.push(d + ': ' + h + ' drei Tage hintereinander'); });
@@ -1084,28 +1093,30 @@ function wocheRegelVerstoesse(vs) {
 }
 let wfVorschlag = null;
 function wocheFuellenHtml() {
-  const l = arr(D.mahlzeiten); if (!l.length) return `<details class="flaeche woche-fuellen"><summary><b>Woche automatisch füllen</b> <span class="leise klein">– Vorschlag aus deinen Vorlagen</span></summary><p class="klein">Dafür brauchst du ein paar Mahlzeit-Vorlagen. ${starterRezepte().length ? '<a class="knopf klein" href="#/produkte/starter">Mit Starter-Vorlagen beginnen</a>' : 'Lege eine an: Mahlzeit eintragen und „Als Vorlage merken“.'}</p></details>`;
+  const nicoV = typeof nicoAn === 'function' && nicoAn(); const l = nicoV ? nicoVorlagen() : arr(D.mahlzeiten); if (!l.length && nicoV) return `<details class="flaeche woche-fuellen"><summary><b>Woche automatisch füllen</b></summary><p class="klein">Erst ein paar Sachen auf deine <a href="#/lieblinge">Lieblingsliste</a> setzen – dann plant die App die Woche nur daraus.</p></details>`;
+  if (!l.length) return `<details class="flaeche woche-fuellen"><summary><b>Woche automatisch füllen</b> <span class="leise klein">– Vorschlag aus deinen Vorlagen</span></summary><p class="klein">Dafür brauchst du ein paar Mahlzeit-Vorlagen. ${starterRezepte().length ? '<a class="knopf klein" href="#/produkte/starter">Mit Starter-Vorlagen beginnen</a>' : 'Lege eine an: Mahlzeit eintragen und „Als Vorlage merken“.'}</p></details>`;
   const o = Object.assign({ maxWdh: 4, nurRewe: false, shakeNurTraining: true, shakeFest: true }, D.einstellungen.woche_fuellen || {});
   const shakes = l.filter(istShake); const festStd = shakes.some(m => m.id === o.shakeVorlage) ? o.shakeVorlage : 'auto';
   const vs = wfVorschlag; const nameVon = id => (l.find(m => m.id === id) || {}).name || '?';
   const tz = v => `${esc(SLOT_NAME[v.slot] || v.slot)}: ${esc(nameVon(v.id))}${v.f !== 1 ? ` <b>×${zahlDE(v.f, 2)}</b>` : ''}`;
   return `<details class="flaeche woche-fuellen"${vs ? ' open' : ''}><summary><b>Woche automatisch füllen</b> <span class="leise klein">– Vorschlag aus deinen Vorlagen, nur leere Tage</span></summary>
-    <form id="wf-form"><fieldset class="tage-wahl"><legend class="klein">Erlaubte Vorlagen</legend><div class="chips-wrap">${l.map(m => `<label class="filterchip"><input type="checkbox" name="vorlage" value="${esc(m.id)}" ${!o.erlaubt || o.erlaubt.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>`).join('')}</div></fieldset>
+    <form id="wf-form"><fieldset class="tage-wahl"><legend class="klein">Erlaubte Vorlagen</legend><div class="chips-wrap">${l.map(m => `<label class="filterchip"><input type="checkbox" name="vorlage" value="${esc(m.id)}" ${!o.erlaubt || o.erlaubt.includes(m.id) || (nicoV && !o.erlaubt.some(id => String(id).startsWith('nv-'))) ? 'checked' : ''}> ${esc(m.name)}</label>`).join('')}</div></fieldset>
       <div class="zeile"><label class="feld"><span>höchstens je Vorlage pro Woche</span><input name="max" type="number" min="1" max="7" inputmode="numeric" value="${esc(o.maxWdh || 4)}" style="width:4em"></label>
-        <label class="feld"><span>Preise</span><select name="preise"><option value="">günstigster Händler</option>${haendlerMitPreisen().map(k => `<option value="${esc(k)}" ${(o.nurHaendler || (o.nurRewe ? 'rewe' : '')) === k ? 'selected' : ''}>nur ${esc(haendlerName(k))}</option>`).join('')}</select></label></div>
-      ${shakes.length ? `<label class="klein"><input type="checkbox" name="shakefest" ${o.shakeFest !== false ? 'checked' : ''}> Shake an jedem Trainingstag fest einplanen</label>
+        ${nicoV ? '' : `<label class="feld"><span>Preise</span><select name="preise"><option value="">günstigster Händler</option>${haendlerMitPreisen().map(k => `<option value="${esc(k)}" ${(o.nurHaendler || (o.nurRewe ? 'rewe' : '')) === k ? 'selected' : ''}>nur ${esc(haendlerName(k))}</option>`).join('')}</select></label>`}</div>
+      ${nicoV ? `<p class="leise klein">Regeln: nur Sachen von deiner Liste (dazu aufgewertete Varianten), jede Sache höchstens einmal am Tag, feste Portionen – es wird nichts hoch- oder runtergerechnet. An Unterkunft-Tagen nur, was mit den Geräten dort geht.</p>` : `${shakes.length ? `<label class="klein"><input type="checkbox" name="shakefest" ${o.shakeFest !== false ? 'checked' : ''}> Shake an jedem Trainingstag fest einplanen</label>
       <label class="feld"><span>Welcher Shake</span><select name="shakevorlage"><option value="auto" ${festStd === 'auto' ? 'selected' : ''}>automatisch – dein Standard-Shake, ohne Preis ein gleichwertiger mit Preis</option>${shakes.map(m => `<option value="${esc(m.id)}" ${m.id === festStd ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>` : ''}
       <label class="klein"><input type="checkbox" name="shake" ${o.shakeNurTraining !== false ? 'checked' : ''}> Kein Shake an Ruhetagen</label>
-      <p class="leise klein">Regeln: je Tag eine Vorlage für Frühstück, Mittag und Abend (dazu bis zu 2 Snacks), nichts doppelt am Tag, dieselbe Hauptmahlzeit höchstens 2 Tage hintereinander; die Wochengrenze gilt nicht fürs Frühstück. Für das Ziel werden Mengen angepasst (×0,75 bis ×1,5). Welche Mahlzeiten eine Vorlage abdecken darf, stellst du in der Vorlage ein.</p>
+      <p class="leise klein">Regeln: je Tag eine Vorlage für Frühstück, Mittag und Abend (dazu bis zu 2 Snacks), nichts doppelt am Tag, dieselbe Hauptmahlzeit höchstens 2 Tage hintereinander; die Wochengrenze gilt nicht fürs Frühstück. Für das Ziel werden Mengen angepasst (×0,75 bis ×1,5). Welche Mahlzeiten eine Vorlage abdecken darf, stellst du in der Vorlage ein.</p>`}
       <div class="knopfreihe"><button class="haupt" type="submit">Vorschlag berechnen</button></div></form>
+    ${vs && nicoV && !vs.fehler && vs.plan.length && typeof nicoKapazitaetHtml === 'function' ? nicoKapazitaetHtml(vs) : ''}
     ${vs ? (vs.fehler ? `<p class="hinweis klein">${esc(vs.fehler)}</p>` : !vs.plan.length ? '<p class="leise klein">In den nächsten 7 Tagen ist kein Tag leer – es gibt nichts zu füllen.</p>' : `${vs.kapazitaet ? `<p class="hinweis klein">${esc(vs.kapazitaet)}</p>` : ''}<ul class="wf-tage">${vs.plan.map(z => `<li class="${z.ok === false || z.ueberGrenze ? 'wf-warn' : ''}"><div class="wf-kopf"><b>${esc(new Date(z.tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</b> <span class="leise klein">${z.training ? 'Training' : 'Ruhetag'}</span><span class="wf-zahlen">${zahlDE(z.kcal || 0)} kcal · ${zahlDE(z.protein || 0)} g P · ${zahlDE(z.fett || 0)} g F · ${zahlDE(z.ballaststoffe || 0)} g Ball. · ${z.offen && !(z.kosten > 0.005) ? 'Preis unbekannt' : (z.offen ? 'mind. ' : '') + eur(z.kosten || 0)}</span></div>
-      <div class="klein">${z.vorlagen.map(tz).join('<br>') || '–'}</div>${z.hinweis ? `<div class="klein wf-hinweis">${esc(z.hinweis)}</div>` : ''}${arr(z.weich).map(h => `<div class="klein wf-weich">${esc(h.text)} – ergänzen: ${WF_ERGAENZUNG[h.art].filter(([zid]) => Z[zid]).map(([zid, g, einh, txt]) => `<button class="klein still" data-a="wf-ergaenzung" data-tag="${z.tag}" data-v="${zid}" data-g="${g}" data-e="${einh}">${esc(txt)}</button>`).join(' ')}</div>`).join('')}<div class="leise klein">${esc(z.grund)}</div></li>`).join('')}</ul>
+      <div class="klein">${z.vorlagen.map(tz).join('<br>') || '–'}</div>${z.hinweis ? `<div class="klein wf-hinweis">${esc(z.hinweis)}</div>` : ''}${arr(nicoV ? [] : z.weich).map(h => `<div class="klein wf-weich">${esc(h.text)} – ergänzen: ${WF_ERGAENZUNG[h.art].filter(([zid]) => Z[zid]).map(([zid, g, einh, txt]) => `<button class="klein still" data-a="wf-ergaenzung" data-tag="${z.tag}" data-v="${zid}" data-g="${g}" data-e="${einh}">${esc(txt)}</button>`).join(' ')}</div>`).join('')}<div class="leise klein">${esc(z.grund)}</div></li>`).join('')}</ul>
       <p class="klein"><b>Woche: ${vs.plan.reduce((a, z) => a + (z.kosten || 0), 0) > 0.005 ? (vs.plan.some(z => z.offen) ? 'mind. ' : '') + eur(vs.plan.reduce((a, z) => a + (z.kosten || 0), 0)) : 'Preis unbekannt (noch keine eigenen Preise)'}</b> · Ziel je Tag ${vs.kMin != null && wfRegeln().kcal_spanne ? zahlDE(vs.kMin) + '–' + zahlDE(vs.kMax) : zahlDE(vs.K0) + ' (±5 %)'} kcal und ≥ ${zahlDE(vs.P0)} g Protein · ${vs.nur ? 'nur ' + esc(haendlerName(vs.nur)) : 'günstigster Händler'}${vs.plan.some(z => z.offen) ? ' · „mind.“ = für einzelne Teile fehlt ein Preis (nicht geschätzt)' : ''}</p>
       <div class="knopfreihe"><button class="haupt" data-a="wf-uebernehmen">Übernehmen (als Plan)</button><button class="still" data-a="wf-verwerfen">Verwerfen</button></div><p class="leise klein">Übernehmen legt geplante Einträge an – Rückgängig ist möglich. Gezählt wird erst, wenn du am Tag „✓ gegessen“ bestätigst.</p>`) : ''}</details>`;
 }
 document.addEventListener('submit', ev => { const f = ev.target; if (f.id !== 'wf-form') return; ev.preventDefault();
-  const o = { erlaubt: [...f.querySelectorAll('input[name=vorlage]:checked')].map(x => x.value), maxWdh: Number(f.max.value) || 4, nurHaendler: f.preise.value || null, nurRewe: false, shakeNurTraining: f.shake.checked, shakeFest: f.shakefest ? f.shakefest.checked : false, shakeVorlage: f.shakevorlage ? f.shakevorlage.value : null };
-  wfVorschlag = wocheFuellen(o); aendere(null, d => { d.einstellungen.woche_fuellen = o; }); });
+  const o = { erlaubt: [...f.querySelectorAll('input[name=vorlage]:checked')].map(x => x.value), maxWdh: Number(f.max.value) || 4, nurHaendler: f.preise ? f.preise.value || null : null, nurRewe: false, shakeNurTraining: f.shake ? f.shake.checked : true, shakeFest: f.shakefest ? f.shakefest.checked : false, shakeVorlage: f.shakevorlage ? f.shakevorlage.value : null };
+  wfVorschlag = wocheFuellen(Object.assign({}, o, typeof nicoAn === 'function' && nicoAn() ? { vorlagen: nicoVorlagen(), shakeFest: false, shakeNurTraining: false } : {})); aendere(null, d => { d.einstellungen.woche_fuellen = o; }); });
 // Vorlage (ggf. mit Mengenfaktor) als geplante Einträge an einem Tag anlegen
 function vorlageEinplanen(d, m, tag, slot, f) {
   m.eintraege.forEach(e => { const x = eintragKopie(e, tag, slot || m.slot || eintragSlot(e)); x.geplant = true; x.quelle_plan = 'woche-fuellen';
@@ -1125,7 +1136,7 @@ document.addEventListener('click', ev => {
   else if (a === 'tb-heute-planen') { const an = b.checked; aendere(an ? 'Heute planen: Neues wird als geplant eingetragen' : 'Heute planen aus', d => { d.einstellungen.heute_planen = an ? heute() : null; }); }
   else if (a === 'wf-verwerfen') { wfVorschlag = null; route(); }
   else if (a === 'wf-uebernehmen') { const vs = wfVorschlag; if (!vs || !vs.plan) return; const n = vs.plan.reduce((s, z) => s + z.vorlagen.length, 0);
-    aendere(`${n} Vorlagen auf ${vs.plan.filter(z => z.vorlagen.length).length} Tage geplant – Rückgängig möglich`, d => { vs.plan.forEach(z => z.vorlagen.forEach(v => { const id = typeof v === 'string' ? v : v.id; const m = arr(d.mahlzeiten).find(x => x.id === id); if (!m) return;
+    aendere(`${n} Vorlagen auf ${vs.plan.filter(z => z.vorlagen.length).length} Tage geplant – Rückgängig möglich`, d => { vs.plan.forEach(z => z.vorlagen.forEach(v => { const id = typeof v === 'string' ? v : v.id; const m = arr(d.mahlzeiten).find(x => x.id === id) || arr(vs.virtuell).find(x => x.id === id); if (!m) return;
       vorlageEinplanen(d, m, z.tag, typeof v === 'string' ? null : v.slot, typeof v === 'string' ? 1 : v.f); })); }); wfVorschlag = null; }
   else if (a === 'ek-preis-zurueck') { ekPreisAbfrage = false; route(); }
   else if (a === 'ek-plan-gekauft-ohne') { ekPlanGekauftAnwenden(null); }
@@ -1202,14 +1213,15 @@ function vHeute() {
   const st = new Date().getHours(); const gruss = st < 11 ? 'Guten Morgen' : st < 18 ? 'Guten Tag' : 'Guten Abend';
   const datum = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   const tr = typeof heuteTrainingInfo === 'function' ? heuteTrainingInfo() : { oben: '', unten: '' };
-  const wf = wasFehltHtml(tag, s, sp, ziele);
+  const nico = typeof nicoAn === 'function' && nicoAn();
+  const wf = nico ? '' : wasFehltHtml(tag, s, sp, ziele);   // 2.37: im Nico-Modus nur Sachen von der Lieblingsliste – das übernehmen die Ein-Tipp-Knöpfe
   const t = typeof trDaten === 'function' ? trDaten() : { koerpergewicht: [] };
   const kgHeute = arr(t.koerpergewicht).some(x => x.datum === tag); const kgLetzt = [...arr(t.koerpergewicht)].sort((a, b) => b.datum.localeCompare(a.datum))[0];
   const gewicht = kgHeute ? '' : `<section class="karte heute-gewicht" aria-label="Körpergewicht"><form id="tr-kg" class="hg-form"><input type="hidden" name="datum" value="${tag}"><label class="feld"><span>Gewicht heute (kg)</span><input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="${kgLetzt ? esc(String(kgLetzt.kg).replace('.', ',')) : 'z. B. 82,4'}" required></label><button type="submit">Speichern</button></form>${kgLetzt ? `<p class="klein leise" style="margin:4px 0 0">Zuletzt ${zahlDE(kgLetzt.kg, 1)} kg am ${esc(datumDE(kgLetzt.datum))}</p>` : ''}</section>`;
-  return `<div class="heute-kopf"><p class="leise klein">${esc(datum)}</p><h1>${gruss}</h1></div>
+  return `<div class="heute-kopf"><p class="leise klein">${esc(datum)}</p><h1>${nico ? esc(nicoGruss()) : gruss}</h1></div>
   ${startHinweiseHtml()}
   ${D.einstellungen.hinweis_protein ? (() => { const h = D.einstellungen.hinweis_protein; return `<section class="karte heute-gestern" aria-label="Proteinziel korrigiert"><p class="klein" style="margin:0"><b>Proteinziel korrigiert${h.alt ? `: ${zahlDE(h.alt)} g → ${zahlDE(h.neu)} g` : ` auf ${zahlDE(h.neu)} g`}.</b> Bis Version 2.35 wurde „überwiegend Krafttraining“ beim Proteinbedarf nicht berücksichtigt. Rechenweg unter <a href="#/ziele">Profil › Ziele</a>.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="hinweis-protein-ok">Verstanden</button></div></section>`; })() : ''}
-  ${heuteBilanzHtml(s, sp, ziele)}
+  ${nico ? nicoHeuteHtml(tag, s, sp, ziele) : heuteBilanzHtml(s, sp, ziele)}
   ${gesternOffenHtml()}
   ${tr.oben}
   ${naechsteMahlzeitHtml(tag)}
@@ -1326,7 +1338,7 @@ function startHinweiseHtml() {
   if (!e.start_hinweis_ok) h += `<section class="karte heute-start" aria-label="So nutzt du Fitomat"><p class="klein" style="margin:0"><b>Willkommen!</b> ${standalone ? '' : 'Am besten als App nutzen: in Safari auf <b>Teilen → Zum Home-Bildschirm</b> tippen. '}Deine Daten bleiben <b>nur auf diesem Gerät</b> – es gibt kein Konto. Sichere sie ab und zu unter Profil › Daten sichern.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="start-hinweis-ok">Verstanden</button></div></section>`;
   const ersterTag = arr(D.tagebuch).map(x => x.datum).sort()[0]; const letzter = D.letzter_export ? tagVon(D.letzter_export) : null;
   const faellig = ersterTag && ersterTag <= plusTage(heute(), -7) && (!letzter || letzter <= plusTage(heute(), -30)) && (!e.export_erinnert || e.export_erinnert <= plusTage(heute(), -7));
-  if (!arr(D.mahlzeiten).length && starterRezepte().length) h += `<section class="karte heute-start" aria-label="Vorlagen"><p class="klein" style="margin:0"><b>Noch keine Mahlzeit-Vorlagen?</b> Mit ein paar fertigen Mini-Mahlzeiten (schnell, viel Protein) kannst du mit einem Tipp eintragen und „Woche füllen“ nutzen.</p><div class="knopfreihe" style="margin:6px 0 0"><a class="knopf klein" href="#/produkte/starter">Mit Starter-Vorlagen beginnen</a></div></section>`;
+  if (!arr(D.mahlzeiten).length && !(typeof nicoAn === 'function' && nicoAn()) && starterRezepte().length) h += `<section class="karte heute-start" aria-label="Vorlagen"><p class="klein" style="margin:0"><b>Noch keine Mahlzeit-Vorlagen?</b> Mit ein paar fertigen Mini-Mahlzeiten (schnell, viel Protein) kannst du mit einem Tipp eintragen und „Woche füllen“ nutzen.</p><div class="knopfreihe" style="margin:6px 0 0"><a class="knopf klein" href="#/produkte/starter">Mit Starter-Vorlagen beginnen</a></div></section>`;
   if (faellig) h += `<section class="karte heute-gestern" aria-label="Sicherung"><p class="klein" style="margin:0"><b>${letzter ? `Letzte Sicherung vor ${tageZwischen(letzter, heute())} Tagen.` : 'Noch keine Sicherung.'}</b> Fällt das Gerät aus oder löscht Safari Website-Daten, ist sonst alles weg.</p><div class="knopfreihe" style="margin:6px 0 0"><a class="knopf klein" href="#/daten">Jetzt sichern</a><button class="klein still" data-a="export-spaeter">später</button></div></section>`;
   return h;
 }

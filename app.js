@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.36.0';
-const APP_BUILD = '202612021800';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.37.0';
+const APP_BUILD = '202612021957';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -45,7 +45,7 @@ const arr = v => Array.isArray(v) ? v : (v == null || v === '' ? [] : [v]);
 const BEREICHE = [['fruehstueck', 'Frühstück'], ['vorspeise', 'Vorspeise & Kleines'], ['suppe', 'Suppe & Eintopf'], ['salat', 'Salat & Bowl'], ['hauptgericht', 'Hauptgericht'], ['beilage', 'Beilage'], ['sauce', 'Sauce, Dip & Dressing'], ['snack', 'Snack'], ['dessert', 'Dessert'], ['backen', 'Backen']];
 const BEREICH_NAME = Object.fromEntries(BEREICHE);
 const RICHTUNGEN = [['schnell', 'schnell (≤ 30 Min.)'], ['wenig', 'wenig Aufwand'], ['fitness', 'fitnessgeeignet'], ['lernen', 'Neues lernen'], ['anspruchsvoll', 'anspruchsvoll']];
-const GERAETE = { kochfeld: 'Kochfeld', backofen: 'Backofen', backblech: 'Backblech', auflaufform: 'Auflaufform', pfanne: 'Pfanne', deckel: 'Deckel (passend)', topf: 'Topf', reiskocher: 'Reiskocher', kochmesser: 'Kochmesser', schneidebrett: 'Schneidebrett', kuechenwaage: 'Küchenwaage', reibe: 'Reibe', sieb: 'Sieb', schneebesen: 'Schneebesen', kartoffelstampfer: 'Kartoffelstampfer/-presse', puerierstab: 'Pürierstab', kernthermometer: 'Kernthermometer', glaeser: 'Gläser/Förmchen', schuessel: 'Rührschüssel', backpapier: 'Backpapier', moerser: 'Mörser', sparschaeler: 'Sparschäler', nudelholz: 'Nudelholz', kelle: 'Schöpfkelle', pfannenwender: 'Pfannenwender', kochloeffel: 'Kochlöffel', gabel: 'Gabel' };
+const GERAETE = { kochfeld: 'Kochfeld', backofen: 'Backofen', backblech: 'Backblech', auflaufform: 'Auflaufform', pfanne: 'Pfanne', deckel: 'Deckel (passend)', topf: 'Topf', reiskocher: 'Reiskocher', kochmesser: 'Kochmesser', schneidebrett: 'Schneidebrett', kuechenwaage: 'Küchenwaage', reibe: 'Reibe', sieb: 'Sieb', schneebesen: 'Schneebesen', kartoffelstampfer: 'Kartoffelstampfer/-presse', puerierstab: 'Pürierstab', kernthermometer: 'Kernthermometer', glaeser: 'Gläser/Förmchen', schuessel: 'Rührschüssel', backpapier: 'Backpapier', moerser: 'Mörser', sparschaeler: 'Sparschäler', nudelholz: 'Nudelholz', kelle: 'Schöpfkelle', pfannenwender: 'Pfannenwender', kochloeffel: 'Kochlöffel', gabel: 'Gabel', heissluftfritteuse: 'Heißluftfritteuse', wasserkocher: 'Wasserkocher', mikrowelle: 'Mikrowelle' };
 const LADEN = ['Obst & Gemüse', 'Brot & Backwaren', 'Kühlregal: Milch, Eier, Käse', 'Fleisch & Fisch', 'Tiefkühl', 'Trockenware: Getreide, Nudeln, Hülsenfrüchte', 'Konserven & Gläser', 'Öl, Essig, Würzsaucen', 'Gewürze', 'Backzutaten & Süßes', 'Sonstiges'];
 const LADEN_ID = { 'zut-dosentomaten': 6, 'zut-tomatenmark': 6, 'zut-kidneybohne': 6, 'zut-kapern': 6, 'zut-gemuesebruehe': 6, 'zut-petersilie': 0, 'zut-basilikum': 0, 'zut-himbeeren': 4, 'zut-weissbrot': 1, 'zut-butter': 2, 'zut-sahne': 2, 'zut-joghurt': 2, 'zut-griechischer-joghurt': 2, 'zut-parmesan': 2, 'zut-milch': 2, 'zut-sojasauce': 7, 'zut-apfelessig': 7, 'zut-rapsoel': 7, 'zut-olivenoel': 7, 'zut-honig': 9, 'zut-zucker': 9, 'zut-weizenmehl': 9, 'zut-speisestaerke': 9, 'zut-agar-agar': 9, 'zut-vanille': 9, 'zut-sonnenblumenkerne': 5, 'zut-ingwer': 0, 'zut-knoblauch': 0, 'zut-limette': 0, 'zut-zitrone': 0, 'zut-salz': 8, 'zut-pfeffer': 8 };
 const LADEN_KAT = { gemuese: 0, obst: 0, milch: 2, ei: 2, fleisch: 3, fisch: 3, getreide: 5, huelsenfrucht: 5, fett: 7, gewuerz_kraut: 8, sonstiges: 10 };
@@ -293,7 +293,7 @@ function rezeptInfo(r) {
 /* Harte Filter: Ausschlüsse, Ernährungsweise, Allergien, „esse ich nie“ (Logik in ernaehrung.js) */
 function ausgeschlossen(r) { return rezeptPruefung(r).hart; }
 function geraeteFehlen(r) {
-  const g = D.einstellungen.geraete; if (!g) return null;
+  const g = typeof aktiveGeraete === 'function' ? aktiveGeraete() : D.einstellungen.geraete; if (!g) return null;   // 2.37: Geräte am heutigen Ort
   return arr(r.meta.geraete_noetig).filter(x => !g.includes(x));
 }
 function vorratMenge(zid) {
@@ -388,7 +388,7 @@ function kopfLeiste(seite, a) {
   if (!zeigeReiter) return '';
   const akt = haupt === 'food' ? (seite === 'auswahl' || seite === 'planung' ? 'einkauf' : seite === 'meinkochbuch' ? 'lernen' : seite) : (a || '');
   const nAusw = D.auswahl.length;
-  return `${seite === 'kochen' ? '' : weitermachenHtml(haupt)}<nav class="unterreiter" aria-label="${{ food: 'Food', training: 'Training', mobility: 'Mobility', mentality: 'Mentality' }[haupt]}">${UNTERREITER[haupt].map(([k, href, n]) => `<a href="${href}" ${k === akt ? 'aria-current="page"' : ''}>${n}${k === 'einkauf' && nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}</a>`).join('')}</nav>`;
+  return `${seite === 'kochen' ? '' : weitermachenHtml(haupt)}<nav class="unterreiter" aria-label="${{ food: 'Food', training: 'Training', mobility: 'Mobility', mentality: 'Mentality' }[haupt]}">${UNTERREITER[haupt].map(([k, href, n]) => [k, href, k === 'entdecken' && typeof nicoAn === 'function' && nicoAn() ? 'Deine Gerichte' : n]).map(([k, href, n]) => `<a href="${href}" ${k === akt ? 'aria-current="page"' : ''}>${n}${k === 'einkauf' && nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}</a>`).join('')}</nav>`;
 }
 /* Darstellung Hell/Dunkel/Wie Gerät – je Gerät (reine Anzeige-Vorliebe, keine persönlichen Daten); früh gesetzt im Kopf von index.html */
 const FARBE_SPEICHER = 'kochschule.farbe.v1';
@@ -482,8 +482,10 @@ function route() {
   if (route.letzte && location.hash !== route.letzte) { scrollPos[route.letzte] = window.scrollY; if (typeof tbEdit !== 'undefined') tbEdit = null; if (typeof anpassDialog !== 'undefined' && anpassDialog && !location.hash.includes(anpassDialog.rid)) anpassDialog = null; }
   if (seite === 'entdecken') { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
   const app = $('#app');
-  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt };
-  const fn = views[seite] || vEntdecken;
+  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken };
+  if (typeof nicoKopfAnwenden === 'function') nicoKopfAnwenden();
+  // 2.37: im Nico-Modus ersetzt „Deine Gerichte“ das Kochbuch; das ganze Kochbuch bleibt über #/entdecken/alle erreichbar
+  const fn = seite === 'entdecken' && a !== 'alle' && typeof nicoAn === 'function' && nicoAn() ? vDeineGerichte : (views[seite] || vEntdecken);
   try {
     app.innerHTML = (KATALOG_PROBLEM ? `<div class="hinweis gefahr" role="alert"><b>Katalog unvollständig:</b> ${esc(KATALOG_PROBLEM.join(', '))} fehlt oder gehört nicht zu dieser Version. Deine eigenen Daten sind nicht betroffen. Bitte mit Internet neu laden; hilft das nicht, unter „Mehr“ nach Updates suchen. <button class="klein" onclick="location.reload()">Neu laden</button></div>` : '') + kopfLeiste(seite, a) + fn(a ? decodeURIComponent(a) : undefined, b);
     if (fn.danach) fn.danach(a ? decodeURIComponent(a) : undefined, b);
@@ -1081,6 +1083,7 @@ function vEinstellungen() {
   return `<h1>Einstellungen</h1>
   <div class="karte farbwahl"><h2 style="margin-top:0">Mahlzeiten am Tag</h2><p class="leise klein">Gilt für Tagebuch, „Heute“ und „Woche füllen“. Vorhandene Einträge behalten ihre Mahlzeit.</p>
     <div class="segment" role="group" aria-label="Mahlzeiten am Tag">${[['vier', '4: Frühstück, Mittag, Abend, Snack'], ['fuenf', '5: + Vormittag und Nachmittag']].map(([k, n]) => `<button type="button" data-a="mahlzeiten-zahl" data-v="${k}" aria-pressed="${(e.mahlzeiten === 'fuenf' ? 'fuenf' : 'vier') === k}">${n}</button>`).join('')}</div></div>
+  ${typeof nicoEinstellungenHtml === 'function' ? nicoEinstellungenHtml() : ''}
   <form id="einst-form">
   <div class="karte"><h2 style="margin-top:0">Ausschlüsse</h2><p class="leise klein">${e.ausschluesse == null ? 'Noch nicht festgelegt.' : 'Rezepte mit diesen Zutaten werden ausgeblendet; unklare Produkte werden als „prüfen“ markiert.'}</p>
     ${gruppen.map(g => `<label style="display:flex"><input type="checkbox" name="aus" value="${esc(g)}" ${(e.ausschluesse || []).includes(g) ? 'checked' : ''}> ${esc(gName[g] || g)}</label>`).join('')}</div>
