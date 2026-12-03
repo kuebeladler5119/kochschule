@@ -1265,6 +1265,16 @@ h4 { font-size: .9rem; }
 .zv-vorschau { margin: var(--s2) 0 0; padding: 8px 10px; border-radius: var(--r); background: var(--flaeche2); }
 .zv-wirksam .naehr { margin: 0; }
 .zv-tt { margin: 6px 0; }
+/* 2.41.1 (A3): Ziele kompakter – Untertitel der Wege nur beim gewählten, Auswahl und Zahl in einer Zeile */
+.zv-wege label:not(.an) small { display: none; }
+.zv-wege label { padding: 6px 10px; }
+.zv-reihe { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; }
+.zv-reihe .chips-wrap { margin: 0; }
+.zv-reihe .feld { margin: 0; }
+.zv-feld { margin-bottom: 10px; }
+section.zv-wirksam .naehr { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+.zv-wirksam .naehr > div { padding: 4px 2px; }
+.zv-reihe .chips-wrap .filterchip { min-height: 38px; }
 .hb-ziele { margin-left: 6px; white-space: nowrap; }
 .zv-wirksam .naehr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .zv-wirksam .naehr > div { padding: 6px 2px; min-width: 0; }

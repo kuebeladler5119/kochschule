@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612031919 */
+/* Fitomat-Build 202612032118 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -1349,6 +1349,7 @@ function vHeute() {
   ${nico ? nh.unten : ''}
   ${gesternOffenHtml()}
   ${D.einstellungen.hinweis_protein ? (() => { const h = D.einstellungen.hinweis_protein; return `<section class="karte heute-gestern" aria-label="Proteinziel korrigiert"><p class="klein" style="margin:0"><b>Proteinziel korrigiert${h.alt ? `: ${zahlDE(h.alt)} g → ${zahlDE(h.neu)} g` : ` auf ${zahlDE(h.neu)} g`}.</b> Bis Version 2.35 wurde „überwiegend Krafttraining“ beim Proteinbedarf nicht berücksichtigt. Rechenweg unter <a href="#/ziele">Profil › Ziele</a>.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="hinweis-protein-ok">Verstanden</button></div></section>`; })() : ''}
+  ${!nico && typeof eigenesZielHinweisHtml === 'function' ? eigenesZielHinweisHtml() : ''}
   ${wf ? `<details class="karte heute-fehlt" aria-label="Was fehlt heute noch?"><summary><b>Was fehlt heute noch?</b> <span class="leise klein">– Vorschläge</span></summary>${wf}</details>` : ''}
   ${gewicht}
   ${tr.unten}
@@ -1408,10 +1409,17 @@ function eintragMenue(e) {
 }
 function slotMenue(k, geplant, tag) {
   return aktionsMenue(`Aktionen für ${SLOT_NAME[k]}`, [
-    geplant && tag <= heute() ? { a: 'tb-slot-gegessen', v: k, text: 'Alles Geplante als gegessen bestätigen' } : null,
+    geplant && tag <= heute() ? { a: 'tb-slot-gegessen', v: k, text: 'Geplantes als gegessen' } : null,
+    geplant ? { a: 'tb-slot-ersetzen', v: k, text: 'Ersetzen durch …' } : null,
     { a: 'tb-kopie-vorschau', v: k, text: 'Auf andere Tage übertragen …' },
     { a: 'tb-slot-merken', v: k, text: 'Als eigene Mahlzeit merken' },
-    geplant ? { a: 'tb-slot-verwerfen', v: k, text: 'Geplantes verwerfen (nicht gegessen)', gefahr: true } : null]);
+    geplant ? { a: 'tb-slot-verwerfen', v: k, text: 'Geplantes entfernen', gefahr: true } : null]);
+}
+/* 2.41.1 (A4): „Ersetzen durch …“ – öffnet die Suche für diese Mahlzeit; sobald dort etwas eingetragen ist, wird das Geplante entfernt (Rückgängig möglich) */
+let tbErsetzen = null;
+function ersetzenHinweisHtml(tag) {
+  const t = tbErsetzen; if (!t || t.tag !== tag) return '';
+  return `<p class="hinweis klein tb-ersetzen">Ersetzt geplantes ${esc(SLOT_NAME[t.slot])} (${esc(t.namen)}) – nach dem Eintragen wird das Geplante entfernt. <button class="klein still" data-a="tb-ersetzen-ab">Abbrechen</button></p>`;
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
@@ -1427,6 +1435,8 @@ document.addEventListener('click', ev => {
 /* ===================== 2.35 Ersetzte geplante Mahlzeiten ===================== */
 // Wer in eine Mahlzeit etwas Ungeplantes einträgt, in der noch Geplantes steht: Rückfrage „ersetzen?“ (Snacks ergänzen eher – keine Frage)
 function ersetzenPruefen(vorherIds) {
+  if (tbErsetzen) { const t = tbErsetzen; const hier = arr(D.tagebuch).some(e => !vorherIds.has(e.id) && e.datum === t.tag && eintragSlot(e) === t.slot && !t.ids.includes(e.id));
+    if (hier) { tbErsetzen = null; const ids = t.ids; setTimeout(() => aendere(`Geplantes ${SLOT_NAME[t.slot]} ersetzt – Rückgängig möglich`, d => { d.tagebuch = d.tagebuch.filter(e => !ids.includes(e.id)); }), 30); return; } }
   if (heutePlanenAn(D)) return;
   const neu = arr(D.tagebuch).filter(e => !vorherIds.has(e.id) && !e.geplant && e.datum <= heute()); if (!neu.length) return;
   for (const key of [...new Set(neu.map(e => e.datum + '|' + eintragSlot(e)))]) { const [tag, slot] = key.split('|'); if (slot === 'snack') continue;
@@ -1443,6 +1453,10 @@ function planVerwerfen(tag, slot) {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === 'tb-slot-verwerfen') planVerwerfen(b.dataset.tag || tbDatum || heute(), v);
+  if (a === 'tb-slot-ersetzen') { const tag = tbDatum || heute(); const l = arr(D.tagebuch).filter(e => e.datum === tag && e.geplant && eintragSlot(e) === v); if (!l.length) return;
+    tbErsetzen = { tag, slot: v, ids: l.map(e => e.id), namen: [...new Set(l.map(e => kurztitel(e.titel || '')))].slice(0, 3).join(', ') }; tbSlot = v; tbSuche = ''; tbAddOffen = tag; route();
+    setTimeout(() => { const s = document.getElementById('tb-suche'); if (s) { s.scrollIntoView({ block: 'center' }); s.focus(); } }, 80); }
+  if (a === 'tb-ersetzen-ab') { tbErsetzen = null; route(); }
   if (a === 'tb-tag-verwerfen') planVerwerfen(v, null);
   if (a === 'hinweis-protein-ok') aendere(null, d => { delete d.einstellungen.hinweis_protein; });
   if (a === 'start-hinweis-ok') aendere(null, d => { d.einstellungen.start_hinweis_ok = heute(); });
