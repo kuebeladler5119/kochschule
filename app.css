@@ -1105,3 +1105,95 @@ button, .knopf { font-weight: 550; }
 .aw-kopf{margin:0 0 8px;line-height:1.3}
 .hg-form button{white-space:nowrap;flex:0 0 auto}
 .nz-makros{color:var(--tinte)}
+
+/* ===================== 2.38 Übersichtlicher ===================== */
+/* Unterreiter passen ohne seitliches Scrollen (375 px): Reiter teilen sich die Breite */
+.unterreiter { -webkit-mask-image: none; mask-image: none; }
+.unterreiter > a { flex: 1 1 auto; padding: 0 6px; font-size: .9rem; scroll-snap-align: none; }
+@media (max-width: 359px) { .unterreiter > a { padding: 0 4px; font-size: .84rem; } }
+/* Einheitliche kleine Etiketten in Satzschreibung statt GROSSBUCHSTABEN */
+h4, .ht-kopf, .hm-kopf, .mk-name, .kachel .k-name, .tg-titel, .tr-saetze th, .fertig-wenn b, .rezept-kopf .ueber, .teller small, .fz-feld label { text-transform: none; letter-spacing: normal; }
+.ht-kopf, .hm-kopf { font-size: .84rem; font-weight: 650; }
+h4 { font-size: .9rem; }
+.mk-name, .kachel .k-name { font-size: .8rem; }
+.karte-titel { font: 650 1rem/1.3 var(--sans); margin: 0 0 var(--s2); }
+.einst-gruppe { font: 650 .95rem/1.3 var(--sans); color: var(--leise); margin: var(--s5) 0 var(--s1); }
+.zurueck-link { margin: 0 0 var(--s2); }
+.zurueck-link a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; text-decoration: none; font-weight: 600; }
+/* Heute: Bilanz-Zeilen mit Ziel und Rest, Zahlen rechtsbündig */
+.hb-makros-tab { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.hb-makros-tab th { text-align: left; font-weight: 600; padding: 2px 6px 2px 0; white-space: nowrap; }
+.hb-makros-tab td { text-align: right; padding: 2px 0 2px 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hb-makros-tab td b { font-size: 1.02rem; }
+.hb-makros-tab td.leise { font-size: .82rem; }
+.hb-makros-tab .hb-spur-zeile td { padding: 0 0 4px; }
+.hb-rechts { gap: var(--s2); }
+@media (max-width: 359px) { .hb-makros-tab td.leise { display: none; } }
+.hm-knoepfe { margin: var(--s2) 0 0; }
+.hm-knoepfe .hm-ok { flex: 1 1 auto; border: 1.5px solid var(--blau); color: var(--blau); background: var(--flaeche); font-weight: 650; }
+.hm-knoepfe .hm-ok .ico { vertical-align: -3px; }
+.heute-start.klein-hinweis { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); margin: var(--s3) 0; border: 1px dashed var(--linie); border-radius: var(--r-m); }
+.heute-start.klein-hinweis p { flex: 1 1 auto; }
+.heute-start.klein-hinweis button { flex: none; }
+/* Tagebuch: Tageskopf mit „…“, aufklappbares „Essen hinzufügen“ */
+.tagnav-r { display: inline-flex; align-items: center; gap: 2px; }
+.tagnav strong .chip { font-size: .72rem; vertical-align: 2px; }
+.tb-add { margin: var(--s4) 0 0; }
+.tb-add > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--s2); min-height: 44px; }
+.tb-add > summary::-webkit-details-marker { display: none; }
+.tb-add > summary h2 { margin: 0; }
+.tb-fehlt { margin: var(--s2) 0; }
+.tb-fehlt > summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+/* Planen */
+.wochenplan-tabelle tr[data-tag-zeile] { cursor: pointer; }
+.wochenplan-tabelle td:nth-child(2), .wochenplan-tabelle td:nth-child(3), .wochenplan-tabelle td:nth-child(4) { text-align: right; }
+.wf-sammel { margin: var(--s2) 0; padding-left: 1.6em; }
+.wf-sammel li { margin: 2px 0; }
+.wf-tage { display: flex; flex-direction: column; gap: 6px; margin: var(--s2) 0; }
+.wf-tag { border: 1px solid var(--linie); border-radius: var(--r-s); padding: 0 var(--s3); }
+.wf-tag.wf-warn { border-color: var(--bernstein); }
+.wf-tag > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); min-height: 44px; padding: 10px 0; cursor: pointer; }
+.wf-tag > summary .wf-zahlen { margin-left: auto; font-size: .86rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-tag[open] { padding-bottom: var(--s3); }
+.ek-weiter { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); min-height: 52px; padding: 6px 0; text-decoration: none; color: inherit; }
+.planen-kochen .ek-weiter + .ek-weiter { border-top: 1px solid var(--linie); }
+.planen-auswertung h3 { margin: var(--s4) 0 var(--s2); font-size: 1rem; }
+/* Einkauf: zuklappbare Warengruppen mit Anzahl, Kacheln ohne Umbruch, Erklärung über „i“ */
+.ek-gruppe { border-top: 1px solid var(--linie); }
+.ek-gruppe > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 44px; cursor: pointer; font-weight: 650; }
+.ek-gruppe > summary .ek-anzahl { font-weight: 600; font-size: .82rem; color: var(--leise); background: var(--flaeche2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.ek-gruppe > ul { margin-top: 0; }
+.ek-kosten > div { padding: 8px 10px; }
+.ek-k-name { font-size: .76rem; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ek-mind { font-size: .72rem; color: var(--leise); line-height: 1; }
+.ek-kosten b { font-size: 1.05rem; white-space: nowrap; overflow-wrap: normal; }
+.ek-k-fuss { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s2); margin: 0 0 var(--s2); flex-wrap: wrap; }
+.ek-k-fuss > span { padding-top: 6px; }
+.info-i > summary { list-style: none; width: 32px; height: 32px; min-height: 32px; display: inline-grid; place-items: center; border: 1.5px solid var(--rand); border-radius: 999px; font: italic 700 .9rem var(--serif); color: var(--leise); cursor: pointer; margin-left: auto; }
+.info-i > summary::-webkit-details-marker { display: none; }
+.info-i[open] { flex-basis: 100%; }
+.info-i[open] > summary { border-color: var(--akzent); color: var(--akzent); }
+.ek-abschnitt { padding-top: var(--s2); padding-bottom: var(--s2); }
+@media (max-width: 359px) { .ek-kosten b { font-size: .98rem; } }
+/* Mobility: kompakte Filter, Suche in „Alle Übungen“ */
+.mob-filter { gap: var(--s2); flex-wrap: nowrap; }
+.mob-filter .mob-wahl { flex: 1 1 0; min-width: 0; margin: 0; }
+.mob-filter select { width: 100%; }
+.mob-routinen { margin-top: var(--s2); }
+.mob-suche { margin: var(--s2) 0; }
+.mob-gruppe h3 { margin: var(--s3) 0 4px; font-size: 1rem; }/* Heute kompakter: Gewicht in einer Zeile, „Was fehlt“ als schmale Zeile */
+.heute-gewicht, .heute-fehlt { padding-top: var(--s2); padding-bottom: var(--s2); }
+.heute-gewicht .hg-form { align-items: center; }
+.heute-gewicht .hg-form .feld { display: flex; flex-direction: row; align-items: center; gap: var(--s2); }
+.heute-gewicht .hg-form .feld > span { white-space: nowrap; font-size: .9rem; }
+.heute-fehlt > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; }.mob-weitere > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }.tb-bilanz .hb-makros-tab td.leise { display: none; }
+.wp-status .chip { white-space: nowrap; }
+.wochenplan-tabelle td:nth-child(2) small { display: block; }.info-i > summary::before { content: none; display: none; }
+.ek-gruppe > summary .ek-gname { flex: 1 1 auto; text-align: left; }
+.ek-kosten { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1.3fr); }
+.ek-k-name { font-size: .72rem; }
+@media (max-width: 360px) { .ek-kosten { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 359px) { .wochenplan-tabelle td small, .wochenplan-tabelle .spur.mini { display: none; } .wochenplan-tabelle th, .wochenplan-tabelle td { padding: 6px 3px; } .wp-status .chip { padding: 2px 6px; font-size: .72rem; } }.heute-training .ht-titel { font-size: 1.12rem; }
+.heute-start.klein-hinweis { padding: 4px var(--s3); }
+.heute-start.klein-hinweis button { min-height: 36px; padding: 4px 12px; }
+.hb-makros-tab th, .hb-makros-tab td { padding-top: 1px; padding-bottom: 1px; }

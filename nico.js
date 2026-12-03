@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612021957 */
+/* Fitomat-Build 202612030817 */
 /* ===================== 2.37 „Nico-Modus“ – für Leute, die sehr wählerisch essen =====================
    Allgemeine Funktion für jeden Nutzer. Hier stehen KEINE persönlichen Daten: keine Liste fest verdrahteter Lieblingsprodukte,
    kein Alter, Gewicht oder Beruf. Die Lieblingsliste entsteht nur auf dem Gerät des Nutzers (D.einstellungen.lieblinge).
@@ -65,10 +65,19 @@ function dinoProdukt() {
   // mit eigenem Stückgewicht: das zuletzt dafür gewählte Produkt; sonst eins mit Stückangabe; sonst das erste
   const gew = nicoEinst().nugget_lb; return kand.find(k => k.l.id === gew) || kand.find(k => k.st) || kand[0] || null;
 }
+/* 2.38 (E1): Das Meter läuft sofort. Ohne Stückangabe und ohne selbst gewogenes Stückgewicht gilt ein geschätztes Referenz-Stückgewicht
+   (immer mit „≈“ und „geschätzt“ gekennzeichnet). Grundlage: Händlerangabe „mind. 9 Stück“ je 400-g-Packung (Jack's Farm Hähnchen-Knusperdinos,
+   Aldi-Nord-Produktseite, abgerufen 02.12.2026) → höchstens ≈ 44 g je Stück. Ist kein Dino-Produkt auf der Liste, rechnet es mit den
+   Nährwerten von ja! Dino & Friends (REWE-Onlineshop, im Katalog). Wiegen („genauer machen“) ersetzt die Schätzung. */
+const REF_NUGGET = { g: 44, produkt: 'prod-ja-dino-friends-haehnchen-400g', beleg: 'Stückgewicht geschätzt: 400 g ÷ „mind. 9 Stück“ (Jack’s Farm, Aldi-Nord-Produktseite, 02.12.2026) – Obergrenze, nicht gewogen' };
 function dinoNugget() {
-  const d = dinoProdukt(); if (!d) return null; const ne = nicoEinst(); const eigenG = Number(ne.nugget_g) > 0 && (!ne.nugget_lb || ne.nugget_lb === d.l.id) ? Number(ne.nugget_g) : null;
-  const g = eigenG || (d.st && d.st.menge); if (!g) return null;
-  return { quelle: `${d.q.name}${eigenG ? ', Stückgewicht selbst gewogen' : ', Stückangabe laut Packung'}`, g, kcal: d.q.naehr.kcal * g / 100, protein: d.q.naehr.protein * g / 100, eigen: true };
+  const d = dinoProdukt(); const ne = nicoEinst();
+  if (d) { const eigenG = Number(ne.nugget_g) > 0 && (!ne.nugget_lb || ne.nugget_lb === d.l.id) ? Number(ne.nugget_g) : null;
+    const g = eigenG || (d.st && d.st.menge);
+    if (g) return { quelle: `${d.q.name}${eigenG ? ', Stückgewicht selbst gewogen' : ', Stückangabe laut Packung'}`, g, kcal: d.q.naehr.kcal * g / 100, protein: d.q.naehr.protein * g / 100, eigen: true };
+    return { quelle: `${d.q.name} (Etikettwerte) · ${REF_NUGGET.beleg}`, g: REF_NUGGET.g, kcal: d.q.naehr.kcal * REF_NUGGET.g / 100, protein: d.q.naehr.protein * REF_NUGGET.g / 100, geschaetzt: true }; }
+  const p = typeof PRODUKT === 'function' ? PRODUKT(REF_NUGGET.produkt) : null; if (!p || !p.naehr || p.naehr.protein == null || p.naehr.kcal == null) return null;
+  return { quelle: `Referenz-Nugget: ${markeName(p)} (Nährwerte REWE-Onlineshop) · ${REF_NUGGET.beleg}`, g: REF_NUGGET.g, kcal: p.naehr.kcal * REF_NUGGET.g / 100, protein: p.naehr.protein * REF_NUGGET.g / 100, geschaetzt: true, referenz: true };
 }
 function inNuggets(gProtein) { const d = dinoNugget(); return d && d.protein > 0 ? gProtein / d.protein : null; }
 
@@ -228,7 +237,10 @@ function nicoVorlagen() {
     out.push(basis); const b = bausteinFinden('haehnchen'); if (b) { const e2 = b.mk(b.g); if (e2) { delete e2.id; delete e2.datum; delete e2.zeit; e2.mahlzeit = 'mittag'; out.push(Object.assign({}, basis, { id: 'nv-salat-auf', name: `Salat mit Dressing + ${b.text}`, eintraege: [...ee, e2], aufgewertet: true, braucht: [['heissluftfritteuse', 'backofen', 'pfanne']] })); } } }
   lieblinge().filter(l => !werteFehlen(l) && l.kat !== 'salat' && l.kat !== 'saucen' && !SAUCE_RE.test(l.name)).forEach(l => {
     const pors = lieblingPortionen(l); const slots = NICO_SLOTS[l.kat] || ['snack'];
-    pors.slice(0, 2).forEach((por, pi) => { const e = lieblingEintrag(l, por.g); if (!e) return; delete e.id; delete e.datum; delete e.zeit; e.mahlzeit = slots[0]; e.portion_name = por.name;
+    pors.slice(0, 2).forEach((por, pi) => { const e = lieblingEintrag(l, por.g); if (!e) return;
+      // E2: ein reines Getränk unter 150 kcal ist allein keine Mahlzeit (z. B. Tomatensaft 100 ml) – nicht für „Woche füllen“
+      if ((l.kat === 'getraenke' || l.einheit === 'ml') && !(Number(e.naehr && e.naehr.kcal) >= 150)) return;
+      delete e.id; delete e.datum; delete e.zeit; e.mahlzeit = slots[0]; e.portion_name = por.name;
       const basis = { id: `nv-${l.id}-${pi}`, gruppe: l.id, name: `${kurzName(l)} · ${por.name}`, slot: slots[0], slots, eintraege: [e], version: 1, nico: true, braucht: lbBraucht(l), kuehl: lbKuehl(l), mitnehmen: true, menge_fest: true };
       out.push(basis);
       // aufgewertete Variante (Hauptmahlzeiten): + erster passender Baustein
@@ -247,7 +259,11 @@ function nicoKapazitaetHtml(vs) {
   const schafft = t.every(z => z.ok !== false && !z.hinweis);
   const slots = vs.fuenf ? ['fruehstueck', 'vormittag', 'mittag', 'nachmittag', 'abend'] : ['fruehstueck', 'mittag', 'abend', 'snack'];
   const leer = slots.filter(s => t.filter(z => z.vorlagen.some(v => v.slot === s)).length < t.length / 2);
-  const leerText = leer.length ? ` Es fehlen ${leer.map(s => SLOT_NAME[s]).join(' und ')}.` : '';
+  // E3: richtige Einzahl/Mehrzahl – „Es fehlt ein Snack“, „Es fehlen Frühstück und Snacks“
+  const EINZ = { fruehstueck: 'das Frühstück', vormittag: 'ein Snack am Vormittag', mittag: 'das Mittagessen', nachmittag: 'ein Snack am Nachmittag', abend: 'das Abendessen', snack: 'ein Snack' };
+  const MEHR = { fruehstueck: 'Frühstück', vormittag: 'Snacks am Vormittag', mittag: 'Mittagessen', nachmittag: 'Snacks am Nachmittag', abend: 'Abendessen', snack: 'Snacks' };
+  const liste = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1] : l[0];
+  const leerText = leer.length === 1 ? ` Es fehlt ${EINZ[leer[0]] || SLOT_NAME[leer[0]]}.` : leer.length ? ` Es fehlen ${liste(leer.map(s => MEHR[s] || SLOT_NAME[s]))}.` : '';
   return `<div class="hinweis klein nico-kapazitaet"><p style="margin:0">${schafft ? `Mit deiner Liste klappt das Ziel (${zahlDE(vs.K0)} kcal / ${zahlDE(vs.P0)} g Protein).` : `Mit deiner Liste kommst du auf etwa <b>${r(k, 50).replace(/(\d)(\d{3})/g, '$1.$2')} kcal</b> und <b>${r(p, 5)} g Protein</b> am Tag. Ziel: ${zahlDE(vs.K0)} kcal / ${zahlDE(vs.P0)} g.${leerText}`}</p>
     ${schafft ? '' : `<div class="knopfreihe" style="margin:6px 0 0"><button type="button" class="klein" data-a="nico-ergaenzen">${nicoErgaenzenOffen ? 'Vorschläge ausblenden' : 'Liste ergänzen'}</button></div>${nicoErgaenzenOffen ? `<p class="leise klein" style="margin:6px 0 4px">Passend für ${esc((leer.length ? leer : ['fruehstueck', 'snack']).map(s => SLOT_NAME[s]).join(' / '))} – antippen setzt es auf deine Liste, nichts wird automatisch hinzugefügt:</p><div class="chips-wrap lb-chips">${ergaenzKandidaten().map(x => `<button class="filterchip" data-a="lb-toggle" data-v="${esc(x.art + ':' + x.ref)}" data-n="${esc(x.name)}" aria-pressed="false">+ ${esc(x.kurz)}</button>`).join('') || '<span class="leise">Keine passenden Katalogprodukte gefunden.</span>'}</div>` : ''}`}</div>`;
 }
@@ -279,7 +295,7 @@ function neuProbierenHtml() {
 }
 
 /* ---------- Heute im Modus ---------- */
-function nicoHeuteHtml(tag, s, sp, ziele) {
+function nicoHeuteHtml(tag, s, sp, ziele, o) {
   const zp = ziele && Number(ziele.protein) > 0 ? Number(ziele.protein) : null, zk = ziele && Number(ziele.kcal) > 0 ? Number(ziele.kcal) : null;
   const p = s.protein || 0, k = s.kcal || 0; const ne = nicoEinst();
   // Dino-Nugget-Meter (Protein und kcal in Nuggets) – nur positiv, Tippen zeigt die Rechnung
@@ -289,12 +305,10 @@ function nicoHeuteHtml(tag, s, sp, ziele) {
     meter = `<section class="karte dino-meter" aria-label="Dino-Nugget-Meter"><button type="button" class="dm-kopf" data-a="dino-rechnung" aria-expanded="${!!ne.rechnung_offen}">
       <span class="dm-zahl">≈ ${zahlDE(nP, nP < 10 ? 1 : 0)}</span><span class="dm-text">Dino-Nuggets Protein heute${rest != null ? (rest > 0 ? ` · noch ${zahlDE(rest)} bis zum Ziel` : ' · Ziel erreicht') : ''}${nK != null ? `<br><span class="leise klein">Kalorien ≈ ${zahlDE(nK, 0)} Dino-Nuggets</span>` : ''}</span></button>
       <div class="dm-reihe" aria-hidden="true">${Array.from({ length: max }, (_, i) => NUGGET_MINI(i < voll)).join('')}</div>
-      ${ne.rechnung_offen ? `<p class="leise klein dm-rechnung">1 Dino-Nugget ≈ ${zahlDE(d.g, 0)} g mit ${zahlDE(d.protein, 1)} g Protein und ${zahlDE(d.kcal, 0)} kcal (${esc(d.quelle)}). <button type="button" class="klein still" data-a="dino-gewicht-neu">Stückgewicht ändern</button> Heute ${zahlDE(p, 1)} g Protein ÷ ${zahlDE(d.protein, 1)} g ≈ ${zahlDE(nP, 1)} Nuggets${zp ? `; Ziel ${zahlDE(zp)} g ≈ ${zahlDE(nZ, 0)} Nuggets` : ''}; ${zahlDE(k)} kcal ÷ ${zahlDE(d.kcal, 0)} kcal ≈ ${zahlDE(nK || 0, 0)} Nuggets.</p>` : ''}</section>`; }
-  // Meter noch nicht einrichtbar: freundlich erklären, wie (Dino-Produkt auf die Liste bzw. 10 Stück wiegen)
-  if (spassAn() && (!d || ne.gewicht_neu)) { const dp = dinoProdukt();
-    meter = `<section class="karte dino-meter" aria-label="Dino-Nugget-Meter">${DINO_SVG('dm-logo')}<p class="klein" style="margin:4px 0 0"><b>Dino-Nugget-Meter</b> – ${dp
-      ? `wie schwer ist ein Nugget von „${esc(kurztitel(dp.q.name))}“? 10 Stück auf die Küchenwaage, Gewicht ÷ 10:</p><form id="dino-gewicht" class="zeile" style="margin-top:6px"><label class="feld"><span>1 Nugget wiegt</span><input name="g" type="text" inputmode="decimal" value="${esc(ne.nugget_g || '')}" placeholder="Gramm" style="width:5em"></label><span style="align-self:end;padding-bottom:10px">g</span><button type="submit" style="align-self:end">Speichern</button></form>`
-      : `setz deine Dino-Nuggets auf die <a href="#/lieblinge">Lieblingsliste</a> (Fertiggerichte & TK). Dann zählt die App dein Protein in Nuggets.</p>`}</section>`; }
+      ${ne.rechnung_offen ? `<p class="leise klein dm-rechnung">1 Dino-Nugget ≈ ${zahlDE(d.g, 0)} g mit ${zahlDE(d.protein, 1)} g Protein und ${zahlDE(d.kcal, 0)} kcal (${esc(d.quelle)}). Heute ${zahlDE(p, 1)} g Protein ÷ ${zahlDE(d.protein, 1)} g ≈ ${zahlDE(nP, 1)} Nuggets${zp ? `; Ziel ${zahlDE(zp)} g ≈ ${zahlDE(nZ, 0)} Nuggets` : ''}; ${zahlDE(k)} kcal ÷ ${zahlDE(d.kcal, 0)} kcal ≈ ${zahlDE(nK || 0, 0)} Nuggets. ${dinoProdukt() ? `<button type="button" class="klein still" data-a="dino-gewicht-neu">${d.geschaetzt ? 'genauer machen (10 Stück wiegen)' : 'Stückgewicht ändern'}</button>` : `<a href="#/lieblinge">Deine Dino-Nuggets auf die Liste setzen</a> – dann rechnet es mit deren Etikett.`}</p>` : ''}
+      ${ne.gewicht_neu && dinoProdukt() ? `<form id="dino-gewicht" class="zeile" style="margin-top:6px"><label class="feld"><span>1 Nugget von „${esc(kurztitel(dinoProdukt().q.name))}“ wiegt (10 Stück wiegen, ÷ 10)</span><input name="g" type="text" inputmode="decimal" value="${esc(ne.nugget_g || '')}" placeholder="Gramm" style="width:5em"></label><span style="align-self:end;padding-bottom:10px">g</span><button type="submit" style="align-self:end">Speichern</button></form>` : ''}</section>`; }
+  // Kein Dino-Produkt und kein Referenzwert verfügbar (z. B. Katalog unvollständig): erklären, wie es geht
+  if (spassAn() && !d) meter = `<section class="karte dino-meter" aria-label="Dino-Nugget-Meter">${DINO_SVG('dm-logo')}<p class="klein" style="margin:4px 0 0"><b>Dino-Nugget-Meter</b> – setz deine Dino-Nuggets auf die <a href="#/lieblinge">Lieblingsliste</a> (Fertiggerichte & TK). Dann zählt die App dein Protein in Nuggets.</p></section>`;
   // Bandbreite statt Punktlandung: Protein als Haupt-Zahl, kcal als Bereich (±10 % um das Ziel)
   const bereich = zk ? { von: Math.round(zk * 0.9 / 50) * 50, bis: Math.round(zk * 1.1 / 50) * 50 } : null;
   const lage = !bereich ? '' : k < bereich.von ? nt('bereich_drunter', zahlDE(bereich.von - k)) : k > bereich.bis ? nt('bereich_drueber') : nt('bereich_gruen');
@@ -313,6 +327,8 @@ function nicoHeuteHtml(tag, s, sp, ziele) {
   const ort = orteAn() ? `<div class="segment nico-ort" role="group" aria-label="Wo bist du heute?">${['unterkunft', 'zuhause'].map(o => `<button type="button" data-a="ort-heute" data-v="${o}" aria-pressed="${ortAm(tag) === o}">${ORT_NAME[o]}</button>`).join('')}</div>` : '';
   const arzt = !ne.arzt_ok ? `<section class="karte heute-gestern" aria-label="Hinweis"><p class="klein" style="margin:0">Wenn du merkst, dass du abnimmst oder oft schlapp bist, sprich mit deinem Hausarzt.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="nico-arzt-ok">Verstanden</button></div></section>` : '';
   if (zp && p >= zp && spassAn() && ne.feier_datum !== tag) setTimeout(() => nicoFeier(tag), 300);
+  // 2.38: Heute setzt die Teile in fester Reihenfolge: Ort, Dino-Meter, Bilanz | nächste Mahlzeit, Training | Aufwerten, Knöpfe, Neues, Hinweis
+  if (o && o.teile) return { oben: `${ort}${meter}${ziel}`, unten: `${aufwertenHtml()}${tipp}${neuProbierenHtml()}${arzt}` };
   return `${ort}${meter}${ziel}${aufwertenHtml()}${tipp}${neuProbierenHtml()}${arzt}`;
 }
 // A1: KH und Fett immer sichtbar (auch ohne Spaß-Elemente): „KH 105 / 375 g · noch 270 g“

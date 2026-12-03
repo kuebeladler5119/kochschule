@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612021957 */
+/* Fitomat-Build 202612030817 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -511,9 +511,9 @@ function eigenerEintrag(l, gramm) {
 function planRestHtml(s, sp, ziele, tag) {
   const zk = ziele && ziele.kcal ? Number(ziele.kcal) : null, zp = ziele && ziele.protein ? Number(ziele.protein) : null;
   const gk = s.kcal + sp.kcal, gp = s.protein + sp.protein;
-  return `<div class="plan-rest"><p class="klein" style="margin:0"><b>Noch geplant:</b> ${zahlDE(sp.kcal)} kcal · ${zahlDE(sp.protein)} g Protein (${sp.eintraege} ${sp.eintraege === 1 ? 'Eintrag' : 'Einträge'}).
-    Mit Plan: <b>${zahlDE(gk)}${zk ? ' / ' + zahlDE(zk) : ''} kcal</b> · <b>${zahlDE(gp)}${zp ? ' / ' + zahlDE(zp) : ''} g Protein</b>${zp && gp < zp ? ` <span class="chip warn">${zahlDE(zp - gp)} g Protein fehlen im Plan</span>` : ''}</p>
-    <div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="tb-tag-gegessen" data-v="${esc(tag)}">${ico('haken', 'klein')} Alles Geplante als gegessen bestätigen</button></div></div>`;
+  // 2.38: kompakt – geplant (noch nicht bestätigt) und Tagessumme mit Plan gegen das Ziel
+  return `<div class="plan-rest"><p class="klein" style="margin:0"><b>Geplant:</b> ${zahlDE(sp.kcal)} kcal · ${zahlDE(sp.protein)} g Protein – unbestätigt · mit Plan <b>${zahlDE(gk)}${zk ? ' / ' + zahlDE(zk) : ''} kcal</b> · <b>${zahlDE(gp)}${zp ? ' / ' + zahlDE(zp) : ''} g</b>${zp && gp < zp ? ` <span class="chip warn">${zahlDE(zp - gp)} g Protein fehlen im Plan</span>` : ''}</p>
+    <div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="tb-tag-gegessen" data-v="${esc(tag)}" title="${sp.eintraege} ${sp.eintraege === 1 ? 'Eintrag' : 'Einträge'}">${ico('haken', 'klein')} Alles Geplante als gegessen bestätigen</button></div></div>`;
 }
 /* Wochenübersicht: heute + 6 Tage. Vergangenes/heute = gegessen (+ Rest-Plan), Zukunft = Plan */
 function wochenPlanHtml(ziele) {
@@ -522,14 +522,14 @@ function wochenPlanHtml(ziele) {
   const zeilen = tage.map(t => { const g = tagWerte(t), p = tagWerte(t, 'plan'); const k = g.kcal + p.kcal, pr = g.protein + p.protein; const leer = !g.eintraege && !p.eintraege;
     const name = t === heute() ? 'Heute' : new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
     const pAnteil = zp ? Math.min(100, Math.round(pr / zp * 100)) : 0;
-    return `<tr class="${t === tbDatum ? 'aktiv' : ''}"><th><a href="#/tagebuch/${t}">${esc(name)}</a></th>
+    return `<tr class="${t === tbDatum ? 'aktiv' : ''}" data-tag-zeile="${t}"><th><a href="#/tagebuch/${t}">${esc(name)}</a></th>
       <td>${leer ? '<span class="leise">–</span>' : `${zahlDE(k)}${zk ? `<small class="leise"> / ${zahlDE(zk)}</small>` : ''}`}</td>
       <td>${leer ? '<span class="leise">–</span>' : `${zahlDE(pr)}${zp ? `<small class="leise"> / ${zahlDE(zp)}</small>` : ''}`}${zp && !leer ? `<span class="spur mini" aria-hidden="true"><i style="width:${pAnteil}%"></i></span>` : ''}</td>
       <td class="klein">${leer || typeof tagKosten !== 'function' ? '<span class="leise">–</span>' : kostenText(tagKosten(t))}</td>
-      <td class="klein">${leer ? `<a href="#/tagebuch/${t}">planen</a>` : p.eintraege ? `<span class="chip plan">${p.eintraege} geplant</span>` : '<span class="chip ok">erfasst</span>'}</td></tr>`; }).join('');
-  return `<h2>Diese Woche planen</h2>
-  <p class="leise klein" style="margin-top:-4px">Kalorien und Protein je Tag – gegessen plus geplant. Tipp: Einen fertigen Tag mit „Ganzen Tag auf andere Tage übertragen“ auf die Woche kopieren, dann pro Tag anpassen.</p>
-  <div class="tabelle-wrap"><table class="verlauf-tabelle wochenplan-tabelle"><thead><tr><th>Tag</th><th>kcal</th><th>Protein g</th><th>€</th><th></th></tr></thead><tbody>${zeilen}</tbody></table></div>`;
+      <td class="klein wp-status">${leer ? `<a href="#/tagebuch/${t}">leer</a>` : p.eintraege ? `<span class="chip plan" title="${p.eintraege} geplante Einträge">geplant</span>` : '<span class="chip ok">gegessen</span>'}</td></tr>`; }).join('');
+  return `<h2>Diese Woche</h2>
+  <p class="leise klein" style="margin-top:-4px">Gegessen + geplant je Tag · Tag antippen öffnet ihn im Tagebuch</p>
+  <div class="tabelle-wrap"><table class="verlauf-tabelle wochenplan-tabelle"><thead><tr><th>Tag</th><th>kcal</th><th>Prot. (g)</th><th>€</th><th><span class="sr-only">Status</span></th></tr></thead><tbody>${zeilen}</tbody></table></div>`;
 }
 // 2.33: Tagebuch-Bilanz wie auf „Heute“ (ein Ring kcal + Proteinbalken); alte Kachel-Bilanz bleibt als Rückfall
 const tbBilanz = (s, ziele) => typeof heuteBilanzHtml === 'function' ? heuteBilanzHtml(s, { eintraege: 0 }, ziele, { tagebuch: true }) : bilanzHtml(s, ziele);
@@ -545,22 +545,25 @@ function vTagebuch2(datum) {
     return `<div class="zeile2"><span>${n}</span><span class="spur">${z ? `<i class="${w >= z ? 'voll' : ''}" style="width:${pct}%"></i>` : ''}</span><span class="wert"><b>${zahlDE(w, einh === 'kcal' ? 0 : 1)}</b>${z ? ` / ${zahlDE(z)}` : ''} ${einh}${z && w >= z ? `<span class="ziel-info">${w - z >= (einh === 'kcal' ? 10 : 1) ? zahlDE(w - z, einh === 'kcal' ? 0 : 1) + ' ' + einh + ' über dem eingestellten Ziel' : 'eingestelltes Ziel erreicht'}</span>` : z ? `<span class="ziel-info">noch ${zahlDE(z - w, einh === 'kcal' ? 0 : 1)} ${einh} bis zum eingestellten Ziel</span>` : ''}${s.fehlend[k] ? ` <span class="chip warn" title="${s.fehlend[k]} Einträge ohne Wert">${s.fehlend[k]}× ?</span>` : ''}</span></div>`; };
   const rest = D.restportionen.filter(p => p.portionen > 0);
   const haeufig = Object.values(D.tagebuch.filter(istGegessen).reduce((acc, e) => { const k = (e.rezept || e.zutat || e.lebensmittel || e.titel) + '|' + (e.portionen || e.gramm); acc[k] = acc[k] || { e, n: 0 }; acc[k].n++; return acc; }, {})).sort((a, b) => b.n - a.n).slice(0, 6);
-  const tage7 = [...Array(7)].map((_, i) => plusTage(tag > heute() ? heute() : tag, i - 6));
-  const w7 = tage7.map(t => ({ t, s: tagWerte(t), voll: ((D.tage || {})[t] || {}).vollstaendig }));
-  const mitDaten = w7.filter(x => x.s.eintraege); const maxK = Math.max(1, ...w7.map(x => x.s.kcal), ziele && ziele.kcal ? Number(ziele.kcal) : 0);
-  const mk = tagMikro(tag);
+  // 2.38: Tagebuch zeigt nur den gewählten Tag. Grundlage/Vollständigkeit und „Ganzen Tag übertragen“ im „…“-Menü am Tageskopf;
+  // „Essen hinzufügen“ ist aufklappbar (offen, solange der Tag leer ist oder gesucht wird). Woche, Woche füllen, Auswertung → „Planen“.
+  const addOffen = tbAddOffen === tag || !ein.length || !!tbSuche || (typeof tbKorb !== 'undefined' && arr(tbKorb).length > 0);
+  const tagMenue = aktionsMenue('Weitere Aktionen für diesen Tag', [
+    ein.length ? { a: 'tb-kopie-vorschau', v: '', text: 'Ganzen Tag auf andere Tage übertragen …' } : null,
+    zukunft ? null : { a: 'tb-voll-umschalten', v: tag, text: info.vollstaendig ? 'Markierung „vollständig“ entfernen' : 'Tag als vollständig protokolliert markieren' },
+    { a: 'tb-grundlage', v: tag, text: tbGrundlage ? 'Grundlage ausblenden' : 'Grundlage und Vollständigkeit' },
+    { a: 'tb-zu-planen', v: tag, text: 'Woche planen und auswerten' }]);
   return `<div class="tagnav"><button class="klein" data-a="tb-tag" data-v="-1" aria-label="Vortag">${ico('zurueck', 'klein')}</button>
-    <strong>${tag === heute() ? 'Heute' : tag === plusTage(heute(), 1) ? 'Morgen · ' + datumDE(tag) : datumDE(tag)}${zukunft ? ' <span class="chip plan">Plan</span>' : ''}</strong>
-    <button class="klein" data-a="tb-tag" data-v="1" aria-label="Nächster Tag" ${tag >= grenze ? 'disabled' : ''}>${ico('weiter', 'klein')}</button></div>
+    <strong>${tag === heute() ? 'Heute' : tag === plusTage(heute(), 1) ? 'Morgen · ' + datumDE(tag) : datumDE(tag)}${zukunft ? ' <span class="chip plan">Plan</span>' : ''}${info.vollstaendig ? ' <span class="chip ok" title="Tag vollständig protokolliert">vollständig</span>' : ''}</strong>
+    <span class="tagnav-r"><button class="klein" data-a="tb-tag" data-v="1" aria-label="Nächster Tag" ${tag >= grenze ? 'disabled' : ''}>${ico('weiter', 'klein')}</button>${tagMenue}</span></div>
   ${tag !== heute() ? `<p class="tagnav-heute"><button class="still klein" data-a="tb-heute">Zurück zu heute</button></p>` : ''}
   ${tag === heute() ? trainingRueckfrageHtml(true) : ''}
   <div class="flaeche tb-kompakt${zukunft ? ' ist-plan' : ''}">${zukunft ? `<p class="plan-kopf">${ico('uhr', 'klein')} Geplant – zählt erst, wenn du es am Tag als gegessen bestätigst.</p>${tbBilanz(sp, ziele)}` : tbBilanz(s, ziele)}
     ${!zukunft && sp.eintraege ? planRestHtml(s, sp, ziele, tag) : ''}
-    ${tag >= heute() && typeof wasFehltHtml === 'function' ? wasFehltHtml(tag, zukunft ? { kcal: 0, protein: 0 } : s, sp, ziele) : ''}
-    <details class="klein"><summary class="leise">Grundlage und Vollständigkeit</summary><p class="leise klein" style="margin:4px 0">Laut protokollierten Einträgen (${s.eintraege}). ${ziele ? `Ziele: ${esc(ziele.herkunft)}.` : '<a href="#/ziele">Ziele festlegen</a> (optional).'} Fehlende Einträge heißen nicht, dass nichts gegessen wurde.</p></details>
-    ${zukunft ? '' : `<label style="margin-top:6px"><input type="checkbox" data-a="tb-vollstaendig" ${info.vollstaendig ? 'checked' : ''}> Tag vollständig protokolliert</label>`}</div>
-  <h2>${zukunft ? 'Plan' : 'Einträge'}</h2>${ein.length ? `<p style="margin-top:-4px"><button class="still klein" data-a="tb-kopie-vorschau" data-v="">${ico('plus', 'klein')} Ganzen Tag auf andere Tage übertragen …</button></p>` : ''}${kopierVorschauHtml(ein)}${eintraegeHtml(ein, tag)}
-  <h2 id="tb-hinzufuegen">${zukunft ? `Essen für ${datumDE(tag)} planen` : 'Essen hinzufügen'}</h2>
+    ${tbGrundlage ? `<p class="leise klein tb-grundlage" style="margin:6px 0 0">Laut protokollierten Einträgen (${s.eintraege}). ${ziele ? `Ziele: ${esc(ziele.herkunft)}.` : '<a href="#/ziele">Ziele festlegen</a> (optional).'} Fehlende Einträge heißen nicht, dass nichts gegessen wurde.${zukunft ? '' : ` <label style="margin-top:6px"><input type="checkbox" data-a="tb-vollstaendig" ${info.vollstaendig ? 'checked' : ''}> Tag vollständig protokolliert</label>`}</p>` : ''}</div>
+  ${tag >= heute() && typeof wasFehltHtml === 'function' ? (w => w ? `<details class="tb-fehlt"><summary>Was fehlt noch?</summary>${w}</details>` : '')(wasFehltHtml(tag, zukunft ? { kcal: 0, protein: 0 } : s, sp, ziele)) : ''}
+  <h2 class="sr-only">${zukunft ? 'Plan' : 'Mahlzeiten'}</h2>${kopierVorschauHtml(ein)}${eintraegeHtml(ein, tag)}
+  <details class="tb-add" id="tb-add"${addOffen ? ' open' : ''}><summary><h2 id="tb-hinzufuegen">${zukunft ? `Essen für ${datumDE(tag)} planen` : 'Essen hinzufügen'}</h2></summary>
   ${tag === heute() ? `<label class="klein heute-planen"><input type="checkbox" data-a="tb-heute-planen" ${heutePlanenAn(D) ? 'checked' : ''}> Heute planen – Neues wird als geplant eingetragen und zählt erst nach „✓ gegessen“</label>` : ''}
   <div class="zeile"><label class="such-feld" style="flex:1 1 220px"><span class="sr-only">Suchen: Lebensmittel, Marke, Barcode, Rezept</span>${ico('suche', 'klein')}<input id="tb-suche" type="search" enterkeyhint="search" value="${esc(tbSuche)}" placeholder="Lebensmittel, Marke, Barcode oder Rezept" autocomplete="off"></label><button class="klein scan-knopf" data-a="scan-start" aria-label="Barcode mit der Kamera scannen">📷 Scannen</button></div>
   ${slotWahlHtml()}
@@ -573,15 +576,33 @@ function vTagebuch2(datum) {
   ${haeufig.length ? `<h4>Häufig gegessen</h4><div class="schnellwahl">${haeufig.map(({ e }) => `<button class="klein" data-a="tb-kopie" data-v="${esc(e.id)}">${esc(kurztitel(e.titel))} · ${e.einheit === 'Portion' ? zahlDE(e.portionen, 1) + ' P.' : zahlDE(e.gramm) + ' ' + esc(e.einheit || 'g')}</button>`).join('')}</div>` : ''}
   ${schnellwahlHtml()}
   <details class="klein"><summary>Freier Eintrag oder eigenes Lebensmittel anlegen</summary>${tbFormulare()}</details>
+  </details>
+  <div class="aktionsleiste tb-leiste"><button class="haupt gross-plus" data-a="tb-fokus">${ico('plus')} ${zukunft ? 'Essen planen' : heutePlanenAn(D) && tag === heute() ? 'Essen für heute planen' : 'Essen hinzufügen'}</button></div>`;
+}
+let tbAddOffen = null, tbGrundlage = false;   // 2.38: „Essen hinzufügen“ für diesen Tag offen? Grundlage eingeblendet?
+document.addEventListener('click', ev => { const z = ev.target.closest('tr[data-tag-zeile]'); if (!z || ev.target.closest('a, button')) return; location.hash = '#/tagebuch/' + z.dataset.tagZeile; });
+document.addEventListener('toggle', ev => { if (ev.target.id === 'tb-add') tbAddOffen = ev.target.open ? tbDatum : null; }, true);
+/* ---------- 2.38 Planen: Woche (7 Zeilen), Woche füllen, Kochplan/Gerichte, Auswertung (zugeklappt) ---------- */
+function letzte7Html(tag) {
+  const ziele = aktuelleZiele(); const tage7 = [...Array(7)].map((_, i) => plusTage(tag > heute() ? heute() : tag, i - 6));
+  const w7 = tage7.map(t => ({ t, s: tagWerte(t), voll: ((D.tage || {})[t] || {}).vollstaendig }));
+  const mitDaten = w7.filter(x => x.s.eintraege); const maxK = Math.max(1, ...w7.map(x => x.s.kcal), ziele && ziele.kcal ? Number(ziele.kcal) : 0);
+  return `<h3>Letzte 7 Tage</h3>
+  <div class="woche" role="img" aria-label="Energie der letzten 7 Tage">${w7.map(x => `<div><i class="${x.voll ? '' : 'unv'}" style="height:${Math.round(x.s.kcal / maxK * 100)}%" title="${datumDE(x.t)}: ${zahlDE(x.s.kcal)} kcal${x.voll ? '' : ' (nicht als vollständig markiert)'}"></i>${new Date(x.t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short' })}</div>`).join('')}</div>
+  <p class="leise klein">${mitDaten.length ? `Ø ${zahlDE(mitDaten.reduce((a, x) => a + x.s.kcal, 0) / mitDaten.length)} kcal · ${zahlDE(mitDaten.reduce((a, x) => a + x.s.protein, 0) / mitDaten.length)} g Protein an ${mitDaten.length} Tagen mit Einträgen (davon ${w7.filter(x => x.voll && x.s.eintraege).length} als vollständig markiert). Schraffiert = nicht als vollständig markiert.` : 'Noch keine Einträge in diesen 7 Tagen.'}</p>`;
+}
+function vPlanen() {
+  const ziele = aktuelleZiele(); const tag = tbDatum && tbDatum <= heute() ? tbDatum : heute(); const nAusw = D.auswahl.length;
+  return `<h1>Planen</h1>
   ${wochenPlanHtml(ziele)}
   ${typeof wocheFuellenHtml === 'function' ? wocheFuellenHtml() : ''}
-  <h2>Letzte 7 Tage</h2>
-  <div class="woche" role="img" aria-label="Energie der letzten 7 Tage">${w7.map(x => `<div><i class="${x.voll ? '' : 'unv'}" style="height:${Math.round(x.s.kcal / maxK * 100)}%" title="${datumDE(x.t)}: ${zahlDE(x.s.kcal)} kcal${x.voll ? '' : ' (nicht als vollständig markiert)'}"></i>${new Date(x.t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short' })}</div>`).join('')}</div>
-  <p class="leise klein">${mitDaten.length ? `Ø ${zahlDE(mitDaten.reduce((a, x) => a + x.s.kcal, 0) / mitDaten.length)} kcal · ${zahlDE(mitDaten.reduce((a, x) => a + x.s.protein, 0) / mitDaten.length)} g Protein an ${mitDaten.length} Tagen mit Einträgen (davon ${w7.filter(x => x.voll && x.s.eintraege).length} als vollständig markiert). Schraffiert = nicht als vollständig markiert.` : 'Noch keine Einträge in diesen 7 Tagen.'}</p>
-  <details class="flaeche"><summary><b>Auswertung über mehrere Tage</b> <span class="leise klein">– 7, 14 oder 30 Tage</span></summary>${auswertungHtml(tag)}</details>
-  <details class="flaeche"><summary><b>Mikronährstoffe</b> <span class="leise klein">– protokolliert, Referenzwert, Abdeckung</span></summary>
-    ${mikroHtml(tag)}</details>
-  <div class="aktionsleiste tb-leiste"><button class="haupt gross-plus" data-a="tb-fokus">${ico('plus')} ${zukunft ? 'Essen planen' : heutePlanenAn(D) && tag === heute() ? 'Essen für heute planen' : 'Essen hinzufügen'}</button></div>`;
+  <section class="karte planen-kochen" aria-label="Kochen für mehrere Tage"><h2 class="karte-titel">Kochen für mehrere Tage</h2>
+    <a class="ek-weiter" href="#/auswahl"><span><b>Gerichte</b>${nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}<br><span class="leise klein">Rezepte für „jetzt“ und „vorkochen“ – landen in der Einkaufsliste</span></span>${ico('weiter', 'klein')}</a>
+    <a class="ek-weiter" href="#/planung"><span><b>Mehrere Tage planen</b><br><span class="leise klein">Gerichte, Kochtermine und Portionen vorschlagen lassen</span></span>${ico('weiter', 'klein')}</a></section>
+  <details class="flaeche planen-auswertung"><summary><b>Auswertung</b> <span class="leise klein">– letzte 7 Tage, mehrere Tage, Mikronährstoffe</span></summary>
+    ${letzte7Html(tag)}
+    <h3>Auswertung über mehrere Tage</h3>${auswertungHtml(tag)}
+    <h3>Mikronährstoffe <span class="leise klein">– ${tag === heute() ? 'heute' : esc(datumDE(tag))}: protokolliert, Referenzwert, Abdeckung</span></h3>${mikroHtml(tag)}</details>`;
 }
 /* Häufige Suchen ohne allgemeinen BLS-Eintrag → verwandte Einträge als Hinweis (bewusst keine Gleichsetzung) */
 const TB_VERWANDT = { skyr: ['Magerquark', 'Joghurt, fettarm', 'Hüttenkäse'], proteinriegel: ['Müsliriegel'], proteinpudding: ['Joghurt, fettarm'], 'griechischer joghurt': ['Joghurt, fettarm'], tofu: [], seitan: [], wrap: ['Weizentortilla'], toast: ['Toastbrot'], semmel: ['Brötchen'], schrippe: ['Brötchen'], bratkartoffeln: ['Kartoffeln, gekocht'], pommes: ['Pommes frites, aus dem Ofen'], cappuccino: ['Kaffee', 'Fettarme Milch'], latte: ['Kaffee', 'Fettarme Milch'], energy: ['Cola'] };
@@ -745,6 +766,9 @@ document.addEventListener('click', ev => {
       const ids = D.tagebuch.filter(e => e.datum === tag && e.geplant && (a === 'tb-tag-gegessen' || eintragSlot(e) === v)).map(e => e.id); if (!ids.length) return;
       aendere(`${ids.length} ${ids.length === 1 ? 'geplanter Eintrag' : 'geplante Einträge'} als gegessen bestätigt`, d => { d.tagebuch.forEach(e => { if (ids.includes(e.id)) { delete e.geplant; e.gegessen_am = new Date().toISOString(); } }); }); break; }
     case 'tb-vollstaendig': aendere(null, d => { d.tage = d.tage || {}; d.tage[tbDatum] = Object.assign({}, d.tage[tbDatum], { vollstaendig: b.checked }); }); break;
+    case 'tb-voll-umschalten': { const t = v || tbDatum; const an = !(((D.tage || {})[t] || {}).vollstaendig); aendere(an ? 'Tag als vollständig protokolliert markiert' : 'Markierung „vollständig“ entfernt', d => { d.tage = d.tage || {}; d.tage[t] = Object.assign({}, d.tage[t], { vollstaendig: an }); }); break; }
+    case 'tb-grundlage': tbGrundlage = !tbGrundlage; route(); break;
+    case 'tb-zu-planen': location.hash = '#/planen'; break;
     case 'tb-rezept': { const r = R[v]; aendere(`${kurztitel(r.titel)} eingetragen`, d => d.tagebuch.push(rezeptEintrag(r, Number(b.dataset.p) || 1))); break; }
     case 'tb-lm': { const z = Z[v]; const g = Number(String(($(`[data-gramm="${v}"]`) || {}).value || '').replace(',', '.')); if (!(g > 0)) { toast('Bitte eine Menge größer als 0 eingeben'); return; } const einh = ($(`[data-einheit="${v}"]`) || {}).value || 'g'; aendere(`${z.name} eingetragen`, d => d.tagebuch.push(lebensmittelEintrag(z, g, einh))); break; }
     case 'tb-eigen': { const l = (D.lebensmittel || []).find(x => x.id === v); if (!l) return; const g = Number(String(($(`[data-gramm="${v}"]`) || {}).value || '').replace(',', '.')); if (!(g > 0)) { toast('Bitte eine Menge größer als 0 eingeben'); return; } aendere(`${l.name} eingetragen`, d => d.tagebuch.push(eigenerEintrag(l, g))); break; }

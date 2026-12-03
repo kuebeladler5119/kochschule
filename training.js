@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612021957 */
+/* Fitomat-Build 202612030817 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -21,6 +21,16 @@ function trDaten() {
 const WOCHENTAGE = [['mo', 'Mo'], ['di', 'Di'], ['mi', 'Mi'], ['do', 'Do'], ['fr', 'Fr'], ['sa', 'Sa'], ['so', 'So']];
 const heuteTag = () => ['so', 'mo', 'di', 'mi', 'do', 'fr', 'sa'][new Date().getDay()];
 const PLAN_ART = { historisch: 'historische Vorlage (privat importiert)', eigen: 'eigener Plan', beispiel: 'allgemeines Beispiel' };
+/* 2.38: Anzeigename eines Plans. Eigene Namen bleiben; bei importierten historischen Vorlagen ohne sprechenden Namen
+   wird er aus den Einheiten abgeleitet (z. B. „Push/Pull – 5 Tage“). Nur Anzeige – gespeichert bleibt der Originalname. */
+const PLAN_TYPEN = [['Push', /\bpush\b/i], ['Pull', /\bpull\b/i], ['Beine', /\bbeine?\b|\blegs?\b/i], ['Oberkörper', /oberk(ö|oe)rper|\bupper\b/i], ['Unterkörper', /unterk(ö|oe)rper|\blower\b/i], ['Ganzkörper', /ganzk(ö|oe)rper|full ?body/i]];
+function trPlanTitel(p, t) {
+  const basis = String(p.name || '').replace(/\s*[–-]\s*historische Vorlage\s*$/i, '').trim();
+  if (p.art !== 'historisch' && basis === p.name) return p.name;
+  const namen = arr(p.einheiten).map(pe => (arr(t && t.routinen).find(r => r.id === pe.routine) || {}).name || '');
+  const typen = PLAN_TYPEN.filter(([, re]) => namen.some(n => re.test(n))).map(([n]) => n); const n = arr(p.einheiten).length;
+  return typen.length && n ? `${typen.join('/')} – ${n} ${n === 1 ? 'Tag' : 'Tage'}` : (basis || p.name);
+}
 function planNaechste(p) {
   // Nächste Einheit = die nach der zuletzt abgeschlossenen aus diesem Plan; verpasste Einheiten gelten nicht als erledigt
   const t = trDaten(); const n = p.einheiten.length; if (!n) return null;
@@ -142,14 +152,15 @@ function vTraining(teil, id) {
     : `<section class="tr-heute"><p class="titel">${ap ? 'Plan ohne Einheiten' : 'Noch kein Plan aktiv'}</p><p class="meta">Ein Plan fasst deine Einheiten zusammen – mit Wochentagen oder flexibel in Reihenfolge.</p><div class="knopfreihe"><a class="knopf haupt" href="#/training/plaene">Plan übernehmen oder anlegen</a><button data-a="tr-start" data-v="">Freie Einheit</button></div></section>`;
   const inPlan = new Set(ap ? ap.einheiten.map(pe => pe.routine) : []); const andere = t.routinen.filter(r => !inPlan.has(r.id)); const weitere = t.plaene.filter(p => !p.aktiv && !p.archiviert);
   const planArt = p => p.art === 'historisch' ? 'Original (historische Vorlage)' : /variante/i.test(p.name) ? 'Variante' : (PLAN_ART[p.art] || '');
+  const planTitel = p => trPlanTitel(p, t);
   return `<div class="seitenkopf"><h1>Training</h1></div>
   ${t.hinweis_seitenlogik ? `<div class="hinweis klein"><b>Seitenlogik korrigiert:</b> ${esc(t.hinweis_seitenlogik.join(', '))} werden in deinen Routinen wieder beidseitig erfasst (das „je Seite“ stammte aus dem Namen einer einseitigen Variante). Bereits gespeicherte Einheiten sind unverändert. <button class="klein still" data-a="tr-hinweis-ok">Verstanden</button></div>` : ''}
   ${heuteKarte}
   ${trWochenKachelnHtml(t, kg)}
-  ${ap ? `<div class="abschnitt-kopf"><h2>${esc(ap.name)}</h2><a href="#/training/plan/${esc(ap.id)}">Bearbeiten</a></div><p class="leise klein" style="margin:0 0 6px">${esc(planArt(ap))} · aktiv</p>
+  ${ap ? `<div class="abschnitt-kopf"><h2 title="${esc(ap.name)}">${esc(planTitel(ap))}</h2><a href="#/training/plan/${esc(ap.id)}">Bearbeiten</a></div><p class="leise klein" style="margin:0 0 6px">${esc(planArt(ap))} · aktiv</p>
     <ul class="plan-zeilen">${ap.einheiten.map((pe, i) => { const r = t.routinen.find(x => x.id === pe.routine); return `<li><span class="tag ${pe.tag && pe.tag === heuteTag() ? 'heute' : ''}">${pe.tag ? esc((WOCHENTAGE.find(w => w[0] === pe.tag) || [])[1] || '') : i + 1}</span><a href="#/training/routine/${esc(pe.routine)}">${esc(rn(pe.routine))}<span class="unter">${r ? `${r.uebungen.length} Übungen · ${esc(routineDauerText(r))}` : ''}</span></a>${startKnopf(i, false)}</li>`; }).join('')}</ul>
     <p class="leise klein">Verpasste Einheiten zählen nicht als erledigt – starte einfach die passende als Nächstes.</p>` : ''}
-  ${weitere.length ? `<div class="abschnitt-kopf"><h2>Weitere Pläne</h2><a href="#/training/plaene">Alle Pläne</a></div><ul class="eintraege">${weitere.map(p => `<li><span><a href="#/training/plan/${esc(p.id)}"><b>${esc(p.name)}</b></a><br><span class="leise klein">${esc(planArt(p))} · ${p.einheiten.length} Einheiten</span></span><span><button class="klein" data-a="tr-plan-aktiv" data-v="${esc(p.id)}">Aktivieren</button></span></li>`).join('')}</ul>` : ''}
+  ${weitere.length ? `<div class="abschnitt-kopf"><h2>Weitere Pläne</h2><a href="#/training/plaene">Alle Pläne</a></div><ul class="eintraege">${weitere.map(p => `<li><span><a href="#/training/plan/${esc(p.id)}"><b>${esc(planTitel(p))}</b></a><br><span class="leise klein">${esc(planArt(p))} · ${p.einheiten.length} Einheiten</span></span><span><button class="klein" data-a="tr-plan-aktiv" data-v="${esc(p.id)}">Aktivieren</button></span></li>`).join('')}</ul>` : ''}
   ${andere.length ? `<details class="karte"><summary><b>Weitere Routinen (${andere.length})</b></summary><ul class="eintraege">${andere.map(r => `<li><span><a href="#/training/routine/${esc(r.id)}"><b>${esc(r.name)}</b></a><br><span class="leise klein">${r.uebungen.length} Übungen · ${esc(routineDauerText(r))}</span></span><span><button class="klein" data-a="tr-start" data-v="${esc(r.id)}" ${akt ? 'disabled' : ''} aria-label="${esc(r.name)} starten">▶</button></span></li>`).join('')}</ul></details>` : ''}
   <div class="knopfreihe"><button data-a="tr-routine-neu">${ico('plus', 'klein')} Neue Routine</button><button class="still" data-a="tr-start" data-v="" ${akt ? 'disabled' : ''}>Freie Einheit</button>${!t.routinen.length && (K.uebungen || []).length ? `<button class="still" data-a="tr-beispiele">Beispielroutinen</button>` : ''}</div>
   <div class="abschnitt-kopf"><h2>Letzte Einheiten</h2><a href="#/training/verlauf">Verlauf</a></div>
@@ -935,15 +946,26 @@ function vMobility(teil, id) {
   if (teil === 'verlauf') return mobVerlaufHtml();
   const l = alleMobRoutinen().filter(r => (!mobFilter.ziel || r.ziel === mobFilter.ziel) && (!mobFilter.kontext || r.kontext === mobFilter.kontext));
   const fav = arr(m.favoriten);
-  const chip = (k, v, n) => `<button class="filterchip" data-a="mob-filter" data-k="${k}" data-v="${v}" aria-pressed="${mobFilter[k] === v}">${n}</button>`;
-  return `<h1>Mobility</h1><p class="leise klein">Dynamisches Aufwärmen, aktive Mobility und statisches Dehnen – kurze Routinen aus geprüften Übungen. Kein Ersatz für Behandlung; keine Garantie für Verletzungsschutz oder Regeneration.</p>
-  <div class="chips-wrap">${chip('ziel', '', 'alle Ziele')}${Object.entries(MOB_ZIEL).map(([k, n]) => chip('ziel', k, n)).join('')}</div>
-  <div class="chips-wrap" style="margin-top:6px">${chip('kontext', '', 'jederzeit')}${Object.entries(MOB_KONTEXT).map(([k, n]) => chip('kontext', k, n)).join('')}</div>
-  <ul class="eintraege" style="margin-top:10px">${l.sort((a, b) => (fav.includes(b.id) ? 1 : 0) - (fav.includes(a.id) ? 1 : 0)).map(r => `<li><span><b><a href="#/mobility/routine/${esc(r.id)}">${esc(r.name)}</a></b>${fav.includes(r.id) ? ' ★' : ''}${r.quelle === 'eigen' ? ' <span class="chip">eigene</span>' : ''}<br><span class="leise klein">${esc(r.dauer_min)} Min. · ${esc(MOB_ZIEL[r.ziel] || '')} · ${esc(MOB_KONTEXT[r.kontext] || '')} · ${esc(arr(r.bereiche).map(b => MOB_BEREICH[b] || b).join(', '))}</span></span><span><button class="haupt klein" data-a="mob-start" data-v="${esc(r.id)}">Starten</button></span></li>`).join('') || '<li class="leise">Keine Routine für diese Auswahl.</li>'}</ul>
+  // 2.38: Routinen zuerst; Filter als zwei kompakte Auswahlfelder; alle Übungen zugeklappt, nach Körperbereich gruppiert, mit Suche
+  const wahl = (k, leer, obj, n) => `<label class="feld mob-wahl"><span>${n}</span><select data-a-sel="mob-filter" data-k="${k}"><option value="">${leer}</option>${Object.entries(obj).map(([v, t]) => `<option value="${esc(v)}" ${mobFilter[k] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const ueb = MOB().uebungen; const gruppen = [...Object.keys(MOB_BEREICH), ''];
+  const ueZeile = u => `<li data-such="${esc((u.name + ' ' + (MOB_ART[u.art] || '') + ' ' + arr(u.bereiche).map(b => MOB_BEREICH[b] || b).join(' ')).toLowerCase())}"><span><a href="#/mobility/uebung/${esc(u.id)}">${esc(u.name)}</a> <span class="leise klein">· ${esc(MOB_ART[u.art] || '')}${u.dauer_vorschlag ? ' · ' + esc(u.dauer_vorschlag) : ''}</span></span>${anleitungsKnopf('mob', u.id, '', true)}</li>`;
+  return `<h1>Mobility</h1>
+  <div class="zeile mob-filter">${wahl('ziel', 'alle Ziele', MOB_ZIEL, 'Ziel')}${wahl('kontext', 'jederzeit', MOB_KONTEXT, 'Wann')}</div>
+  ${(() => { const sortiert = l.sort((a, b) => (fav.includes(b.id) ? 1 : 0) - (fav.includes(a.id) ? 1 : 0)); const gefiltert = mobFilter.ziel || mobFilter.kontext; const N = gefiltert ? sortiert.length : 6;
+    const zeile = r => `<li><span><b><a href="#/mobility/routine/${esc(r.id)}">${esc(r.name)}</a></b>${fav.includes(r.id) ? ' ★' : ''}${r.quelle === 'eigen' ? ' <span class="chip">eigene</span>' : ''}<br><span class="leise klein">${esc(r.dauer_min)} Min. · ${esc(MOB_ZIEL[r.ziel] || '')} · ${esc(MOB_KONTEXT[r.kontext] || '')}</span></span><span><button class="klein" data-a="mob-start" data-v="${esc(r.id)}">Starten</button></span></li>`;
+    return `<ul class="eintraege mob-routinen">${sortiert.slice(0, N).map(zeile).join('') || '<li class="leise">Keine Routine für diese Auswahl.</li>'}</ul>${sortiert.length > N ? `<details class="mob-weitere"><summary><b>Weitere Routinen (${sortiert.length - N})</b></summary><ul class="eintraege mob-routinen">${sortiert.slice(N).map(zeile).join('')}</ul></details>` : ''}`; })()}
   <p class="klein"><a href="#/mobility/plan">Eigene Routine nach deinen Angaben zusammenstellen</a></p>
-  <details class="karte"><summary><b>Alle Übungen (${MOB().uebungen.length})</b> <span class="leise klein">– mit Anleitung</span></summary>
-    ${Object.entries(MOB_ART).map(([k, n]) => { const l2 = MOB().uebungen.filter(u => u.art === k); return l2.length ? `<h3>${esc(n)}</h3><ul class="anl-liste">${l2.map(u => `<li><span><a href="#/mobility/uebung/${esc(u.id)}">${esc(u.name)}</a> <span class="leise klein">· ${esc(u.dauer_vorschlag || '')}</span></span>${anleitungsKnopf('mob', u.id, '', true)}</li>`).join('')}</ul>` : ''; }).join('')}</details>`;
+  <details class="karte mob-alle"><summary><b>Alle Übungen (${ueb.length})</b> <span class="leise klein">– nach Körperbereich, mit Anleitung</span></summary>
+    <label class="such-feld mob-suche"><span class="sr-only">Übung suchen</span>${ico('suche', 'klein')}<input id="mob-suche" type="search" placeholder="Übung oder Körperbereich suchen" autocomplete="off"></label>
+    ${gruppen.map(k => { const l2 = ueb.filter(u => (arr(u.bereiche)[0] || '') === k); return l2.length ? `<section class="mob-gruppe"><h3>${esc(k ? MOB_BEREICH[k] : 'Weitere')} <span class="leise klein">(${l2.length})</span></h3><ul class="anl-liste">${l2.map(ueZeile).join('')}</ul></section>` : ''; }).join('')}
+    <p class="leise klein mob-keine" hidden>Keine Übung gefunden.</p></details>
+  <p class="leise klein">Dynamisches Aufwärmen, aktive Mobility und statisches Dehnen – kurze Routinen aus geprüften Übungen. Kein Ersatz für Behandlung; keine Garantie für Verletzungsschutz oder Regeneration.</p>`;
 }
+document.addEventListener('change', ev => { const s = ev.target.closest && ev.target.closest('select[data-a-sel="mob-filter"]'); if (!s) return; mobFilter[s.dataset.k] = s.value; route(); });
+document.addEventListener('input', ev => { if (!ev.target || ev.target.id !== 'mob-suche') return; const q = ev.target.value.trim().toLowerCase(); const box = ev.target.closest('.mob-alle'); if (!box) return; let n = 0;
+  box.querySelectorAll('.mob-gruppe').forEach(g => { let sichtbar = 0; g.querySelectorAll('li[data-such]').forEach(li => { const an = !q || q.split(/\s+/).every(w => li.dataset.such.includes(w)); li.hidden = !an; if (an) sichtbar++; }); g.hidden = !sichtbar; n += sichtbar; });
+  const k = box.querySelector('.mob-keine'); if (k) k.hidden = n > 0; });
 function mobRoutineHtml(id) {
   const r = mobRoutine(id); if (!r) return '<p class="leer">Routine nicht gefunden.</p>'; const fav = arr(mobDaten().favoriten).includes(r.id);
   return `<p class="klein"><a class="knopf still klein" href="#/mobility">${ico('zurueck', 'klein')} Mobility</a></p><h1>${esc(r.name)}</h1>

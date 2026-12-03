@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.37.0';
-const APP_BUILD = '202612021957';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.38.0';
+const APP_BUILD = '202612030817';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -372,21 +372,24 @@ function weitermachenHtml(haupt) {
   if (haupt === 'food') D.restportionen.filter(p => p.portionen > 0 && p.verbrauchen_bis && tageBis(p.verbrauchen_bis) <= 1 && tageBis(p.verbrauchen_bis) >= 0).forEach(p => teile.push(`<a class="weiter-chip" href="#/vorrat">${ico('portion', 'klein')} ${esc(kurztitel(p.titel))}: ${tageBis(p.verbrauchen_bis) === 0 ? 'heute' : 'bis morgen'} essen</a>`));
   return (teile.length ? `<div class="weitermachen" role="region" aria-label="Weitermachen">${teile.join('')}</div>` : '') + (fremd.length ? `<p class="leise klein weiter-fremd">Läuft noch: ${fremd.join(' · ')}</p>` : '');
 }
-function planTabs(akt) { return `<div class="segment" role="tablist" aria-label="Einkauf"><a role="tab" href="#/planung" aria-selected="${akt === 'planung'}">Mehrere Tage planen</a><a role="tab" href="#/auswahl" aria-selected="${akt === 'auswahl'}">Gerichte${D.auswahl.length ? ' (' + D.auswahl.length + ')' : ''}</a><a role="tab" href="#/einkauf" aria-selected="${akt === 'einkauf'}">Einkaufsliste</a><a role="tab" href="#/preise" aria-selected="${akt === 'preise'}">Preise</a></div>`; }
+// 2.38: kein drittes Segment mehr – Unterseiten von „Planen“ (Kochplan, Gerichte) und „Einkauf“ (Preise, Vorrat) haben nur einen Zurück-Link
+function planTabs(akt) { const zu = akt === 'planung' || akt === 'auswahl' ? ['#/planen', 'Planen'] : akt === 'preise' || akt === 'vorrat' ? ['#/einkauf', 'Einkauf'] : null;
+  return zu ? `<p class="zurueck-link klein"><a href="${zu[0]}">${ico('zurueck', 'klein')} ${zu[1]}</a></p>` : ''; }
 /* ---------- Drei Hauptbereiche: Food · Training · Mobility – mit Unterreitern und Fortsetzen-Anzeige ---------- */
-const FOOD_SEITEN = ['entdecken', 'jetzt', 'meinkochbuch', 'date', 'ablauf', 'preise', 'rezept', 'kochen', 'fertig', 'auswahl', 'einkauf', 'planung', 'vorrat', 'tagebuch', 'ziele', 'produkte', 'zutat', 'technik'];
+const FOOD_SEITEN = ['entdecken', 'jetzt', 'meinkochbuch', 'date', 'ablauf', 'preise', 'rezept', 'kochen', 'fertig', 'auswahl', 'einkauf', 'planung', 'planen', 'vorrat', 'tagebuch', 'ziele', 'produkte', 'zutat', 'technik', 'lieblinge'];
 function hauptBereich(seite) { return seite === 'heute' ? 'heute' : FOOD_SEITEN.includes(seite) ? 'food' : seite === 'training' ? 'training' : seite === 'mobility' ? 'mobility' : seite === 'mentality' ? 'mentality' : ''; }
 const UNTERREITER = {
-  food: [['entdecken', '#/entdecken', 'Kochbuch'], ['lernen', '#/meinkochbuch/lernen', 'Lernen'], ['tagebuch', '#/tagebuch', 'Tagebuch'], ['einkauf', '#/auswahl', 'Einkauf'], ['vorrat', '#/vorrat', 'Vorrat']],
+  // 2.38: vier Reiter; „Lernen“ steckt in „Rezepte“ (Chip „Kochen lernen“), „Vorrat“ und „Preise“ in „Einkauf“, Kochplan und Gerichte in „Planen“
+  food: [['tagebuch', '#/tagebuch', 'Tagebuch'], ['planen', '#/planen', 'Planen'], ['einkauf', '#/einkauf', 'Einkauf'], ['entdecken', '#/entdecken', 'Rezepte']],
   training: [['', '#/training', 'Übersicht'], ['plaene', '#/training/plaene', 'Pläne'], ['uebungen', '#/training/uebungen', 'Übungen'], ['verlauf', '#/training/verlauf', 'Verlauf'], ['cardio', '#/training/cardio', 'Cardio']],
   mobility: [['', '#/mobility', 'Routinen'], ['plan', '#/mobility/plan', 'Mein Plan'], ['verlauf', '#/mobility/verlauf', 'Verlauf']],
   mentality: [['', '#/mentality', 'Start'], ['werkzeuge', '#/mentality/werkzeuge', 'Werkzeuge'], ['journal', '#/mentality/journal', 'Journal'], ['verlauf', '#/mentality/verlauf', 'Verlauf']]
 };
 function kopfLeiste(seite, a) {
   const haupt = hauptBereich(seite);
-  const zeigeReiter = (haupt === 'food' && (['entdecken', 'tagebuch', 'auswahl', 'einkauf', 'planung', 'vorrat'].includes(seite) || (seite === 'meinkochbuch' && a === 'lernen'))) || (haupt === 'training' && (!a || ['plaene', 'uebungen', 'verlauf', 'cardio'].includes(a))) || (haupt === 'mobility' && (!a || ['plan', 'verlauf'].includes(a))) || (haupt === 'mentality' && (!a || ['werkzeuge', 'journal', 'verlauf'].includes(a)));
+  const zeigeReiter = (haupt === 'food' && (['entdecken', 'tagebuch', 'planen', 'auswahl', 'einkauf', 'planung', 'vorrat', 'preise'].includes(seite) || (seite === 'meinkochbuch' && a === 'lernen'))) || (haupt === 'training' && (!a || ['plaene', 'uebungen', 'verlauf', 'cardio'].includes(a))) || (haupt === 'mobility' && (!a || ['plan', 'verlauf'].includes(a))) || (haupt === 'mentality' && (!a || ['werkzeuge', 'journal', 'verlauf'].includes(a)));
   if (!zeigeReiter) return '';
-  const akt = haupt === 'food' ? (seite === 'auswahl' || seite === 'planung' ? 'einkauf' : seite === 'meinkochbuch' ? 'lernen' : seite) : (a || '');
+  const akt = haupt === 'food' ? (seite === 'auswahl' || seite === 'planung' ? 'planen' : seite === 'vorrat' || seite === 'preise' ? 'einkauf' : seite === 'meinkochbuch' || seite === 'lieblinge' ? 'entdecken' : seite) : (a || '');
   const nAusw = D.auswahl.length;
   return `${seite === 'kochen' ? '' : weitermachenHtml(haupt)}<nav class="unterreiter" aria-label="${{ food: 'Food', training: 'Training', mobility: 'Mobility', mentality: 'Mentality' }[haupt]}">${UNTERREITER[haupt].map(([k, href, n]) => [k, href, k === 'entdecken' && typeof nicoAn === 'function' && nicoAn() ? 'Deine Gerichte' : n]).map(([k, href, n]) => `<a href="${href}" ${k === akt ? 'aria-current="page"' : ''}>${n}${k === 'einkauf' && nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}</a>`).join('')}</nav>`;
 }
@@ -482,7 +485,7 @@ function route() {
   if (route.letzte && location.hash !== route.letzte) { scrollPos[route.letzte] = window.scrollY; if (typeof tbEdit !== 'undefined') tbEdit = null; if (typeof anpassDialog !== 'undefined' && anpassDialog && !location.hash.includes(anpassDialog.rid)) anpassDialog = null; }
   if (seite === 'entdecken') { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
   const app = $('#app');
-  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken };
+  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, planen: typeof vPlanen === 'function' ? vPlanen : vTagebuch2, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken };
   if (typeof nicoKopfAnwenden === 'function') nicoKopfAnwenden();
   // 2.37: im Nico-Modus ersetzt „Deine Gerichte“ das Kochbuch; das ganze Kochbuch bleibt über #/entdecken/alle erreichbar
   const fn = seite === 'entdecken' && a !== 'alle' && typeof nicoAn === 'function' && nicoAn() ? vDeineGerichte : (views[seite] || vEntdecken);
@@ -523,7 +526,7 @@ function vEntdecken() {
   const bereiche = BEREICHE.filter(([id]) => K.rezepte.some(r => r.meta.bereich === id || arr(r.meta.bereiche).includes(id)));
   const zeitSel = (k, werte, titel) => `<label class="feld"><span>${titel}</span><select data-f="${k}"><option value="">egal</option>${werte.map(n => `<option value="${n}" ${String(f[k]) === String(n) ? 'selected' : ''}>${n < 90 ? 'bis ' + n + ' Min.' : 'bis ' + n / 60 + ' Std.'}</option>`).join('')}</select></label>`;
   const keineFilter = !aktiveFilter(f).length;
-  return `<div class="seitenkopf"><h1>Kochbuch</h1><a class="knopf haupt klein" href="#/jetzt">Was passt jetzt?</a></div>${setup}
+  return `<div class="seitenkopf"><h1>Rezepte</h1><a class="knopf haupt klein" href="#/jetzt">Was passt jetzt?</a></div>${setup}
   <div class="kb-suche"><label class="such-feld"><span class="sr-only">Rezepte suchen</span>${ico('suche', 'klein')}<input id="kb-suche" type="search" enterkeyhint="search" autocomplete="off" value="${esc(f.suche)}" placeholder="Gericht, Zutat oder Küche – z. B. Hähnchen, Ramen"></label>
     <button class="kb-filterknopf" data-a="filter-panel" aria-expanded="${filterOffen}">${ico('filter', 'klein')} Filter${zusatz ? ` <span class="zaehl">${zusatz}</span>` : ''}</button></div>
   <div class="chips-wrap schnell" role="group" aria-label="Schnellfilter">${SCHNELLFILTER.map(id => chip('richtung', id, EIGENSCHAFT[id][1], f.richtung.includes(id), EIGENSCHAFT_ERKLAERUNG[id] ? ` title="${esc(EIGENSCHAFT_ERKLAERUNG[id])}"` : '')).join('')}</div>
@@ -793,7 +796,7 @@ const mal = (n, f) => Object.fromEntries(Object.entries(n || {}).map(([k, v]) =>
 
 /* ---------- Auswahl (mehrere Gerichte) ---------- */
 function vAuswahl() {
-  if (!D.auswahl.length) return `<h1>Einkauf</h1>${planTabs('auswahl')}<p class="leer">Noch nichts ausgewählt. Im <a href="#/entdecken">Kochbuch</a> Gerichte mit „+ Auswahl“ hinzufügen – zum Beispiel zwei Gerichte mit mehreren Portionen für die nächsten Tage.</p>`;
+  if (!D.auswahl.length) return `<h1>Gerichte</h1>${planTabs('auswahl')}<p class="leer">Noch nichts ausgewählt. Im <a href="#/entdecken">Kochbuch</a> Gerichte mit „+ Auswahl“ hinzufügen – zum Beispiel zwei Gerichte mit mehreren Portionen für die nächsten Tage.</p>`;
   let aktiv = 0, gesamt = 0, warnungen = [];
   const tage = Number(D.planung.tage) || 0;
   const zaehl = {};
@@ -814,7 +817,7 @@ function vAuswahl() {
       <p class="leise klein">aktiv ${info.aktiv || '?'} Min. · gesamt ${info.gesamt || '?'} Min. · ${np.kcal != null ? `≈ ${zahlDE(np.kcal)} kcal, ${zahlDE(np.protein)} g Eiweiß pro Portion` : 'Nährwerte unvollständig'} · Vorkochen: ${m.vorkochen_kuehlschrank === 'ja' ? `Kühlschrank ${m.kuehl_max_tage || 2} Tage` : m.vorkochen_kuehlschrank === 'nein' ? 'nein' : 'nicht belegt'}</p></div>`;
   }).join('');
   const gemeinsam = Object.entries(zaehl).filter(([, n]) => n > 1).map(([z]) => Z[z].name);
-  return `<h1>Einkauf</h1>${planTabs('auswahl')}
+  return `<h1>Gerichte</h1>${planTabs('auswahl')}
   <p class="leise">Kein Wochenplan: Wähle Gerichte und Portionen für „jetzt“ und „vorkochen“. Die Einkaufsliste fasst alles zusammen.</p>
   ${zeilen}
   <div class="karte"><label class="feld"><span>Wie viele Tage möchtest du damit versorgt sein? (optional)</span><input type="number" min="0" max="14" data-a="tage" value="${esc(D.planung.tage)}" style="width:6em"></label>
@@ -909,9 +912,24 @@ function kaufHinweis(p, alle) {
     ? `<details class="stk-eigen"><summary>${eig ? `eigenes Stückgewicht: ${zahlDE(eig.g)} g – ändern` : 'eigenes Stückgewicht eintragen'}</summary><label class="feld"><span>1 Stück wiegt (g)</span><input type="number" inputmode="decimal" min="1" max="5000" data-stk-g="${esc(zid)}" value="${eig ? esc(eig.g) : ''}" style="width:6em"></label> <button type="button" class="klein" data-a="stk-speichern" data-v="${esc(zid)}">Speichern</button>${eig ? ` <button type="button" class="klein still" data-a="stk-weg" data-v="${esc(zid)}">entfernen</button>` : ''}<p class="leise klein">Einmal abwiegen genügt. Gilt nur auf diesem Gerät.</p></details>` : '';
   return h.length || stkFeld ? `<br><span class="kaufhinweis klein">${h.map(x => `<span>${x}</span>`).join('')}${stkFeld}</span>` : '';
 }
+/* 2.38: Warengruppen zuklappbar mit Anzahl. Ganz abgehakte Gruppen klappen von selbst zu (außer man öffnet sie wieder); Zustand gilt für die Sitzung. */
+const ekZu = new Set();
+function ekGruppenHtml(liste, zeile, pre) {
+  return LADEN.map((n, ix) => { const g = liste.filter(p => (p.zutat ? ladenbereich(p.zutat) : 10) === ix); if (!g.length) return '';
+    const erl = g.filter(p => D.einkauf.abgehakt[p.key]).length; const id = pre + ix; const zu = ekZu.has(id) || (erl === g.length && !ekZu.has('auf:' + id));
+    return `<details class="ek-gruppe" data-ek-gruppe="${esc(id)}"${zu ? '' : ' open'}><summary><span class="ek-gname">${esc(n)}</span><span class="ek-anzahl">${erl ? `${erl} von ${g.length} ✓` : g.length}</span></summary><ul>${g.map(zeile).join('')}</ul></details>`; }).join('');
+}
+document.addEventListener('toggle', ev => { const d = ev.target; if (!d.dataset || !d.dataset.ekGruppe) return; const id = d.dataset.ekGruppe;
+  if (d.open) { ekZu.delete(id); ekZu.add('auf:' + id); } else { ekZu.add(id); ekZu.delete('auf:' + id); } }, true);
+// Abschnitte „Vorrat“ und „Preise“ am Ende von Einkauf (früher eigene Reiter bzw. Segment)
+function einkaufAbschnitteHtml() {
+  const rest = D.restportionen.filter(p => p.portionen > 0).length; const nPreise = typeof preise === 'function' ? arr(preise()).length : arr(D.preise).length;
+  return `<section class="karte ek-abschnitt" aria-label="Vorrat"><a class="ek-weiter" href="#/vorrat"><span><b>Vorrat</b><br><span class="leise klein">${D.vorrat.length} ${D.vorrat.length === 1 ? 'Lebensmittel' : 'Lebensmittel'}${rest ? ` · ${rest} ${rest === 1 ? 'Restportion' : 'Restportionen'}` : ''} · Was kann ich damit kochen?</span></span>${ico('weiter', 'klein')}</a></section>
+    <section class="karte ek-abschnitt" aria-label="Preise"><a class="ek-weiter" href="#/preise"><span><b>Preise</b><br><span class="leise klein">${nPreise ? nPreise + ' gespeichert' : 'noch keine'} · eintragen, einfügen, Verlauf</span></span>${ico('weiter', 'klein')}</a></section>`;
+}
 function vEinkauf() {
   const ausPlan = typeof planEinkaufHtml === 'function' ? planEinkaufHtml() : '';
-  if (!D.auswahl.length) return `<h1>Einkauf</h1>${planTabs('einkauf')}${ausPlan}<h2>Aus deiner Rezept-Auswahl</h2><p class="leer">Hier erscheinen zusätzlich die Zutaten der Gerichte aus deiner <a href="#/auswahl">Auswahl</a>.</p>`;
+  if (!D.auswahl.length) return `<h1>Einkauf</h1>${ausPlan}<p class="leise klein">Gerichte, die du unter <a href="#/auswahl">Planen › Gerichte</a> auswählst, erscheinen hier zusätzlich.</p>${einkaufAbschnitteHtml()}`;
   const posten = einkaufsPosten(); const gv = D.einstellungen.grundvorrat;
   const grund = posten.filter(p => p.bedarf === 'grundvorrat' && !(gv && gv.includes(p.zutat)) && !(p.vorrat && p.vorrat.vorhanden));
   const bestaetigt = D.einkauf.bestaetigt;
@@ -920,24 +938,25 @@ function vEinkauf() {
   const da = posten.filter(p => p.vorrat && p.vorrat.vorhanden && !p.pruefen && p.fehlt <= 0);
   const zeile = p => { const k = D.einkauf.abgehakt[p.key]; const menge = p.menge ? `${fmtMenge(p.fehlt, p.einheit)} ${esc(p.einheit)}` : ''; const txt = p.texte.length ? esc(p.texte.join(' + ')) : '';
     return `<li class="${k ? 'erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><span>${esc(p.name)}<br><span class="leise klein">${esc(p.rezepte.join(', '))}${p.pruefen ? ' · im Vorrat, Menge prüfen' : ''}${p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? ` · ${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon da` : ''}</span>${packungsText(p)}${kaufHinweis(p, posten)}</span><span class="ekmenge">${menge}${menge && txt ? ' + ' : ''}${txt}</span></li>`; };
-  const gruppiert = liste => LADEN.map((n, ix) => { const g = liste.filter(p => (p.zutat ? ladenbereich(p.zutat) : 10) === ix); return g.length ? `<h3>${esc(n)}</h3><ul>${g.map(zeile).join('')}</ul>` : ''; }).join('');
+  const gruppiert = (liste, pre) => ekGruppenHtml(liste, zeile, pre);
   const abgehakt = kaufen.concat(optional).filter(p => D.einkauf.abgehakt[p.key]).length;
-  return `<h1>Einkauf</h1>${planTabs('einkauf')}${ausPlan}<h2>Aus deiner Rezept-Auswahl</h2><p class="leise">Aus ${D.auswahl.length} Gericht(en), inklusive Vorkoch-Portionen. Vorrat ist abgezogen, wo Einheit und Menge bekannt sind.</p>${einkaufKostenHtml(kaufen.concat(optional))}
+  return `<h1>Einkauf</h1>${ausPlan}<h2>Aus deinen Gerichten</h2><p class="leise">Aus ${D.auswahl.length} Gericht(en), inklusive Vorkoch-Portionen. Vorrat ist abgezogen, wo Einheit und Menge bekannt sind.</p>${einkaufKostenHtml(kaufen.concat(optional))}
   ${grund.length ? `<div class="karte"><h3 style="margin-top:0">Grundzutaten – kurz bestätigen</h3><p class="leise klein">${gv ? 'Nicht in deinem Grundvorrat:' : 'Dein Grundvorrat ist noch nicht erfasst – nichts wird als vorhanden angenommen.'}</p>
     <ul class="ek">${grund.map(p => `<li><span>${esc(p.name)} <span class="leise klein">${p.menge ? fmtMenge(p.menge, p.einheit) + ' ' + esc(p.einheit) : esc(p.texte.join(', '))}</span></span><span class="ekmenge"><button class="klein filterchip" data-a="gv" data-k="${esc(p.key)}" data-v="da" aria-pressed="${bestaetigt[p.key] === 'da'}">habe ich</button> <button class="klein filterchip" data-a="gv" data-k="${esc(p.key)}" data-v="fehlt" aria-pressed="${bestaetigt[p.key] === 'fehlt'}">kaufen</button></span></li>`).join('')}</ul>
     <p class="leise klein"><a href="#/einstellungen">Grundvorrat dauerhaft festlegen</a></p></div>` : ''}
-  <div class="karte ek"><h2 style="margin-top:0">Notwendig</h2>${gruppiert(kaufen) || '<p class="leise">Alles Notwendige ist da.</p>'}</div>
-  ${optional.length ? `<div class="karte ek"><h2 style="margin-top:0">Optionale Extras</h2>${gruppiert(optional)}</div>` : ''}
+  <div class="karte ek"><h2 style="margin-top:0">Notwendig</h2>${gruppiert(kaufen, 'aw-n') || '<p class="leise">Alles Notwendige ist da.</p>'}</div>
+  ${optional.length ? `<div class="karte ek"><h2 style="margin-top:0">Optionale Extras</h2>${gruppiert(optional, 'aw-o')}</div>` : ''}
   ${da.length ? `<details class="karte"><summary>Schon im Vorrat (${da.length})</summary><ul class="klein">${da.map(p => `<li>${esc(p.name)}</li>`).join('')}</ul></details>` : ''}
-  <div class="knopfreihe"><button class="haupt" data-a="einkauf-bestaetigen" ${abgehakt ? '' : 'disabled'}>Gekauft (${abgehakt}) → in den Vorrat</button><button data-a="liste-kopieren">Liste kopieren</button></div>
-  <p class="leise klein">Erst „Gekauft“ verändert den Vorrat. Abgehakte Mengen werden als neue Vorratseinträge angelegt (Datum und Lagerort kannst du im Vorrat ergänzen).</p>`;
+  <div class="knopfreihe"><button class="${D.tagebuch.some(x => x.geplant && x.datum >= heute()) ? '' : 'haupt'}" data-a="einkauf-bestaetigen" ${abgehakt ? '' : 'disabled'}>Gekauft (${abgehakt}) → in den Vorrat</button><button data-a="liste-kopieren">Liste kopieren</button></div>
+  <p class="leise klein">Erst „Gekauft“ verändert den Vorrat. Abgehakte Mengen werden als neue Vorratseinträge angelegt (Datum und Lagerort kannst du im Vorrat ergänzen).</p>
+  ${einkaufAbschnitteHtml()}`;
 }
 
 /* ---------- Vorrat & Restportionen ---------- */
 function vVorrat() {
   const rest = D.restportionen.filter(p => p.portionen > 0).sort((a, b) => (a.verbrauchen_bis || '9').localeCompare(b.verbrauchen_bis || '9'));
   const gruppen = Object.keys(LAGER).map(l => { const g = D.vorrat.filter(v => (v.lagerort || 'vorratsschrank') === l); return g.length ? `<h3>${LAGER[l]}</h3><ul class="zliste">${g.map(vorratZeile).join('')}</ul>` : ''; }).join('');
-  return `<h1>Vorrat</h1>
+  return `<h1>Vorrat</h1>${planTabs('vorrat')}
   <div class="karte"><h2 style="margin-top:0">Fertige Restportionen</h2>
   ${rest.length ? `<ul class="zliste">${rest.map(p => { const t = p.verbrauchen_bis ? tageBis(p.verbrauchen_bis) : null; const st = t == null ? '<span class="chip warn">Dauer offen</span>' : t < 0 ? '<span class="chip gefahr">Grenze überschritten – nicht mehr essen</span>' : t === 0 ? '<span class="chip warn">heute verbrauchen</span>' : `<span class="chip">bis ${datumDE(p.verbrauchen_bis)}</span>`;
     return `<li><span class="menge">${zahlDE(p.portionen, 1)} ×</span><span><a href="#/rezept/${esc(p.rezept)}">${esc(p.titel)}</a><br><span class="leise klein">${LAGER[p.lagerort]} · gekocht ${datumDE(p.gekocht_am)} · ${esc(p.grenze_beleg)}</span></span><span>${st}</span>
@@ -1028,17 +1047,29 @@ function vMehr() {
   const p = D.einstellungen.person || {}; const z = aktuelleZiele();
   const eintrag = (href, titel, text) => `<li><a href="${href}" style="display:flex;justify-content:space-between;gap:12px;text-decoration:none;color:inherit;padding:4px 0"><span><b>${titel}</b><br><span class="leise klein">${text}</span></span>${ico('weiter')}</a></li>`;
   const fw = farbeWahl();
-  return `<div class="seitenkopf"><h1>Profil</h1><span class="chip">${esc(profilName(PROFIL))}</span></div>
+  // 2.38: eine Seite „Profil & Einstellungen“ (Kopf-Symbol) – alles Persönliche, Küche/Mahlzeiten/Nico-Modus/Orte, Daten und Profile an einem Ort
+  const nico = typeof nicoAn === 'function' && nicoAn();
+  return `<div class="seitenkopf"><h1>Profil & Einstellungen</h1><span class="chip">${esc(profilName(PROFIL))}</span></div>
+  <h2 class="einst-gruppe">Ich</h2>
+  <ul class="eintraege">
+    ${eintrag('#/ziele', 'Ziele', z ? `${z.herkunft}: ${z.kcal ? zahlDE(z.kcal) + ' kcal' : ''}${z.protein ? ' · ' + zahlDE(z.protein) + ' g Protein' : ''}` : 'keine Ziele – optional')}
+    ${eintrag('#/einrichtung/0', 'Persönliche Angaben', `${p.ziel ? ZIELE[p.ziel][0] : 'nicht eingerichtet'} · Ernährungsweise: ${esc((WEISEN.find(w => w[0] === (D.einstellungen.ernaehrungsweise || 'alles')) || [])[1] || 'Alles')}${(D.einstellungen.allergien || []).length ? ' · Allergien: ' + D.einstellungen.allergien.length : ''}`)}
+  </ul>
+  <h2 class="einst-gruppe">Essen und Küche</h2>
+  <ul class="eintraege">
+    ${eintrag('#/einstellungen', 'Mahlzeiten, Nico-Modus, Küche', `${D.einstellungen.mahlzeiten === 'fuenf' ? '5' : '4'} Mahlzeiten am Tag · Nico-Modus ${nico ? 'an' : 'aus'} · Orte · Ausschlüsse · Geräte · Grundvorrat · Anzeige`)}
+    ${eintrag('#/produkte', 'Produkte und eigene Mahlzeiten', `${(D.lebensmittel || []).length} Produkt(e) · ${(D.mahlzeiten || []).length} eigene Mahlzeit(en) – mit Etikettwerten, Barcode und Prüfstatus`)}
+  </ul>
+  <h2 class="einst-gruppe">Daten und Profile</h2>
+  <ul class="eintraege">
+    ${eintrag('#/daten', 'Daten sichern', `Export, Wiederherstellung, Zwischenstände${D.letzter_export ? ' · letzter Export ' + esc(datumDE(tagVon(D.letzter_export))) : ' · noch nie exportiert'}`)}
+    ${eintrag('#/profile', 'Profile auf diesem Gerät', `${profilListe().length} Profil(e) · getrennte Daten, kein Passwortschutz`)}
+  </ul>
+  <h2 class="einst-gruppe">App</h2>
   <div class="karte farbwahl"><b>Darstellung</b><div class="segment" role="group" aria-label="Darstellung der App">${[['system', 'Wie Gerät'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(([k, n]) => `<button data-a="farbe" data-v="${k}" aria-pressed="${fw === k}">${n}</button>`).join('')}</div>
     <p class="leise klein">Gilt für dieses Gerät. „Wie Gerät“ folgt der Hell-/Dunkel-Einstellung von iPhone oder Computer. Den Kochmodus kannst du dort zusätzlich getrennt einstellen.</p>
     <label style="margin-top:6px"><input type="checkbox" data-a="intro-schalter" ${introAn() ? 'checked' : ''}> Start-Animation der Fischtomate</label> <button class="klein still" data-a="intro-zeigen">jetzt ansehen</button></div>
   <ul class="eintraege">
-    ${eintrag('#/ziele', 'Ziele', z ? `${z.herkunft}: ${z.kcal ? zahlDE(z.kcal) + ' kcal' : ''}${z.protein ? ' · ' + zahlDE(z.protein) + ' g Protein' : ''}` : 'keine Ziele – optional')}
-    ${eintrag('#/einrichtung/0', 'Persönliche Angaben', `${p.ziel ? ZIELE[p.ziel][0] : 'nicht eingerichtet'} · Ernährungsweise: ${esc((WEISEN.find(w => w[0] === (D.einstellungen.ernaehrungsweise || 'alles')) || [])[1] || 'Alles')}${(D.einstellungen.allergien || []).length ? ' · Allergien: ' + D.einstellungen.allergien.length : ''}`)}
-    ${eintrag('#/einstellungen', 'Küche und Einstellungen', 'Geräte, Geräte-Hinweise, Grundvorrat, Ausschlüsse, Anzeige')}
-    ${eintrag('#/produkte', 'Produkte und eigene Mahlzeiten', `${(D.lebensmittel || []).length} Produkt(e) · ${(D.mahlzeiten || []).length} eigene Mahlzeit(en) – mit Etikettwerten, Barcode und Prüfstatus`)}
-    ${eintrag('#/profile', 'Profile auf diesem Gerät', `${profilListe().length} Profil(e) · getrennte Daten, kein Passwortschutz`)}
-    ${eintrag('#/daten', 'Daten sichern', `Export, Wiederherstellung, Zwischenstände${D.letzter_export ? ' · letzter Export ' + esc(datumDE(tagVon(D.letzter_export))) : ' · noch nie exportiert'}`)}
     ${eintrag('#/info', 'Über diese App', 'Prüfstand, Quellen, Techniken, Bildnachweise')}
   </ul>
   <div class="karte"><h3 style="margin-top:0">App weitergeben</h3><p class="leise klein">Teilt nur die öffentliche Adresse – keine Daten, kein Profil. Jede Person richtet die App auf ihrem Gerät selbst ein.</p><div class="knopfreihe"><button data-a="app-teilen">${ico('plus', 'klein')} App teilen</button></div></div>
@@ -1080,7 +1111,7 @@ function vEinstellungen() {
   const geraete = [...new Set(K.rezepte.flatMap(r => [...arr(r.meta.geraete_noetig), ...arr(r.meta.geraete_optional)]))];
   const grund = [...new Set(K.rezepte.flatMap(r => r.zutaten.filter(z => z.bedarf === 'grundvorrat' && z.zutat).map(z => z.zutat)))];
   const z = e.ziele || {};
-  return `<h1>Einstellungen</h1>
+  return `<p class="zurueck-link klein"><a href="#/mehr">${ico('zurueck', 'klein')} Profil & Einstellungen</a></p><h1>Mahlzeiten, Nico-Modus, Küche</h1>
   <div class="karte farbwahl"><h2 style="margin-top:0">Mahlzeiten am Tag</h2><p class="leise klein">Gilt für Tagebuch, „Heute“ und „Woche füllen“. Vorhandene Einträge behalten ihre Mahlzeit.</p>
     <div class="segment" role="group" aria-label="Mahlzeiten am Tag">${[['vier', '4: Frühstück, Mittag, Abend, Snack'], ['fuenf', '5: + Vormittag und Nachmittag']].map(([k, n]) => `<button type="button" data-a="mahlzeiten-zahl" data-v="${k}" aria-pressed="${(e.mahlzeiten === 'fuenf' ? 'fuenf' : 'vier') === k}">${n}</button>`).join('')}</div></div>
   ${typeof nicoEinstellungenHtml === 'function' ? nicoEinstellungenHtml() : ''}

@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612021957 */
+/* Fitomat-Build 202612030817 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -907,7 +907,7 @@ function vMeinKochbuch(tab) {
       <div class="knopfreihe"><button class="klein" data-a="kb-s-umbenennen" data-v="${esc(offen.id)}">Umbenennen</button><button class="klein still" data-a="kb-s-weg" data-v="${esc(offen.id)}">Sammlung löschen</button>${arr(offen.rezepte).length ? `<button class="klein" data-a="kb-s-auswahl" data-v="${esc(offen.id)}">Alle in die Einkaufsauswahl</button>` : ''}</div><p class="leise klein">Löschen entfernt nur die Sammlung, nicht die Rezepte.</p>`
       : `${k.sammlungen.length ? `<ul class="eintraege">${k.sammlungen.map(s => `<li><a href="#/meinkochbuch/s-${esc(s.id)}"><b>${esc(s.name)}</b></a> <span class="leise klein">${arr(s.rezepte).filter(id => R[id]).length} Rezepte</span></li>`).join('')}</ul>` : '<p class="leer">Noch keine eigenen Sammlungen.</p>'}<button class="klein" data-a="kb-s-neu">+ Neue Sammlung</button>`;
   }
-  return `<div class="seitenkopf"><h1>Mein Kochbuch</h1><a class="knopf klein still" href="#/entdecken">${ico('zurueck', 'klein')} Kochbuch</a></div>
+  return `<div class="seitenkopf"><h1>Mein Kochbuch</h1><a class="knopf klein still" href="#/entdecken">${ico('zurueck', 'klein')} Rezepte</a></div>
   <div class="segment" role="tablist">${tabs.map(([t, n, c]) => `<a role="tab" href="#/meinkochbuch/${t}" aria-selected="${tab === t || (t === 'sammlungen' && tab.startsWith('s-'))}">${esc(n)}${c ? ` <span class="leise">${c}</span>` : ''}</a>`).join('')}</div>
   ${inhalt}<p class="leise klein">Alles hier ist privat auf diesem Gerät und im Export enthalten.</p>`;
 }
@@ -975,7 +975,7 @@ function vDate() {
   // Zeitplan rückwärts vom Servierzeitpunkt: je Gang „spätestens beginnen“ = Servierzeit des Gangs − Gesamtzeit laut Rezept
   const zeitplan = (() => { const m0 = /^(\d{1,2}):(\d{2})$/.exec(e.servieren || ''); if (!m0) return null; let t = Number(m0[1]) * 60 + Number(m0[2]); const fmt = x => { const y = ((x % 1440) + 1440) % 1440; return String(Math.floor(y / 60)).padStart(2, '0') + ':' + String(y % 60).padStart(2, '0'); };
     let erster = true; return DATE_GAENGE.filter(([g]) => m[g] && m[g].r).map(([g, gn]) => { if (!erster) t += DATE_ABSTAND[g] || 30; erster = false; const r = m[g].r; const i = rezeptInfo(r); return { gn, r, servieren: fmt(t), start: i.gesamt != null ? fmt(t - i.gesamt) : null, vorab: r.meta.date_vorab }; }); })();
-  return `<div class="seitenkopf"><h1>Date: Menü für ${P === 2 ? 'zwei' : P}</h1><a class="knopf klein still" href="#/entdecken">${ico('zurueck', 'klein')} Kochbuch</a></div>
+  return `<div class="seitenkopf"><h1>Date: Menü für ${P === 2 ? 'zwei' : P}</h1><a class="knopf klein still" href="#/entdecken">${ico('zurueck', 'klein')} Rezepte</a></div>
   <p class="unterzeile">Vorspeise, Hauptgang und Dessert aus Rezepten mit Date-Angaben (${K.rezepte.filter(r => r.meta.date_gang).length} Rezepte). Ohne KI zusammengestellt – du tauschst oder lässt Gänge weg.</p>
   <div class="karte"><div class="zeile">${sel('anspruch', 'Aufwand', [['egal', 'egal'], ['einfach', 'unkompliziert'], ['anspruchsvoll', 'anspruchsvoller']])}${sel('zeit', 'Arbeit pro Gang', [['egal', 'egal'], ['kurz', 'höchstens 30 Min.']])}${sel('budget', 'Budget', [['egal', 'egal'], ['guenstig', 'eher günstig']])}
     <label class="feld"><span>Vegetarisch</span><select data-date-einst="veg"><option value="false" ${!e.veg ? 'selected' : ''}>egal</option><option value="true" ${e.veg ? 'selected' : ''}>nur vegetarisch</option></select></label>
@@ -1116,7 +1116,7 @@ function kostenHtml(liste, budget, haendler, vorratAbziehen) {
 function vPreise() {
   const l = preise().slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))); const e = D.preise_einst || {};
   const zeile = p => { const g = preisGueltig(p); return `<li><span><b>${esc(p.name || (Z[p.zutat] || {}).name || preisRefName(p.ref) || '?')}</b> · ${esc({ rewe: 'REWE', lidl: 'Lidl', aldi: 'Aldi Süd', esn: 'ESN' }[p.haendler] || p.haendler || '')}${p.markt ? ' (' + esc(p.markt) + ')' : ''} · ${euro(Number(p.preis))} für ${zahlDE(p.packung)} ${esc(p.einheit || 'g')}${p.packung ? ` <span class="leise">(${euro(p.preis / p.packung * (p.einheit === 'stk' ? 1 : 1000))}/${p.einheit === 'stk' ? 'Stück' : p.einheit === 'ml' ? 'l' : 'kg'})</span>` : ''}${p.pfand ? ` + Pfand ${euro(Number(p.pfand))}` : ''}<br><span class="leise klein">${esc(datumDE(p.datum))} · ${esc(p.quelle || 'Quelle?')}${p.angebot ? ` · <span class="chip warn">Angebot${p.gueltig_bis ? ' bis ' + esc(datumDE(p.gueltig_bis)) : ''}</span>` : ''}${p.bedingung ? ' · Bedingung: ' + esc(p.bedingung) : ''}${!g.ok ? ` · <span class="chip warn">${g.grund} – wird nicht gerechnet</span>` : !preisAktuell(p) ? ` · <span class="chip">Verlauf – ${p.ersetzt ? 'ersetzt' : 'neuerer Preis vorhanden'}, nicht gerechnet</span>` : g.alt ? ' · <span class="chip warn">älter als 90 Tage</span>' : ''}${p.zutat || p.ref ? '' : ' · <span class="chip warn">keiner Zutat zugeordnet – wird nicht gerechnet</span>'}</span></span><button class="klein still" data-a="preis-weg" data-v="${esc(p.id)}" aria-label="Preis löschen">×</button></li>`; };
-  return `<h1>Einkauf</h1>${planTabs('preise')}
+  return `<h1>Preise</h1>${planTabs('preise')}
   <p class="leise">Dein privater Preisbestand – nur auf diesem Gerät, im Export enthalten, nie veröffentlicht. Die App erfindet keine Preise und rechnet fehlende nicht als 0. Es gibt bewusst keinen allgemeinen Startbestand: Händler zeigen marktunabhängige Preise nicht frei bzw. untersagen die Übernahme durch KI-Werkzeuge.</p>
   ${preisCodeVorschauHtml() || `<div class="karte preis-uebernahme"><h2 style="margin-top:0">Preise übernehmen</h2><p class="klein">Preis-Code (z. B. vom Laptop) oder Zeilen einfügen – du siehst zuerst eine Vorschau mit Abgleich gegen deine gespeicherten Preise.</p>
     <div class="knopfreihe"><button class="haupt" data-a="preis-einfuegen">Aus Zwischenablage einfügen</button></div>
@@ -1271,7 +1271,7 @@ function vJetzt() {
       ${top.length ? `<ul class="eintraege jetzt-liste">${top.map(x => `<li><span><a href="#/rezept/${esc(x.r.id)}"><b>${esc(x.r.titel)}</b></a><br><span class="leise klein">${x.i.aktiv || '?'} Min. aktiv · ${x.i.gesamt || '?'} Min. gesamt · Rezept für ${esc(x.r.meta.portionen)}${Number(x.r.meta.portionen) !== z.personen ? ` → auf ${z.personen} umrechnen` : ''}</span><br><span class="klein">${esc([...x.gruende, x.spielraum].filter(Boolean).join(' · '))}</span></span><span><button class="klein" data-a="jetzt-kochen" data-v="${esc(x.r.id)}">Kochen</button></span></li>`).join('')}</ul>` : `<p class="leer">Nichts passt in ${z.zeit} Min. – <button class="klein" data-a="jetzt-wahl" data-k="zeit" data-v="0">Zeit egal</button></p>`}
       <p class="leise klein">Ausschlüsse, Allergien und fehlende Geräte gelten automatisch. Die Liste ist ohne KI aus deinen Daten sortiert – eine Hilfe, keine Pflicht.</p>`;
   }
-  return `<div class="seitenkopf"><h1>Was passt jetzt?</h1><a class="knopf klein still" href="#/entdecken">${ico('zurueck', 'klein')} Kochbuch</a></div>${frage1}${frage2}${erg}`;
+  return `<div class="seitenkopf"><h1>Was passt jetzt?</h1><a class="knopf klein still" href="#/entdecken">${ico('zurueck', 'klein')} Rezepte</a></div>${frage1}${frage2}${erg}`;
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
