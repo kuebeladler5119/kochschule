@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612032118 */
+/* Fitomat-Build 202612032148 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -47,6 +47,10 @@ const EIGENSCHAFTEN = [
   ['mitnehmen', 'zum Mitnehmen', (r, i) => i.kat.includes('mitnehmen')],
   ['kalt', 'kalt essbar', (r, i) => i.kat.includes('kalt')],
   // 2.37: Küche deutsch (inkl. bayerisch) / international
+  // 2.42 (B2): Rubriken „Schnell & einfach“, „Nachspeisen“, „Snacks“ – aus `kategorien`, vorhandene Rezepte über Bereich (Dessert/Snack) bzw. Zeit, Aufwand und Zutatenzahl
+  ['schnell_einfach', 'Schnell & einfach', (r, i) => i.kat.includes('schnell_einfach') || (i.gesamt != null && i.gesamt <= 25 && (i.schwierigkeit || 1) <= 1 && r.zutaten.filter(z => z.bedarf !== 'grundvorrat' && z.bedarf !== 'optional').length <= 7)],
+  ['nachspeise', 'Nachspeisen', (r, i) => i.kat.includes('nachspeise') || r.meta.bereich === 'dessert' || arr(r.meta.bereiche).includes('dessert')],
+  ['snack', 'Snacks', (r, i) => i.kat.includes('snack') || r.meta.bereich === 'snack' || arr(r.meta.bereiche).includes('snack')],
   ['deutsch', 'Küche: deutsch', r => arr(r.meta.kuechen).some(k => k === 'deutsch' || k === 'bayerisch')],
   ['deutsch_einfach', 'Deutsch & bayerisch – einfach', (r, i) => i.kat.includes('deutsch_einfach')],
   ['international', 'Küche: international', r => !arr(r.meta.kuechen).some(k => k === 'deutsch' || k === 'bayerisch')]
@@ -226,7 +230,7 @@ const SAMMLUNGEN = [
   ['one-pot', 'One-Pot', { richtung: ['ein-topf'] }],
   ['reiskocher', 'Aus dem Reiskocher', { richtung: ['reiskocher'] }]
 ];
-const SCHNELLFILTER = ['schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
+const SCHNELLFILTER = ['schnell_einfach', 'nachspeise', 'snack', 'schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
 function aktiveFilter(f) {
   const a = [];
   if (f.bereich) a.push(['bereich', BEREICH_NAME[f.bereich] || f.bereich, `data-a="bereich" data-v=""`]);

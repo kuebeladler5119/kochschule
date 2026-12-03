@@ -1300,3 +1300,39 @@ section.zv-wirksam .naehr { grid-template-columns: repeat(5, minmax(0, 1fr)) !im
 .wie-gestern button { font-weight: 600; }
 .tb-mehr-suchen { margin: 8px 0; }
 .mengen-wahl button[aria-pressed="true"] { outline: 2px solid var(--akzent, currentColor); }
+/* 2.42 B1: Kochanleitung Kurz | Ausführlich */
+.anl-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.anl-kopf h2 { margin: 0; }
+.anl-umschalter button { min-height: 36px; }
+.kurz-liste { padding-left: 1.4em; margin: 10px 0; }
+.kurz-liste li { margin: 0 0 8px; line-height: 1.45; }
+.zeit-knoepfe { margin: 4px 0; }
+.geraet-hinweis { margin: 6px 0; }
+.sicher-hinweis { margin-top: 12px; }
+/* 2.42 E: Geräte-Schnellwahl */
+.ger-schnell { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.ger-schnell label { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--linie); border-radius: var(--r); cursor: pointer; }
+.ger-schnell label.an { border-color: var(--akzent); background: var(--akzent-hell); }
+.ger-wahl .chips-wrap { gap: 4px 6px; }
+.ger-chip { min-height: 34px; padding: 4px 8px; font-size: .88rem; }
+.ger-weitere { margin-top: 6px; }
+/* 2.42 C2/C1/D */
+.vr-schalter { display: block; margin: 4px 0 0; }
+.bk-gruppe h3 { margin: 8px 0 4px; }
+.bk-karte { margin: 10px 0; }
+.filterchip.gesperrt { opacity: .45; }
+.ni { border: 0; background: none; padding: 0 3px; margin: 0 0 0 2px; min-height: 0; min-width: 0; font-size: .85em; line-height: 1; color: var(--leise); cursor: pointer; vertical-align: baseline; }
+.ni:hover, .ni:focus-visible { color: var(--akzent); }
+.sheet-huelle { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--hintergrund, var(--flaeche)); color: inherit; width: 100%; max-width: 560px; max-height: 80vh; overflow: auto; border-radius: 16px 16px 0 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
+.sheet-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sheet-kopf h3 { margin: 0; }
+.sheet h4 { margin: 10px 0 2px; font-size: .9rem; }
+body.sheet-offen { overflow: hidden; }
+.wissen-eintrag summary { cursor: pointer; }
+/* 2.42 F3/F4 */
+.heute-wasser .hw-zeile { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.heute-wasser .spur { display: block; }
+.aw-zeitraum .segment { margin-bottom: 6px; }
+.tb-schnell-ein { margin: 6px 0; }
+.tb-schnell-ein summary { cursor: pointer; font-weight: 600; }

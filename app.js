@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.41.1';
-const APP_BUILD = '202612032118';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.42.0';
+const APP_BUILD = '202612032148';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -45,7 +45,7 @@ const arr = v => Array.isArray(v) ? v : (v == null || v === '' ? [] : [v]);
 const BEREICHE = [['fruehstueck', 'Frühstück'], ['vorspeise', 'Vorspeise & Kleines'], ['suppe', 'Suppe & Eintopf'], ['salat', 'Salat & Bowl'], ['hauptgericht', 'Hauptgericht'], ['beilage', 'Beilage'], ['sauce', 'Sauce, Dip & Dressing'], ['snack', 'Snack'], ['dessert', 'Dessert'], ['backen', 'Backen']];
 const BEREICH_NAME = Object.fromEntries(BEREICHE);
 const RICHTUNGEN = [['schnell', 'schnell (≤ 30 Min.)'], ['wenig', 'wenig Aufwand'], ['fitness', 'fitnessgeeignet'], ['lernen', 'Neues lernen'], ['anspruchsvoll', 'anspruchsvoll']];
-const GERAETE = { kochfeld: 'Kochfeld', backofen: 'Backofen', backblech: 'Backblech', auflaufform: 'Auflaufform', pfanne: 'Pfanne', deckel: 'Deckel (passend)', topf: 'Topf', reiskocher: 'Reiskocher', kochmesser: 'Kochmesser', schneidebrett: 'Schneidebrett', kuechenwaage: 'Küchenwaage', reibe: 'Reibe', sieb: 'Sieb', schneebesen: 'Schneebesen', kartoffelstampfer: 'Kartoffelstampfer/-presse', puerierstab: 'Pürierstab', kernthermometer: 'Kernthermometer', glaeser: 'Gläser/Förmchen', schuessel: 'Rührschüssel', backpapier: 'Backpapier', moerser: 'Mörser', sparschaeler: 'Sparschäler', nudelholz: 'Nudelholz', kelle: 'Schöpfkelle', pfannenwender: 'Pfannenwender', kochloeffel: 'Kochlöffel', gabel: 'Gabel', heissluftfritteuse: 'Heißluftfritteuse', wasserkocher: 'Wasserkocher', mikrowelle: 'Mikrowelle' };
+const GERAETE = { kochfeld: 'Kochfeld', backofen: 'Backofen', backblech: 'Backblech', auflaufform: 'Auflaufform', pfanne: 'Pfanne', deckel: 'Deckel (passend)', topf: 'Topf', reiskocher: 'Reiskocher', kochmesser: 'Kochmesser', schneidebrett: 'Schneidebrett', kuechenwaage: 'Küchenwaage', reibe: 'Reibe', sieb: 'Sieb', schneebesen: 'Schneebesen', kartoffelstampfer: 'Kartoffelstampfer/-presse', puerierstab: 'Pürierstab', kernthermometer: 'Kernthermometer', glaeser: 'Gläser/Förmchen', schuessel: 'Rührschüssel', backpapier: 'Backpapier', moerser: 'Mörser', sparschaeler: 'Sparschäler', nudelholz: 'Nudelholz', kelle: 'Schöpfkelle', pfannenwender: 'Pfannenwender', kochloeffel: 'Kochlöffel', gabel: 'Gabel', heissluftfritteuse: 'Heißluftfritteuse', wasserkocher: 'Wasserkocher', mikrowelle: 'Mikrowelle', eierkocher: 'Eierkocher', mixer: 'Standmixer', wok: 'Wok', kuechenmaschine: 'Küchenmaschine', waffeleisen: 'Waffeleisen', dampfgarer: 'Dampfgarer', toaster: 'Toaster' };
 const LADEN = ['Obst & Gemüse', 'Brot & Backwaren', 'Kühlregal: Milch, Eier, Käse', 'Fleisch & Fisch', 'Tiefkühl', 'Trockenware: Getreide, Nudeln, Hülsenfrüchte', 'Konserven & Gläser', 'Öl, Essig, Würzsaucen', 'Gewürze', 'Backzutaten & Süßes', 'Sonstiges'];
 const LADEN_ID = { 'zut-dosentomaten': 6, 'zut-tomatenmark': 6, 'zut-kidneybohne': 6, 'zut-kapern': 6, 'zut-gemuesebruehe': 6, 'zut-petersilie': 0, 'zut-basilikum': 0, 'zut-himbeeren': 4, 'zut-weissbrot': 1, 'zut-butter': 2, 'zut-sahne': 2, 'zut-joghurt': 2, 'zut-griechischer-joghurt': 2, 'zut-parmesan': 2, 'zut-milch': 2, 'zut-sojasauce': 7, 'zut-apfelessig': 7, 'zut-rapsoel': 7, 'zut-olivenoel': 7, 'zut-honig': 9, 'zut-zucker': 9, 'zut-weizenmehl': 9, 'zut-speisestaerke': 9, 'zut-agar-agar': 9, 'zut-vanille': 9, 'zut-sonnenblumenkerne': 5, 'zut-ingwer': 0, 'zut-knoblauch': 0, 'zut-limette': 0, 'zut-zitrone': 0, 'zut-salz': 8, 'zut-pfeffer': 8 };
 const LADEN_KAT = { gemuese: 0, obst: 0, milch: 2, ei: 2, fleisch: 3, fisch: 3, getreide: 5, huelsenfrucht: 5, fett: 7, gewuerz_kraut: 8, sonstiges: 10 };
@@ -134,13 +134,16 @@ const undoStapel = [];
 function aendere(text, fn, { neuZeichnen = true } = {}) {
   undoStapel.push(JSON.stringify(D)); if (undoStapel.length > 25) undoStapel.shift();
   const zs = zwischenstaende(); if (!zs.length || tagVon(zs[0].zeit) !== heute()) zwischenstand('automatisch: erste Änderung des Tages');
-  const vorherIds = new Set((D.tagebuch || []).map(e => e.id));
-  fn(D); heutePlanenAnwenden(D, vorherIds); speichern();
+  const vorherIds = new Set((D.tagebuch || []).map(e => e.id)); const vorherGeplant = new Set((D.tagebuch || []).filter(e => e.geplant).map(e => e.id));
+  fn(D); heutePlanenAnwenden(D, vorherIds);
+  const leer = typeof vorratBeimEintragen === 'function' ? vorratBeimEintragen(D, vorherIds, vorherGeplant) : [];   // 2.42 (C2): im selben Schritt → Rückgängig stellt den Vorrat wieder her
+  speichern();
   /* Erfolg erst melden, wenn die Ansicht tatsächlich aufgebaut wurde (route() liefert false bei einem Darstellungsfehler) */
   const ok = neuZeichnen ? route() !== false : true;
   const regelHw = typeof tagesRegelHinweis === 'function' ? tagesRegelHinweis(vorherIds) : '';
   if (ok && !speicherFehler && (text || regelHw)) toast([text, regelHw].filter(Boolean).join(' – '), true);
   if (typeof ersetzenPruefen === 'function') ersetzenPruefen(vorherIds);
+  if (leer && leer.length && typeof vorratLeerFragen === 'function') vorratLeerFragen(leer);
 }
 function rueckgaengig() { const s = undoStapel.pop(); if (!s) return; D = JSON.parse(s); speichern(); toast('Rückgängig gemacht'); route(); }
 
@@ -377,7 +380,7 @@ function weitermachenHtml(haupt) {
 function planTabs(akt) { const zu = akt === 'planung' || akt === 'auswahl' ? ['#/planen', 'Planen'] : akt === 'preise' || akt === 'vorrat' ? ['#/einkauf', 'Einkauf'] : null;
   return zu ? `<p class="zurueck-link klein"><a href="${zu[0]}">${ico('zurueck', 'klein')} ${zu[1]}</a></p>` : ''; }
 /* ---------- Drei Hauptbereiche: Food · Training · Mobility – mit Unterreitern und Fortsetzen-Anzeige ---------- */
-const FOOD_SEITEN = ['entdecken', 'jetzt', 'meinkochbuch', 'date', 'ablauf', 'preise', 'rezept', 'kochen', 'fertig', 'auswahl', 'einkauf', 'planung', 'planen', 'vorrat', 'tagebuch', 'ziele', 'produkte', 'zutat', 'technik', 'lieblinge'];
+const FOOD_SEITEN = ['entdecken', 'jetzt', 'meinkochbuch', 'date', 'ablauf', 'preise', 'rezept', 'kochen', 'fertig', 'auswahl', 'einkauf', 'planung', 'planen', 'vorrat', 'tagebuch', 'ziele', 'produkte', 'zutat', 'technik', 'lieblinge', 'baukasten'];
 function hauptBereich(seite) { return seite === 'heute' ? 'heute' : FOOD_SEITEN.includes(seite) ? 'food' : seite === 'training' ? 'training' : seite === 'mobility' ? 'mobility' : seite === 'mentality' ? 'mentality' : ''; }
 const UNTERREITER = {
   // 2.38: vier Reiter; „Lernen“ steckt in „Rezepte“ (Chip „Kochen lernen“), „Vorrat“ und „Preise“ in „Einkauf“, Kochplan und Gerichte in „Planen“
@@ -390,7 +393,7 @@ function kopfLeiste(seite, a) {
   const haupt = hauptBereich(seite);
   const zeigeReiter = (haupt === 'food' && (['entdecken', 'tagebuch', 'planen', 'auswahl', 'einkauf', 'planung', 'vorrat', 'preise'].includes(seite) || (seite === 'meinkochbuch' && a === 'lernen'))) || (haupt === 'training' && (!a || ['plaene', 'uebungen', 'verlauf', 'cardio'].includes(a))) || (haupt === 'mobility' && (!a || ['plan', 'verlauf'].includes(a))) || (haupt === 'mentality' && (!a || ['werkzeuge', 'journal', 'verlauf'].includes(a)));
   if (!zeigeReiter) return '';
-  const akt = haupt === 'food' ? (seite === 'auswahl' || seite === 'planung' ? 'planen' : seite === 'vorrat' || seite === 'preise' ? 'einkauf' : seite === 'meinkochbuch' || seite === 'lieblinge' ? 'entdecken' : seite) : (a || '');
+  const akt = haupt === 'food' ? (seite === 'auswahl' || seite === 'planung' ? 'planen' : seite === 'vorrat' || seite === 'preise' ? 'einkauf' : seite === 'meinkochbuch' || seite === 'lieblinge' || seite === 'baukasten' ? 'entdecken' : seite) : (a || '');
   const nAusw = D.auswahl.length;
   return `${seite === 'kochen' ? '' : weitermachenHtml(haupt)}<nav class="unterreiter" aria-label="${{ food: 'Food', training: 'Training', mobility: 'Mobility', mentality: 'Mentality' }[haupt]}">${UNTERREITER[haupt].map(([k, href, n]) => [k, href, k === 'entdecken' && typeof nicoAn === 'function' && nicoAn() ? 'Deine Gerichte' : n]).map(([k, href, n]) => `<a href="${href}" ${k === akt ? 'aria-current="page"' : ''}>${n}${k === 'einkauf' && nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}</a>`).join('')}</nav>`;
 }
@@ -486,7 +489,7 @@ function route() {
   if (route.letzte && location.hash !== route.letzte) { scrollPos[route.letzte] = window.scrollY; if (typeof tbEdit !== 'undefined') tbEdit = null; if (typeof anpassDialog !== 'undefined' && anpassDialog && !location.hash.includes(anpassDialog.rid)) anpassDialog = null; }
   if (seite === 'entdecken') { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
   const app = $('#app');
-  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, planen: typeof vPlanen === 'function' ? vPlanen : vTagebuch2, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken };
+  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, planen: typeof vPlanen === 'function' ? vPlanen : vTagebuch2, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken, baukasten: typeof vBaukasten === 'function' ? vBaukasten : vEntdecken, wissen: typeof vWissen === 'function' ? vWissen : vMehr };
   if (typeof nicoKopfAnwenden === 'function') nicoKopfAnwenden();
   // 2.37: im Nico-Modus ersetzt „Deine Gerichte“ das Kochbuch; das ganze Kochbuch bleibt über #/entdecken/alle erreichbar
   const fn = seite === 'entdecken' && a !== 'alle' && typeof nicoAn === 'function' && nicoAn() ? vDeineGerichte : (views[seite] || vEntdecken);
@@ -527,7 +530,7 @@ function vEntdecken() {
   const bereiche = BEREICHE.filter(([id]) => K.rezepte.some(r => r.meta.bereich === id || arr(r.meta.bereiche).includes(id)));
   const zeitSel = (k, werte, titel) => `<label class="feld"><span>${titel}</span><select data-f="${k}"><option value="">egal</option>${werte.map(n => `<option value="${n}" ${String(f[k]) === String(n) ? 'selected' : ''}>${n < 90 ? 'bis ' + n + ' Min.' : 'bis ' + n / 60 + ' Std.'}</option>`).join('')}</select></label>`;
   const keineFilter = !aktiveFilter(f).length;
-  return `<div class="seitenkopf"><h1>Rezepte</h1><a class="knopf haupt klein" href="#/jetzt">Was passt jetzt?</a></div>${setup}
+  return `<div class="seitenkopf"><h1>Rezepte</h1><span class="knopfreihe" style="margin:0"><a class="knopf klein" href="#/baukasten">Was hab ich da?</a><a class="knopf haupt klein" href="#/jetzt">Was passt jetzt?</a></span></div>${setup}
   <div class="kb-suche"><label class="such-feld"><span class="sr-only">Rezepte suchen</span>${ico('suche', 'klein')}<input id="kb-suche" type="search" enterkeyhint="search" autocomplete="off" value="${esc(f.suche)}" placeholder="Gericht, Zutat oder Küche – z. B. Hähnchen, Ramen"></label>
     <button class="kb-filterknopf" data-a="filter-panel" aria-expanded="${filterOffen}">${ico('filter', 'klein')} Filter${zusatz ? ` <span class="zaehl">${zusatz}</span>` : ''}</button></div>
   <div class="chips-wrap schnell" role="group" aria-label="Schnellfilter">${SCHNELLFILTER.map(id => chip('richtung', id, EIGENSCHAFT[id][1], f.richtung.includes(id), EIGENSCHAFT_ERKLAERUNG[id] ? ` title="${esc(EIGENSCHAFT_ERKLAERUNG[id])}"` : '')).join('')}</div>
@@ -629,6 +632,42 @@ function schrittFelder(mdText, f, r) {
   return { dl, rest, felder, fertig };
 }
 const ZUB_NAME = { one_pot: 'One-Pot', one_pan: 'One-Pan', blech: 'Blechgericht', reiskocher: 'Reiskocher-Gericht' };
+/* ---------- 2.42 (B1): Kochanleitung „Kurz | Ausführlich“ ----------
+   Wahl gilt geräteweit (localStorage); ohne Wahl: „Ausführlich“, solange das Rezept nie gekocht wurde, sonst „Kurz“.
+   Kochmodus nutzt immer die ausführlichen Schritte. Geräteabhängige Hinweise (Reiskocher, Eierkocher) und BfR-Sicherheitshinweise. */
+const ANL_SCHLUESSEL = 'fitomat.anleitung';
+function anleitungWahl() { try { return localStorage.getItem(ANL_SCHLUESSEL); } catch (e) { return null; } }
+function rezeptGekocht(r) { return arr(D.tagebuch).some(e => e.rezept === r.id && (e.kochprotokoll || ['kochen', 'fertig'].includes(e.quelle))) || arr(D.restportionen).some(p => p.rezept === r.id); }
+function anleitungModus(r) { const w = anleitungWahl(); if (w === 'kurz' || w === 'ausfuehrlich') return w; return rezeptGekocht(r) ? 'kurz' : 'ausfuehrlich'; }
+const hatGeraet = g => arr(D.einstellungen.geraete).includes(g);
+const BFR_VORKOCHEN = 'https://www.bfr.bund.de/fragen-und-antworten/thema/vorkochen-fuer-mehrere-tage/';
+const BFR_BACILLUS = 'https://www.bfr.bund.de/en/food-safety/assessment-of-microbial-risks-in-foods/bacteria/bacillus-cereus/';
+const rezeptHatReis = r => arr(r.zutaten).some(z => /^zut-reis/.test(z.zutat || '') && !/gekocht/.test(z.zutat || ''));
+const rezeptHatEierKochen = r => arr(r.schritte).some(s => /\bEier?\b[^.]*\b(hart|wachsweich|kochen|gekocht)\b/i.test(s.titel + ' ' + s.md) && !/Rührei|Spiegelei|Omelett|verquirl|Pfannkuchen|Teig/i.test(s.titel));
+function schrittGeraetHinweis(s, r) {
+  const t = s.titel + ' ' + s.md; const h = [];
+  if (hatGeraet('reiskocher') && rezeptHatReis(r) && /\bReis\b/.test(t) && /(koch|gar|quell|köchel)/i.test(t) && !/Reiskocher/.test(t)) h.push('Mit deinem Reiskocher: Reis waschen, Wassermenge laut Gerät, ca. 20–25 Min. – dann die Topfanleitung in diesem Schritt überspringen.');
+  if (hatGeraet('eierkocher') && /\bEier?\b[^.]*\b(hart|wachsweich|kochen|gekocht)\b/i.test(t) && !/Rührei|Spiegelei|Omelett|verquirl|Eierkocher/i.test(t)) h.push('Mit deinem Eierkocher: Eier hart (Eigelb fest) laut Gerät garen – statt im Topf.');
+  return h.length ? `<p class="hinweis klein geraet-hinweis">${h.map(esc).join('<br>')}</p>` : '';
+}
+function sicherheitHinweisHtml(r) {
+  const text = arr(r.schritte).map(s => s.titel + ' ' + s.md).join(' '); const teile = [];
+  const gefluegelHack = arr(r.zutaten).some(z => { const zz = Z[z.zutat]; return zz && (zz.tier_herkunft === 'gefluegel' || /hack|hähnchen|pute|geflügel/i.test(zz.name)) && !/aufschnitt|gekocht|wurst/i.test(zz.name); });
+  if (gefluegelHack && !/70\s*°C/.test(text)) teile.push(`Geflügel und Hackfleisch vollständig durchgaren – im Kern mind. 70 °C für 2 Minuten (<a href="${BFR_VORKOCHEN}" target="_blank" rel="noopener">BfR</a>).`);
+  if (rezeptHatReis(r) && !/abkühl|Kühlschrank/i.test(text)) teile.push(`Gekochten Reis nicht stundenlang warm stehen lassen: rasch abkühlen und in den Kühlschrank (höchstens 7 °C) oder heiß halten (mind. 60 °C) – wegen Bacillus cereus (<a href="${BFR_BACILLUS}" target="_blank" rel="noopener">BfR</a>).`);
+  return teile.length ? `<div class="callout c-danger sicher-hinweis"><div class="ct">Sicher garen</div><div class="cb">${teile.map(t => `<p>${t}</p>`).join('')}</div></div>` : '';
+}
+function zeitKnoepfe(sf, titel) {
+  const zeit = (sf.felder.find(x => x[0].startsWith('Zeit')) || [])[1] || ''; const mz = zeit.match(/(\d+)(?:\s*[–-]\s*(\d+))?\s*Min/); if (!mz) return '';
+  return `<div class="knopfreihe zeit-knoepfe"><button class="klein" data-a="timer" data-min="${mz[1]}" data-name="${esc(titel)}">⏱ ${mz[1]} Min.</button>${mz[2] ? `<button class="klein" data-a="timer" data-min="${mz[2]}" data-name="${esc(titel)}">⏱ ${mz[2]} Min.</button>` : ''}</div>`;
+}
+function kurzAnleitungHtml(r) {
+  const k = arr(r.kurz); if (!k.length) return '<p class="leise klein">Für dieses Rezept gibt es noch keine Kurzfassung – siehe „Ausführlich“.</p>';
+  const gh = []; if (hatGeraet('reiskocher') && rezeptHatReis(r)) gh.push('Reis im Reiskocher (Wassermenge laut Gerät, ca. 20–25 Min.).'); if (hatGeraet('eierkocher') && rezeptHatEierKochen(r)) gh.push('Eier im Eierkocher hart garen.');
+  return `<ol class="kurz-liste">${k.map(z => `<li>${inline(z)}</li>`).join('')}</ol>${gh.length ? `<p class="hinweis klein geraet-hinweis">Mit deinen Geräten: ${gh.map(esc).join(' ')}</p>` : ''}${r.kurz_art === 'auto' ? '<p class="leise klein">Kurzfassung automatisch aus den Schritten erzeugt – Mengen stehen in der Zutatenliste.</p>' : ''}`;
+}
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="anl-modus"]'); if (!b) return; try { localStorage.setItem(ANL_SCHLUESSEL, b.dataset.v); } catch (e) { /* ohne Speicher: nur für diese Ansicht */ anlModusFluechtig = b.dataset.v; } route(); });
+let anlModusFluechtig = null;
 function vRezept(id) {
   const r = R[id]; if (!r) return '<p class="leer">Rezept nicht gefunden.</p>';
   zuletztMerken(r.id);
@@ -636,7 +675,9 @@ function vRezept(id) {
   const fort = D.fortschritt[r.id];
   const inAuswahl = D.auswahl.some(a => a.rezept === r.id);
   const quelle = m.herkunft_quelle ? inline(String(m.herkunft_quelle)) : '';
-  const schritte = r.schritte.map((s, ix) => { const an = anleitung(s.md); const sf = schrittFelder(an.text, f, r); return `<div class="schritt"><span class="nr" aria-hidden="true">${s.nr != null ? s.nr : '·'}</span><div><h3>${inline(s.titel)}</h3>${sf.dl}${sf.fertig}${md(sf.rest)}${belegeHtml(an)}</div></div>`; }).join('');
+  const schritte = r.schritte.map((s, ix) => { const an = anleitung(s.md); const sf = schrittFelder(an.text, f, r); return `<div class="schritt"><span class="nr" aria-hidden="true">${s.nr != null ? s.nr : '·'}</span><div><h3>${inline(s.titel)}</h3>${sf.dl}${zeitKnoepfe(sf, s.titel)}${schrittGeraetHinweis(s, r)}${sf.fertig}${md(sf.rest)}${belegeHtml(an)}</div></div>`; }).join('');
+  const anlModus = anlModusFluechtig || anleitungModus(r);
+  const anlUmschalter = `<div class="segment klein anl-umschalter" role="group" aria-label="Kochanleitung">${[['kurz', 'Kurz'], ['ausfuehrlich', 'Ausführlich']].map(([k, n]) => `<button type="button" data-a="anl-modus" data-v="${k}" aria-pressed="${anlModus === k}">${n}</button>`).join('')}</div>`;
   const ein = einleitungTeile(r), ab = abschnitteTeile(r);
   const mdAnl = t => { const an = anleitung(t); return md(an.text) + belegeHtml(an); };
   const pr = rezeptPruefung(r);
@@ -676,7 +717,8 @@ function vRezept(id) {
     ${passtDazuHtml(r)}
     <div class="karte"><h3 style="margin-top:0">Aufbewahren</h3>${vorkochBox(r)}${ab.aufbewahren ? `<details class="klein"><summary>Abkühlen, Lagern, Aufwärmen im Detail</summary>${mdAnl(ab.aufbewahren.md)}</details>` : ''}</div>
   </div><div>
-    <h2>Schritt für Schritt</h2>${ab.ablauf ? `<details class="callout c-abstract"><summary>Ablauf auf einen Blick</summary><div class="cb">${mdAnl(ab.ablauf.md)}</div></details>` : ''}${r.angepasst ? '<p class="hinweis klein">Mengen in den Schritten sind umgerechnet, soweit sie eindeutig einer Zutat zugeordnet werden können. Stück- und Alltagsangaben im Fließtext (z. B. „2 Zehen“) beziehen sich auf das Original – maßgeblich ist die Zutatenliste. Garzeiten und Temperaturen gelten unverändert; nach den Erkennungsmerkmalen garen.</p>' : ''}<div class="schritt-liste">${schritte}</div>
+    <div class="anl-kopf"><h2>${anlModus === 'kurz' ? 'Kurzanleitung' : 'Schritt für Schritt'}</h2>${anlUmschalter}</div>
+    ${anlModus === 'kurz' ? kurzAnleitungHtml(r) + sicherheitHinweisHtml(r) : `${ab.ablauf ? `<details class="callout c-abstract"><summary>Ablauf auf einen Blick</summary><div class="cb">${mdAnl(ab.ablauf.md)}</div></details>` : ''}${r.angepasst ? '<p class="hinweis klein">Mengen in den Schritten sind umgerechnet, soweit sie eindeutig einer Zutat zugeordnet werden können. Stück- und Alltagsangaben im Fließtext (z. B. „2 Zehen“) beziehen sich auf das Original – maßgeblich ist die Zutatenliste. Garzeiten und Temperaturen gelten unverändert; nach den Erkennungsmerkmalen garen.</p>' : ''}<div class="schritt-liste">${schritte}</div>${sicherheitHinweisHtml(r)}`}
     ${ab.hinweise.map(a => `<details class="abschnitt-zu"><summary>${inline(a.titel)}</summary>${mdAnl(a.md)}</details>`).join('')}
     ${ein.sonst.map(t => md(t)).join('')}
     <details class="abschnitt-zu hintergrund"><summary>Quellen und Hintergrund</summary>
@@ -932,7 +974,7 @@ function einkaufAbschnitteHtml() {
 }
 function vEinkauf() {
   const ausPlan = typeof planEinkaufHtml === 'function' ? planEinkaufHtml() : '';
-  if (!D.auswahl.length) return `<h1>Einkauf</h1>${ausPlan}<p class="leise klein">Gerichte, die du unter <a href="#/auswahl">Planen › Gerichte</a> auswählst, erscheinen hier zusätzlich.</p>${einkaufAbschnitteHtml()}`;
+  if (!D.auswahl.length) return `<h1>Einkauf</h1>${typeof nachkaufenHtml === 'function' ? nachkaufenHtml() : ''}${ausPlan}<p class="leise klein">Gerichte, die du unter <a href="#/auswahl">Planen › Gerichte</a> auswählst, erscheinen hier zusätzlich.</p>${einkaufAbschnitteHtml()}`;
   const posten = einkaufsPosten(); const gv = D.einstellungen.grundvorrat;
   const grund = posten.filter(p => p.bedarf === 'grundvorrat' && !(gv && gv.includes(p.zutat)) && !(p.vorrat && p.vorrat.vorhanden));
   const bestaetigt = D.einkauf.bestaetigt;
@@ -943,7 +985,7 @@ function vEinkauf() {
     return `<li class="${k ? 'erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><span>${esc(p.name)}<br><span class="leise klein">${esc(p.rezepte.join(', '))}${p.pruefen ? ' · im Vorrat, Menge prüfen' : ''}${p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? ` · ${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon da` : ''}</span>${packungsText(p)}${kaufHinweis(p, posten)}</span><span class="ekmenge">${menge}${menge && txt ? ' + ' : ''}${txt}</span></li>`; };
   const gruppiert = (liste, pre) => ekGruppenHtml(liste, zeile, pre);
   const abgehakt = kaufen.concat(optional).filter(p => D.einkauf.abgehakt[p.key]).length;
-  return `<h1>Einkauf</h1>${ausPlan}<h2>Aus deinen Gerichten</h2><p class="leise">Aus ${D.auswahl.length} Gericht(en), inklusive Vorkoch-Portionen. Vorrat ist abgezogen, wo Einheit und Menge bekannt sind.</p>${einkaufKostenHtml(kaufen.concat(optional))}
+  return `<h1>Einkauf</h1>${typeof nachkaufenHtml === 'function' ? nachkaufenHtml() : ''}${ausPlan}<h2>Aus deinen Gerichten</h2><p class="leise">Aus ${D.auswahl.length} Gericht(en), inklusive Vorkoch-Portionen. Vorrat ist abgezogen, wo Einheit und Menge bekannt sind.</p>${einkaufKostenHtml(kaufen.concat(optional))}
   ${grund.length ? `<div class="karte"><h3 style="margin-top:0">Grundzutaten – kurz bestätigen</h3><p class="leise klein">${gv ? 'Nicht in deinem Grundvorrat:' : 'Dein Grundvorrat ist noch nicht erfasst – nichts wird als vorhanden angenommen.'}</p>
     <ul class="ek">${grund.map(p => `<li><span>${esc(p.name)} <span class="leise klein">${p.menge ? fmtMenge(p.menge, p.einheit) + ' ' + esc(p.einheit) : esc(p.texte.join(', '))}</span></span><span class="ekmenge"><button class="klein filterchip" data-a="gv" data-k="${esc(p.key)}" data-v="da" aria-pressed="${bestaetigt[p.key] === 'da'}">habe ich</button> <button class="klein filterchip" data-a="gv" data-k="${esc(p.key)}" data-v="fehlt" aria-pressed="${bestaetigt[p.key] === 'fehlt'}">kaufen</button></span></li>`).join('')}</ul>
     <p class="leise klein"><a href="#/einstellungen">Grundvorrat dauerhaft festlegen</a></p></div>` : ''}
@@ -1004,6 +1046,7 @@ function vorratRezepteHtml() {
   const zid = optionen.includes(vorratFokus) ? vorratFokus : null; const liste = vorratRezepte(zid);
   const zeige = zid ? liste.slice(0, 12) : liste.filter(x => x.fehlt.length <= 2).slice(0, 8);
   return `<div class="karte"><h2 style="margin-top:0">Was kann ich damit kochen?</h2>
+    <p class="klein" style="margin:0 0 6px"><a class="knopf haupt klein" href="#/baukasten">Was hab ich da? – einfache Gerichte aus deinem Vorrat</a></p>
     <div class="filterleiste" role="group" aria-label="Zutat aus dem Vorrat wählen"><button class="filterchip" data-a="vorrat-fokus" data-v="" aria-pressed="${!zid}">ganzer Vorrat</button>${optionen.map(id => `<button class="filterchip" data-a="vorrat-fokus" data-v="${esc(id)}" aria-pressed="${zid === id}">${esc(Z[id].name)}</button>`).join('')}</div>
     ${zeige.length ? `<ul class="zliste">${zeige.map(x => `<li><span class="menge">${x.fehlt.length ? x.fehlt.length + ' fehlt' : 'alles da'}</span><span><a href="#/rezept/${esc(x.r.id)}">${esc(x.r.titel)}</a><br><span class="leise klein">${x.fehlt.length ? 'fehlt: ' + esc(x.fehlt.slice(0, 4).join(', ')) + (x.fehlt.length > 4 ? ' …' : '') : 'alles Notwendige im Vorrat'}${x.menge ? ' · ' + esc(x.menge) + ' (Rezept für ' + esc(x.r.meta.portionen || '?') + ' Portionen)' : ''}</span></span></li>`).join('')}</ul>`
       : `<p class="leise">${zid ? 'Kein Rezept mit dieser Zutat, das zu den persönlichen Ausschlüssen passt.' : 'Noch kein Rezept, bei dem höchstens zwei notwendige Zutaten fehlen – eine Zutat oben antippen zeigt alle Rezepte damit.'}</p>`}
@@ -1076,6 +1119,10 @@ function vMehr() {
   <ul class="eintraege">
     ${eintrag('#/info', 'Über diese App', 'Prüfstand, Quellen, Techniken, Bildnachweise')}
   </ul>
+  <h2 class="einst-gruppe">Wissen</h2>
+  <ul class="eintraege">
+    ${eintrag('#/wissen', 'Nährstoff-Lexikon', 'Wofür Eiweiß, Vitamine und Mineralstoffe da sind – mit Quellen')}
+  </ul>
   <div class="karte"><h3 style="margin-top:0">App weitergeben</h3><p class="leise klein">Teilt nur die öffentliche Adresse – keine Daten, kein Profil. Jede Person richtet die App auf ihrem Gerät selbst ein.</p><div class="knopfreihe"><button data-a="app-teilen">${ico('plus', 'klein')} App teilen</button></div></div>
   ${meldungenHtml()}
   <div class="karte"><h3 style="margin-top:0">App-Version</h3>
@@ -1120,6 +1167,7 @@ function vEinstellungen() {
     <div class="segment" role="group" aria-label="Mahlzeiten am Tag">${[['vier', '4: Frühstück, Mittag, Abend, Snack'], ['fuenf', '5: + Vormittag und Nachmittag']].map(([k, n]) => `<button type="button" data-a="mahlzeiten-zahl" data-v="${k}" aria-pressed="${(e.mahlzeiten === 'fuenf' ? 'fuenf' : 'vier') === k}">${n}</button>`).join('')}</div></div>
   ${typeof nicoEinstellungenHtml === 'function' ? nicoEinstellungenHtml() : ''}
   ${typeof oelEinstellungHtml === 'function' ? oelEinstellungHtml() : ''}
+  ${typeof wasserEinstellungHtml === 'function' ? wasserEinstellungHtml() : ''}
   <form id="einst-form">
   <div class="karte"><h2 style="margin-top:0">Ausschlüsse</h2><p class="leise klein">${e.ausschluesse == null ? 'Noch nicht festgelegt.' : 'Rezepte mit diesen Zutaten werden ausgeblendet; unklare Produkte werden als „prüfen“ markiert.'}</p>
     ${gruppen.map(g => `<label style="display:flex"><input type="checkbox" name="aus" value="${esc(g)}" ${(e.ausschluesse || []).includes(g) ? 'checked' : ''}> ${esc(gName[g] || g)}</label>`).join('')}</div>

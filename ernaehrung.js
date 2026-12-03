@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612032118 */
+/* Fitomat-Build 202612032148 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -194,6 +194,26 @@ function bildHtml(r, art = 'karte') {
 
 /* ---------- Ersteinrichtung (überspringbar, jederzeit bearbeitbar) ---------- */
 const EINR_SCHRITTE = ['Ziel', 'Körper', 'Aktivität', 'Essen', 'Küche'];
+/* 2.42 (E): Geräte – Schnellwahl „Normale Küche“ (Grundausstattung vorab angehakt, man nimmt weg, was fehlt), „Kleine Küche / Unterkunft“,
+   „Ich wähle selbst“. Seltenes zugeklappt unter „Weitere Geräte“. Eine schon gespeicherte Auswahl bleibt genau so. */
+const GERAETE_GRUND = ['kochfeld', 'backofen', 'backblech', 'auflaufform', 'pfanne', 'topf', 'deckel', 'schuessel', 'sieb', 'kochmesser', 'schneidebrett', 'reibe', 'sparschaeler', 'kuechenwaage', 'schneebesen', 'kochloeffel', 'pfannenwender', 'kelle', 'gabel', 'kartoffelstampfer', 'glaeser', 'backpapier', 'wasserkocher', 'toaster'];
+const GERAETE_KLEIN = ['wasserkocher', 'mikrowelle', 'heissluftfritteuse', 'reiskocher', 'kochmesser', 'schneidebrett', 'schuessel', 'gabel', 'kochloeffel'];
+function geraeteWahlHtml(e) {
+  const gespeichert = Array.isArray(e.geraete) ? e.geraete : null; const alle = Object.keys(GERAETE);
+  const wahl = gespeichert ? 'eigen' : 'normal'; const an = new Set(gespeichert || GERAETE_GRUND);
+  const weitere = alle.filter(g => !GERAETE_GRUND.includes(g)); const weitereAn = weitere.filter(g => an.has(g)).length;
+  const chip = g => `<label class="filterchip ger-chip"><input type="checkbox" name="ger" value="${esc(g)}" ${an.has(g) ? 'checked' : ''}> ${esc(GERAETE[g] || g)}</label>`;
+  return `<fieldset class="ger-wahl"><legend>Deine Küche</legend>
+    <div class="segment klein ger-schnell" role="radiogroup" aria-label="Schnellwahl Küche">${[['normal', 'Normale Küche'], ['klein', 'Kleine Küche / Unterkunft'], ['eigen', 'Ich wähle selbst']].map(([k, n]) => `<label class="${wahl === k ? 'an' : ''}"><input type="radio" name="ger_wahl" value="${k}" ${wahl === k ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+    <p class="leise klein" style="margin:4px 0">Haken weg, was fehlt. Rezepte, die ein fehlendes Gerät brauchen, werden ausgeblendet.</p>
+    <div class="chips-wrap ger-grund">${GERAETE_GRUND.map(chip).join('')}</div>
+    <details class="ger-weitere"${weitereAn ? ' open' : ''}><summary>Weitere Geräte${weitereAn ? ` (${weitereAn} gewählt)` : ''}</summary><div class="chips-wrap">${weitere.map(chip).join('')}</div></details></fieldset>`;
+}
+document.addEventListener('change', ev => { const r = ev.target; if (r.name !== 'ger_wahl') return; const f = r.form; if (!f) return;
+  const set = r.value === 'normal' ? GERAETE_GRUND : r.value === 'klein' ? GERAETE_KLEIN : null;
+  f.querySelectorAll('.ger-schnell label').forEach(l => l.classList.toggle('an', l.contains(r)));
+  if (set) f.querySelectorAll('input[name="ger"]').forEach(c => { c.checked = set.includes(c.value); });
+  const d = f.querySelector('.ger-weitere'); if (d && r.value === 'klein') d.open = true; });
 let einrSchritt = 0;
 function vEinrichtung(teil) {
   const e = D.einstellungen; const p = e.person || {};
@@ -227,8 +247,7 @@ function vEinrichtung(teil) {
       <div id="abneigungen">${Object.entries(e.abneigungen || {}).map(([zid, st]) => abneigungZeile(zid, st)).join('')}</div>
       <div class="zeile"><label class="feld" style="flex:1 1 180px"><span>Zutat</span><input id="abneigung-neu" list="zutaten-liste-e" placeholder="z. B. Kapern"></label><button type="button" data-a="abneigung-add">Hinzufügen</button></div>
       <datalist id="zutaten-liste-e">${K.zutaten.map(z => `<option value="${esc(z.name)}">`).join('')}</datalist></fieldset>`,
-    `<fieldset><legend>Deine Küche</legend><p class="leise klein">Rezepte, die ein fehlendes Gerät brauchen, werden ausgeblendet. Leer lassen = noch nicht erfasst (kein Filter).</p>
-      <div class="wahl">${[...new Set(K.rezepte.flatMap(r => [...arr(r.meta.geraete_noetig), ...arr(r.meta.geraete_optional)]))].map(g => `<label><input type="checkbox" name="ger" value="${esc(g)}" ${(e.geraete || []).includes(g) ? 'checked' : ''}><span>${esc(GERAETE[g] || g)}</span></label>`).join('')}</div></fieldset>
+    geraeteWahlHtml(e) + `
      ${einrZielVorschauHtml()}
      <fieldset><legend>Optional</legend><div class="zeile">
       <label class="feld"><span>Budget pro Portion</span><select name="budget"><option value="">egal</option>${['günstig', 'mittel', 'darf mehr kosten'].map(b => `<option ${e.budget === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
@@ -513,7 +532,7 @@ function mikroKarteHtml(tag, kompakt) {
     if (k === 'ballaststoffe') { w = woche ? (mw.out[k] || {}).w : tw.ballaststoffe; luecke = woche ? (mw.out[k] || {}).luecke : !!tw.fehlend.ballaststoffe; ref = Number(ziele && ziele.ballaststoffe) || 30; einh = 'g'; name = 'Ballaststoffe'; }
     else { if (!(K.naehrstoffe || {})[k]) return ''; const r = refWert(k, p); if (!r) return ''; const m = woche ? mw.out[k] : mk.erg[k]; if (!m) return ''; w = m.w; luecke = woche ? m.luecke : (m.ohne > 0 || m.abdeckung < 100); ref = r.min; einh = K.naehrstoffe[k].einheit; name = K.naehrstoffe[k].name.replace(/ \(.*\)$/, ''); }
     if (w == null) return ''; const pz = ref ? Math.round(w / ref * 100) : 0;
-    return `<li class="mk-zeile"><span class="mk-n">${esc(name)}</span><span class="mk-balken" aria-hidden="true"><i style="width:${Math.min(100, pz)}%"></i></span><span class="mk-w">${luecke ? 'mind. ' : ''}${zahlDE(w, w < 10 ? 1 : 0)} ${esc(einh)}<small> / ${zahlDE(ref, ref < 10 ? 1 : 0)}</small></span></li>`; }).filter(Boolean);
+    return `<li class="mk-zeile"><span class="mk-n">${esc(name)}${typeof wissenKnopf === 'function' ? wissenKnopf(k, name) : ''}</span><span class="mk-balken" aria-hidden="true"><i style="width:${Math.min(100, pz)}%"></i></span><span class="mk-w">${luecke ? 'mind. ' : ''}${zahlDE(w, w < 10 ? 1 : 0)} ${esc(einh)}<small> / ${zahlDE(ref, ref < 10 ? 1 : 0)}</small></span></li>`; }).filter(Boolean);
   if (!zeilen.length) return '';
   const vg = !woche ? [...new Set(D.tagebuch.filter(e => e.datum === tag && !e.geplant && e.mikro_vergleich).map(e => `${kurztitel(e.titel)} ≈ ${e.mikro_vergleich}`))] : [];
   return `<section class="karte mikro-karte${kompakt ? ' kompakt' : ''}" aria-label="Mikronährstoffe"><div class="mk-kopf"><h2>Mikros</h2><div class="segment klein" role="group" aria-label="Zeitraum"><button type="button" data-a="mikro-blick" data-v="tag" aria-pressed="${!woche}">${tag === heute() ? 'Heute' : 'Tag'}</button><button type="button" data-a="mikro-blick" data-v="woche" aria-pressed="${woche}">Ø 7 Tage${woche ? ` (${mw.n})` : ''}</button></div></div>
@@ -689,7 +708,7 @@ function vTagebuch2(datum) {
     ein.length ? { a: 'tb-kopie-vorschau', v: '', text: 'Ganzen Tag auf andere Tage übertragen …' } : null,
     zukunft ? null : { a: 'tb-voll-umschalten', v: tag, text: info.vollstaendig ? 'Markierung „vollständig“ entfernen' : 'Tag als vollständig protokolliert markieren' },
     { a: 'tb-grundlage', v: tag, text: tbGrundlage ? 'Grundlage ausblenden' : 'Grundlage und Vollständigkeit' },
-    { a: 'tb-zu-planen', v: tag, text: 'Woche planen und auswerten' }]);
+    { a: 'tb-zu-planen', v: tag, text: 'Auswertung Woche/Monat und Planen' }]);
   return `<div class="tagnav"><button class="klein" data-a="tb-tag" data-v="-1" aria-label="Vortag">${ico('zurueck', 'klein')}</button>
     <strong>${tag === heute() ? 'Heute' : tag === plusTage(heute(), 1) ? 'Morgen · ' + datumDE(tag) : datumDE(tag)}${zukunft ? ' <span class="chip plan">Plan</span>' : ''}${info.vollstaendig ? ' <span class="chip ok" title="Tag vollständig protokolliert">vollständig</span>' : ''}</strong>
     <span class="tagnav-r"><button class="klein" data-a="tb-tag" data-v="1" aria-label="Nächster Tag" ${tag >= grenze ? 'disabled' : ''}>${ico('weiter', 'klein')}</button>${tagMenue}</span></div>
@@ -705,6 +724,11 @@ function vTagebuch2(datum) {
   <div class="zeile"><label class="such-feld" style="flex:1 1 220px"><span class="sr-only">Suchen: Lebensmittel, Marke, Barcode, Rezept</span>${ico('suche', 'klein')}<input id="tb-suche" type="search" enterkeyhint="search" value="${esc(tbSuche)}" placeholder="Lebensmittel, Marke, Barcode oder Rezept" autocomplete="off"></label><button class="klein scan-knopf" data-a="scan-start" aria-label="Barcode mit der Kamera scannen">📷 Scannen</button></div>
   ${slotWahlHtml()}
   ${typeof ersetzenHinweisHtml === 'function' ? ersetzenHinweisHtml(tag) : ''}
+  <details class="tb-schnell-ein"><summary>⚡ Schnelleintrag – nur kcal (Schätzung)</summary><form id="tb-schnelleintrag" class="zeile" style="align-items:flex-end">
+    <label class="feld"><span>kcal</span><input name="kcal" type="number" min="1" max="5000" inputmode="numeric" required style="width:6em"></label>
+    <label class="feld" style="flex:1 1 140px"><span>Titel (optional)</span><input name="titel" placeholder="Essen auswärts"></label>
+    <label class="feld"><span>Eiweiß g</span><input name="protein" type="number" min="0" inputmode="decimal" style="width:5em"></label><label class="feld"><span>Fett g</span><input name="fett" type="number" min="0" inputmode="decimal" style="width:5em"></label><label class="feld"><span>KH g</span><input name="kh" type="number" min="0" inputmode="decimal" style="width:5em"></label>
+    <button class="haupt klein" type="submit">Eintragen</button></form><p class="leise klein" style="margin:2px 0 0">Wird als „Schätzung“ markiert. Leere Felder bleiben unbekannt. Für Döner, Pizza, Burger … einfach oben suchen – dort gibt es Schätzwerte mit Portionen.</p></details>
   <div id="tb-schnell"${tbSuche.trim() ? ' hidden' : ''}>${typeof schnellStartHtml === 'function' ? schnellStartHtml(tag) : ''}</div>
   <div id="tb-standard">${standardListeHtml()}</div>
   <div id="tb-korb">${korbHtml()}</div>
@@ -739,6 +763,7 @@ function vPlanen() {
     <a class="ek-weiter" href="#/auswahl"><span><b>Gerichte</b>${nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}<br><span class="leise klein">Rezepte für „jetzt“ und „vorkochen“ – landen in der Einkaufsliste</span></span>${ico('weiter', 'klein')}</a>
     <a class="ek-weiter" href="#/planung"><span><b>Mehrere Tage planen</b><br><span class="leise klein">Gerichte, Kochtermine und Portionen vorschlagen lassen</span></span>${ico('weiter', 'klein')}</a></section>
   <details class="flaeche planen-auswertung"><summary><b>Auswertung</b> <span class="leise klein">– letzte 7 Tage, mehrere Tage, Mikronährstoffe</span></summary>
+    <h3>Woche / Monat</h3>${typeof auswertungZeitraumHtml === 'function' ? auswertungZeitraumHtml(tag) : ''}
     ${letzte7Html(tag)}
     <h3>Auswertung über mehrere Tage</h3>${auswertungHtml(tag)}
     <h3>Mikronährstoffe <span class="leise klein">– ${tag === heute() ? 'heute' : esc(datumDE(tag))}: protokolliert, Referenzwert, Abdeckung</span></h3>${mikroHtml(tag)}</details>`;
@@ -863,9 +888,14 @@ function tbTreffer() {
     ? `<div class="karte gericht-karte"><p class="klein" style="margin:0"><b>${rz.length ? 'Lieber selbst zusammenstellen?' : `Kein Rezept „${esc(roh)}“?`}</b> Als Gericht aus einzelnen Zutaten zusammenstellen – Mengen danach frei änderbar, als Vorlage speicherbar.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="tb-gericht" data-v="${esc(roh)}">${ico('plus', 'klein')} Gericht aus Zutaten zusammenstellen</button></div>${q2 ? `<p class="leise klein" style="margin:4px 0 0">Gesucht auch als „${esc(q2)}“.</p>` : ''}</div>` : (q2 ? `<p class="leise klein">Gesucht auch als „${esc(q2)}“.</p>` : '');
   const rzKnopf = r => `<button class="klein" data-a="tb-rezept-zutaten" data-v="${esc(r.id)}" data-p="1" title="Zutaten einzeln eintragen – Mengen anpassbar">als Zutaten</button>`;
   const bl = [];   // 2.41.1: BLS-Treffer stehen in derselben Rangliste wie die kuratierten (zt)
+  // 2.42 (F2): Fast Food / Restaurant als Schätzwerte mit typischen Portionen (data/auswaerts.js); Schwein nur ohne Ausschluss „Schwein“
+  const ohneSchwein = typeof effektiveAusschluesse === 'function' && effektiveAusschluesse().includes('schwein');
+  const aw = typeof AUSWAERTS === 'undefined' ? [] : AUSWAERTS.filter(x => !(x.schwein && ohneSchwein)).map(x => [x, sb(x.name, x.aliases)]).filter(([, p]) => p < 3.5).sort((a, b) => a[1] - b[1]).slice(0, 4).map(([x]) => x);
   const blsHinweis = !BLS ? (blsFehler ? `<p class="leise klein">Die vollständige BLS-Datenbank ist gerade nicht erreichbar (${esc(blsFehler)}) – beim nächsten Online-Start wird sie geladen.</p>` : '<p class="leise klein bls-laedt">Weitere Lebensmittel aus dem BLS 4.0 werden geladen …</p>') : '';
   const wenig = zt.length + eg.length + mk.length + bl.length < 3; tbWenig = wenig && qn.length >= 3 && !istBarcode(qn);
   const suchWege = wenig && qn.length >= 3 && !istBarcode(qn) ? `<div class="karte tb-mehr-suchen"><p class="klein" style="margin:0"><b>Wenig gefunden?</b> Online bei Open Food Facts suchen (Ergebnis bleibt nur auf diesem Gerät, Quelle wird genannt) oder den Barcode auf der Packung scannen.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="off-jetzt">Online suchen</button><button class="klein" data-a="scan-start">📷 Barcode scannen</button></div></div>` : '';
+  const awHtml = aw.length ? `<h4 class="tg-titel">Auswärts (Schätzwerte)</h4><ul class="eintraege treffer">${aw.map(x => `<li><span class="tz-name"><b>${esc(x.name)}</b> <span class="chip warn">Schätzung</span><br><span class="leise klein">${zahlDE(x.je100.kcal)} kcal · ${zahlDE(x.je100.protein, 1)} g Eiweiß je 100 g · ${esc(x.hinweis || '')}</span><details class="klein tz-details"><summary>Quellen</summary><p class="klein">Werte: ${esc(x.quelle_werte)}</p><ul class="klein">${x.portionen.map(p => `<li>${esc(p.name)}: ${esc(p.quelle)}</li>`).join('')}</ul></details></span><span class="tz-aktion">${x.portionen.map((p, i) => `<button class="klein${i ? '' : ' haupt'}" data-a="tb-auswaerts" data-v="${esc(x.id)}" data-i="${i}">${esc(p.name)}</button>`).join('')}</span></li>`).join('')}</ul>` : '';
+  if (!zt.length && !eg.length && !mz.length && !mk.length && !bl.length && aw.length) return awHtml + blsHinweis;
   if (!zt.length && !eg.length && !mz.length && !mk.length && !bl.length) {
     // Verwandte allgemeine Einträge nur als Hinweis anbieten – keine automatische Gleichsetzung; Tippfehler nur als Rückfrage
     const verw = (TB_VERWANDT[qn] || []).map(n => K.zutaten.find(z => z.name === n && Object.keys(z.bls || {}).length)).filter(Boolean);
@@ -878,10 +908,10 @@ function tbTreffer() {
   }
   const gruppe = (titel, inhalt) => inhalt ? `<h4 class="tg-titel">${titel}</h4><ul class="eintraege treffer">${inhalt}</ul>` : '';
   const lmZeile = z => { const c = Object.keys(z.bls)[0]; const sm = startMenge(z); const fl = istFluessig(z); const zust = zustandText(z);
-    return `<li><span class="tz-name"><b>${esc(z.name)}</b>${zust ? ` <span class="chip">${esc(zust)}</span>` : ''}${z.wert_hinweis ? ' <span class="chip warn">Näherung</span>' : ''}<br><span class="leise klein">allgemeiner Wert (${/^USDA-/.test(c) ? 'USDA' : 'BLS'}) · ${zahlDE(z.bls[c].werte.kcal)} kcal/100 g${fl ? (z.dichte ? ` · ${zahlDE(z.dichte, 2)} g/ml` : ' · ml ≈ g (Näherung)') : ''}${z.wert_hinweis ? `<br>${esc(z.wert_hinweis)}` : ''}</span>${typeof lmMengenChips === 'function' ? lmMengenChips(z) : ''}</span>
+    return `<li><span class="tz-name"><b>${esc(z.name)}</b>${zust ? ` <span class="chip">${esc(zust)}</span>` : ''}${z.wert_hinweis ? ' <span class="chip warn">Näherung</span>' : ''}<br><span class="leise klein">allgemeiner Wert (${/^USDA-/.test(c) ? 'USDA' : 'BLS'}) · ${zahlDE(z.bls[c].werte.kcal)} kcal/100 g${fl ? (z.dichte ? ` · ${zahlDE(z.dichte, 2)} g/ml` : ' · ml ≈ g (Näherung)') : ''}${z.wert_hinweis ? `<br>${esc(z.wert_hinweis)}` : ''}</span>${typeof lmMengenChips === 'function' ? lmMengenChips(z) : ''}${typeof vorratSchalterHtml === 'function' ? vorratSchalterHtml(z.id) : ''}</span>
       <span class="tz-aktion"><label class="feld menge-feld"><span class="sr-only">Menge ${esc(z.name)}</span><input type="number" min="1" value="${sm.m}" data-gramm="${esc(z.id)}" inputmode="decimal"></label>${fl ? `<select data-einheit="${esc(z.id)}" aria-label="Einheit"><option value="ml" ${sm.e === 'ml' ? 'selected' : ''}>ml</option><option value="g" ${sm.e === 'g' ? 'selected' : ''}>g</option></select>` : '<span class="einh">g</span>'}
       <button class="haupt klein" data-a="tb-lm" data-v="${esc(z.id)}">${ico('plus', 'klein')} Eintragen</button><button class="klein" data-a="tb-korb-add" data-t="lm" data-v="${esc(z.id)}">+ Liste</button>${standardKnopf('lm', z.id)}<button class="klein still" data-a="preis-dlg" data-t="lm" data-v="${esc(z.id)}">€ Preis</button></span></li>`; };
-  const egZeile = l => `<li><span class="tz-name"><b>${esc(l.name)}</b>${l.marke ? ' · ' + esc(l.marke) : ''}<br><span class="leise klein">eigenes Produkt · ${l.naehr.kcal != null ? zahlDE(l.naehr.kcal) + ' kcal/100 ' + (l.bezug === '100ml' ? 'ml' : 'g') : 'kcal unbekannt'}</span></span>
+  const egZeile = l => `<li><span class="tz-name"><b>${esc(l.name)}</b>${l.marke ? ' · ' + esc(l.marke) : ''}<br><span class="leise klein">eigenes Produkt · ${l.naehr.kcal != null ? zahlDE(l.naehr.kcal) + ' kcal/100 ' + (l.bezug === '100ml' ? 'ml' : 'g') : 'kcal unbekannt'}</span>${typeof vorratSchalterHtml === 'function' ? vorratSchalterHtml(l.zutat) : ''}</span>
       <span class="tz-aktion"><label class="feld menge-feld"><span class="sr-only">Menge ${esc(l.name)}</span><input type="number" min="1" value="${esc(l.portion || 100)}" data-gramm="${esc(l.id)}" inputmode="decimal"></label><span class="einh">${l.bezug === '100ml' ? 'ml' : 'g'}</span><button class="haupt klein" data-a="tb-eigen" data-v="${esc(l.id)}">${ico('plus', 'klein')} Eintragen</button><button class="klein" data-a="tb-korb-add" data-t="eigen" data-v="${esc(l.id)}">+ Liste</button>${standardKnopf('eigen', l.id)}<button class="klein still" data-a="preis-dlg" data-t="eigen" data-v="${esc(l.id)}">€ Preis</button></span></li>`;
   const rzZeile = r => `<li><span class="tz-name"><b>${esc(r.titel)}</b><br><span class="leise klein">Rezept · ${r.naehrwerte.pro_portion.kcal != null ? zahlDE(r.naehrwerte.pro_portion.kcal) + ' kcal/Portion' : 'kcal unbekannt'}</span>${rzHinweis(r)}</span><span class="tz-aktion"><button class="haupt klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="1">${ico('plus', 'klein')} 1 Portion</button><button class="klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="0.5">½ Portion</button><button class="klein" data-a="tb-korb-add" data-t="rezept" data-v="${esc(r.id)}" data-p="1">+ Liste</button>${rzKnopf(r)}</span></li>`;
   const mzZeile = m => `<li><span class="tz-name"><b>${esc(m.name)}</b><br><span class="leise klein">eigene Mahlzeit · ${m.eintraege.length} Teile</span></span><span class="tz-aktion"><button class="haupt klein" data-a="tb-mz-buchen" data-v="${esc(m.id)}">${ico('plus', 'klein')} Eintragen</button></span></li>`;
@@ -889,7 +919,7 @@ function tbTreffer() {
     // Kompakt: Name, Marke/Variante, Packung, kcal + Eiweiß, knapper Prüfstatus – Quelle, Methodik, Zutaten und Unsicherheiten unter „Details“
     const zu = ZUORDNUNG[p.zuordnung] || ZUORDNUNG.wahrscheinlich;
     return `<li><span class="tz-name"><b>${esc(p.marke ? p.marke + ' ' : '')}${esc(p.name)}</b>${p.variante ? ` · ${esc(p.variante)}` : ''}<br><span class="leise klein">${p.naehr && p.naehr.kcal != null ? zahlDE(p.naehr.kcal) + ' kcal' : 'kcal ?'}${p.naehr && p.naehr.protein != null ? ' · ' + zahlDE(p.naehr.protein, 1) + ' g Eiweiß' : ''} je 100 ${einh}${Number(p.packung) ? ` · Packung ${zahlDE(p.packung)} ${esc(p.packung_einheit || einh)}` : ''}${p.zubereitung && /^Pulver/i.test(p.zubereitung) ? ' · Werte fürs Pulver' : ''}</span>
-      <br><span class="chip ${zu[1]}" title="${esc(p.zuordnung_hinweis || '')}">${zu[0]}</span>${abneigungChip(p)}${p.abweichung ? ' <span class="chip warn">Quellen weichen ab</span>' : ''} <span class="leise klein">${p.quelle_art === 'hersteller' ? 'Herstellerangabe' : p.quelle_art === 'verpackung' ? 'Verpackung' : 'Händlerangabe'}${p.abgerufen ? ', ' + esc(datumDE(p.abgerufen)) : ''}</span>${mengenWahlHtml(p.id, 'marke', p)}
+      <br><span class="chip ${zu[1]}" title="${esc(p.zuordnung_hinweis || '')}">${zu[0]}</span>${abneigungChip(p)}${p.abweichung ? ' <span class="chip warn">Quellen weichen ab</span>' : ''} <span class="leise klein">${p.quelle_art === 'hersteller' ? 'Herstellerangabe' : p.quelle_art === 'verpackung' ? 'Verpackung' : 'Händlerangabe'}${p.abgerufen ? ', ' + esc(datumDE(p.abgerufen)) : ''}</span>${mengenWahlHtml(p.id, 'marke', p)}${typeof vorratSchalterHtml === 'function' ? vorratSchalterHtml(p.zutat) : ''}
       <details class="klein tz-details"><summary>Details</summary>${markeDetailsHtml(p)}</details></span>
       <span class="tz-aktion"><label class="feld menge-feld"><span class="sr-only">Menge ${esc(p.name)}</span><input type="number" min="1" value="${esc(start)}" data-gramm="${esc(p.id)}" inputmode="decimal"></label><span class="einh">${einh}</span><button class="haupt klein" data-a="tb-marke" data-v="${esc(p.id)}">${ico('plus', 'klein')} Eintragen</button><button class="klein" data-a="tb-korb-add" data-t="marke" data-v="${esc(p.id)}">+ Liste</button>${standardKnopf('marke', p.id)}<button class="klein still" data-a="preis-dlg" data-t="marke" data-v="${esc(p.id)}">€ Preis</button></span></li>`; };
   const nurArt = a => tbArt === 'alle' || tbArt === a;
@@ -897,7 +927,7 @@ function tbTreffer() {
   const blsZeile = z => lmZeile(z).replace('allgemeiner Wert (BLS)', 'BLS 4.0 – vollständige Datenbank');
   const dazuHtml = lmDazu.length ? `<li class="tz-dazu leise klein">Passt dazu: ${lmDazu.map(z => `<button class="klein still" data-a="tb-suche-setzen" data-v="${esc(z.name)}">${esc(z.name)}</button>`).join(' ')}</li>` : '';
   const lmHtml = zt.map((z, i) => (z.aus_bls ? blsZeile(z) : lmZeile(z)) + (i === 0 ? dazuHtml : '')).join('');
-  return gerichtKarte + artChips + (nurArt('lm') ? gruppe('Lebensmittel', lmHtml) + blsHinweis : '') + suchWege + (nurArt('marke') ? gruppe('Markenprodukte', mk.map(mkZeile).join('')) : '') + (nurArt('mz') ? gruppe('Eigene Produkte', eg.map(egZeile).join('')) + gruppe('Gespeicherte Mahlzeiten', mz.map(mzZeile).join('')) : '') + (nurArt('rezept') ? gruppe('Rezepte', rz.map(rzZeile).join('')) : '')
+  return gerichtKarte + artChips + awHtml + (nurArt('lm') ? gruppe('Lebensmittel', lmHtml) + blsHinweis : '') + suchWege + (nurArt('marke') ? gruppe('Markenprodukte', mk.map(mkZeile).join('')) : '') + (nurArt('mz') ? gruppe('Eigene Produkte', eg.map(egZeile).join('')) + gruppe('Gespeicherte Mahlzeiten', mz.map(mzZeile).join('')) : '') + (nurArt('rezept') ? gruppe('Rezepte', rz.map(rzZeile).join('')) : '')
     + `<p class="leise klein">Startmengen sind Vorschläge – bitte anpassen. „+ Liste“ sammelt mehrere Lebensmittel (z. B. Magerquark und Haferflocken) und trägt sie gemeinsam ein; danach lässt sich die Mahlzeit speichern.</p>`;
 }
 /* Praktische Startmenge je Lebensmittelart (Eingabevorschlag, keine Datenangabe) */
@@ -931,6 +961,10 @@ vTagebuch2.danach = () => {
   const s = $('#tb-suche'); if (s) { s.addEventListener('input', () => { tbSuche = s.value; $('#tb-treffer').innerHTML = tbTreffer(); offOnlineSuche(s.value); const sst = $('#tb-schnell'); if (sst) { sst.hidden = !!s.value.trim(); if (!sst.hidden && !sst.innerHTML.trim() && typeof schnellStartHtml === 'function') sst.innerHTML = schnellStartHtml(tbDatum || heute()); } });
     s.addEventListener('keydown', ev => { if (ev.key === 'Enter' && offOnline.status === 'bereit') { ev.preventDefault(); offOnlineSuche(s.value, true); } }); }   // Eingabetaste = online suchen
   if (tbSuche && offOnline.q !== tbSuche.trim()) offOnlineSuche(tbSuche);
+  // 2.42 (F1): Schnelleintrag – nur kcal (optional Makros), als Schätzung gekennzeichnet
+  const se = $('#tb-schnelleintrag'); if (se) se.addEventListener('submit', ev => { ev.preventDefault(); const n = k => se[k].value === '' ? null : Number(String(se[k].value).replace(',', '.'));
+    const kc = n('kcal'); if (!(kc > 0)) return; const titel = se.titel.value.trim() || 'Essen auswärts';
+    aendere(`${titel} (${zahlDE(kc)} kcal, Schätzung) eingetragen`, d => d.tagebuch.push({ id: uid('mz'), datum: tbDatum, zeit: new Date().toTimeString().slice(0, 5), quelle: 'schnell', mahlzeit: neuerEintragSlot(), titel, portionen: 1, einheit: 'Portion', naehr: { kcal: kc, protein: n('protein'), kh: n('kh'), fett: n('fett'), ballaststoffe: null }, mikro: null, schaetzung: true, status: 'unvollstaendig', datenquelle: 'eigene Schätzung (Schnelleintrag)' })); });
   const fr = $('#tb-frei'); if (fr) fr.addEventListener('submit', ev => { ev.preventDefault(); const n = k => fr[k].value === '' ? null : Number(fr[k].value);
     aendere('Eingetragen', d => d.tagebuch.push({ id: uid('mz'), datum: tbDatum, zeit: new Date().toTimeString().slice(0, 5), quelle: 'frei', mahlzeit: neuerEintragSlot(), titel: fr.titel.value, portionen: 1, einheit: 'Portion', naehr: { kcal: n('kcal'), protein: n('protein'), kh: n('kh'), fett: n('fett'), ballaststoffe: null }, mikro: null, status: 'unvollstaendig' })); });
   const lm = $('#tb-lm-neu'); if (lm) lm.addEventListener('submit', ev => { ev.preventDefault(); const n = k => lm[k].value === '' ? null : Number(lm[k].value);
@@ -961,6 +995,9 @@ document.addEventListener('click', ev => {
     case 'tb-grundlage': tbGrundlage = !tbGrundlage; route(); break;
     case 'tb-zu-planen': location.hash = '#/planen'; break;
     case 'tb-rezept': { const r = R[v]; aendere(`${kurztitel(r.titel)} eingetragen`, d => d.tagebuch.push(rezeptEintrag(r, Number(b.dataset.p) || 1))); break; }
+    case 'tb-auswaerts': { const x = (typeof AUSWAERTS !== 'undefined' ? AUSWAERTS : []).find(y => y.id === v); const p = x && x.portionen[Number(b.dataset.i) || 0]; if (!p) return;
+      const f = p.g / 100; const r = k => x.je100[k] == null ? null : Math.round(x.je100[k] * f * 10) / 10;
+      aendere(`${x.name} (${zahlDE(r('kcal'))} kcal, Schätzung) eingetragen`, d => d.tagebuch.push({ id: uid('mz'), datum: tbDatum || heute(), zeit: new Date().toTimeString().slice(0, 5), quelle: 'auswaerts', auswaerts: x.id, mahlzeit: neuerEintragSlot(), titel: `${x.name} – ${p.name}`, gramm: p.g, einheit: 'g', naehr: { kcal: r('kcal'), protein: r('protein'), kh: r('kh'), fett: r('fett'), ballaststoffe: r('ballaststoffe'), zucker: r('zucker'), salz: r('salz') }, mikro: null, schaetzung: true, status: 'vollstaendig', datenquelle: `Schätzwert: ${x.quelle_werte}; Portion: ${p.quelle}` })); break; }
     case 'tb-lm': { const z = Z[v]; const g = Number(String(($(`[data-gramm="${v}"]`) || {}).value || '').replace(',', '.')); if (!(g > 0)) { toast('Bitte eine Menge größer als 0 eingeben'); return; } const einh = ($(`[data-einheit="${v}"]`) || {}).value || 'g'; aendere(`${z.name} eingetragen`, d => d.tagebuch.push(lebensmittelEintrag(z, g, einh))); break; }
     case 'tb-eigen': { const l = (D.lebensmittel || []).find(x => x.id === v); if (!l) return; const g = Number(String(($(`[data-gramm="${v}"]`) || {}).value || '').replace(',', '.')); if (!(g > 0)) { toast('Bitte eine Menge größer als 0 eingeben'); return; } aendere(`${l.name} eingetragen`, d => d.tagebuch.push(eigenerEintrag(l, g))); break; }
     case 'tb-marke': { const p = PRODUKT(v); if (!p) return; const g = Number(String(($(`[data-gramm="${v}"]`) || {}).value || '').replace(',', '.')); if (!(g > 0)) { toast('Bitte eine Menge eingeben'); return; } aendere(`${markeName(p)} eingetragen`, d => d.tagebuch.push(markenEintrag(p, g))); break; }

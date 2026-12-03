@@ -4,9 +4,9 @@
    - Die App startet immer aus dem Offline-Speicher dieser Version (schnell, offline, alle Dateien passen zusammen).
    - Eine neue Version wird im Hintergrund vollständig geladen und wartet dann. Aktiv wird sie erst,
      wenn die Seite „aktivieren“ schickt (Knopf „Jetzt aktualisieren“) oder wenn die App ganz geschlossen war. */
-const VERSION = '202612032118';
+const VERSION = '202612032148';
 const CACHE = 'kochschule-' + VERSION;
-const DATEIEN = ['./', 'index.html', 'app.css', 'ernaehrung.js', 'rezepte.js', 'tracking.js', 'training.js', 'mentality.js', 'nico.js', 'app.js', 'data/katalog.js', 'data/katalog-rezepte.js', 'data/katalog-zutaten.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.svg'];
+const DATEIEN = ['./', 'index.html', 'app.css', 'ernaehrung.js', 'rezepte.js', 'tracking.js', 'training.js', 'mentality.js', 'nico.js', 'app.js', 'data/katalog.js', 'data/katalog-rezepte.js', 'data/katalog-zutaten.js', 'data/baukasten.js', 'data/naehrstoff-wissen.js', 'data/auswaerts.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.svg'];
 // Rezeptfotos (vom Build eingetragen, nur mit Lizenznachweis). Sie werden NICHT alle vorab gespeichert, sondern beim Ansehen
 // bzw. für ausgewählte Rezepte in einem eigenen Bild-Speicher, der Updates überdauert.
 const BILD_CACHE = 'fitomat-bilder'; const BILD_MAX = 120;
