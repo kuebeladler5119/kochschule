@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.40.2';
-const APP_BUILD = '202612031837';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.41.0';
+const APP_BUILD = '202612031919';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -589,7 +589,7 @@ function zutatenListe(r, p, mitStatus = true, anpassbar = false) {
     const fz = f * (z._m || 1);   // Alltagsmaße gelten für das Original – bei anderer Menge als solche kennzeichnen
     const zus = quellKuerzelWeg([z.alltagsmass && z.alltagsmass !== z.menge_text ? (Math.abs(fz - 1) > 0.01 ? `im Original ${z.alltagsmass}` : z.alltagsmass) : '', z.zustand, z.vorbereitung, z.bedarf === 'optional' ? 'optional' : '', z.ersatz && z.ersatz !== '–' ? 'Ersatz: ' + z.ersatz : ''].filter(Boolean).join(' · '));
     const name = z.zutat && Z[z.zutat] ? `<a href="#/zutat/${esc(z.zutat)}">${esc(z.text)}</a>` : esc(z.text);
-    const geaendert = z._ersatz ? ` <span class="chip akzent" title="Ersatz in deiner Variante">statt ${esc(z._ersatz.original)}</span>${z.naehr_status !== 'berechnet' ? ' <span class="ug">Nährwerte unbekannt</span>' : ''}` : z._m && Math.abs(z._m - 1) > 1e-9 ? ` <span class="chip akzent" title="Original: ${esc(fmtMenge(z._orig * f, z.einheit) + ' ' + z.einheit)}">geändert</span>` : '';
+    const geaendert = z._oel ? ` <span class="chip akzent" title="Bevorzugtes Öl aus deinen Einstellungen">dein Öl, statt ${esc(z._oel.original)}</span>` : z._oel_hinweis ? ` <span class="chip" title="Bevorzugtes Öl nicht eingesetzt">${esc(z._oel_hinweis)}</span>` : z._ersatz ?` <span class="chip akzent" title="Ersatz in deiner Variante">statt ${esc(z._ersatz.original)}</span>${z.naehr_status !== 'berechnet' ? ' <span class="ug">Nährwerte unbekannt</span>' : ''}` : z._m && Math.abs(z._m - 1) > 1e-9 ? ` <span class="chip akzent" title="Original: ${esc(fmtMenge(z._orig * f, z.einheit) + ' ' + z.einheit)}">geändert</span>` : '';
     const knopf = anpassbar && z.menge != null ? `<button class="zeilen-knopf" data-a="anp-start" data-r="${esc(r.id)}" data-i="${zi}" aria-label="Menge von ${esc(z.text)} ändern und Rezept anpassen">${ico('stift', 'klein')}</button>` : '';
     return `<li><span class="menge">${menge}</span><span>${name}${geaendert}</span><span>${status}${knopf}</span>${zus ? `<span class="zus">${esc(zus).replace(/\s*\((?:Vorschlag, )?ungeprüft\)/g, ' <span class="ug">ungeprüft</span>')}</span>` : ''}</li>`;
   }).join('')}</ul>`;
@@ -1119,6 +1119,7 @@ function vEinstellungen() {
   <div class="karte farbwahl"><h2 style="margin-top:0">Mahlzeiten am Tag</h2><p class="leise klein">Gilt für Tagebuch, „Heute“ und „Woche füllen“. Vorhandene Einträge behalten ihre Mahlzeit.</p>
     <div class="segment" role="group" aria-label="Mahlzeiten am Tag">${[['vier', '4: Frühstück, Mittag, Abend, Snack'], ['fuenf', '5: + Vormittag und Nachmittag']].map(([k, n]) => `<button type="button" data-a="mahlzeiten-zahl" data-v="${k}" aria-pressed="${(e.mahlzeiten === 'fuenf' ? 'fuenf' : 'vier') === k}">${n}</button>`).join('')}</div></div>
   ${typeof nicoEinstellungenHtml === 'function' ? nicoEinstellungenHtml() : ''}
+  ${typeof oelEinstellungHtml === 'function' ? oelEinstellungHtml() : ''}
   <form id="einst-form">
   <div class="karte"><h2 style="margin-top:0">Ausschlüsse</h2><p class="leise klein">${e.ausschluesse == null ? 'Noch nicht festgelegt.' : 'Rezepte mit diesen Zutaten werden ausgeblendet; unklare Produkte werden als „prüfen“ markiert.'}</p>
     ${gruppen.map(g => `<label style="display:flex"><input type="checkbox" name="aus" value="${esc(g)}" ${(e.ausschluesse || []).includes(g) ? 'checked' : ''}> ${esc(gName[g] || g)}</label>`).join('')}</div>
@@ -1178,7 +1179,8 @@ function importiere(obj) {
   if (!obj || typeof obj !== 'object') throw new Error('Keine gültige Datei.');
   if (obj.art === 'kochschule-privat-import') { const e = obj.einstellungen || {}; const pe = obj.person || null; const alt = D.einstellungen.person || {};
     // Person: Alter, Geschlecht, Größe, Alltag, Training und Ziel werden übernommen; das Gewicht nur, wenn noch keins eingetragen ist (es ist eine frühere Angabe, kein neuer Messwert)
-    const personText = pe ? ` Person: ${pe.alter} J., ${pe.geschlecht === 'm' ? 'männlich' : pe.geschlecht === 'w' ? 'weiblich' : '–'}, ${pe.groesse} cm, Alltag ${pe.alltag}, ${pe.training_einheiten} × ${pe.training_minuten} Min. ${pe.training_art === 'kraft' ? 'Krafttraining' : pe.training_art}, Ziel ${pe.ziel}${pe.defizit_kcal ? ' −' + pe.defizit_kcal + ' kcal' : ''}. Gewicht: ${alt.gewicht ? `bleibt bei deinem eingetragenen Wert (${alt.gewicht} kg)` : `${pe.gewicht} kg (${pe.gewicht_hinweis || 'frühere Angabe'})`}.` : '';
+    // 2.41: Code nur mit Protein-Angaben (ohne Alter usw.) → kein „undefined“ in der Vorschau
+    const personText = pe && pe.alter != null ? ` Person: ${pe.alter} J., ${pe.geschlecht === 'm' ? 'männlich' : pe.geschlecht === 'w' ? 'weiblich' : '–'}, ${pe.groesse} cm, Alltag ${pe.alltag}, ${pe.training_einheiten} × ${pe.training_minuten} Min. ${pe.training_art === 'kraft' ? 'Krafttraining' : pe.training_art}, Ziel ${pe.ziel}${pe.defizit_kcal ? ' −' + pe.defizit_kcal + ' kcal' : ''}. Gewicht: ${alt.gewicht ? `bleibt bei deinem eingetragenen Wert (${alt.gewicht} kg)` : `${pe.gewicht} kg (${pe.gewicht_hinweis || 'frühere Angabe'})`}.` : '';
     const rgh = e.rezept_geraetehinweise || null;
     const mzNeu = arr(obj.mahlzeiten).filter(m => m && m.id && !arr(D.mahlzeiten).some(x => x.id === m.id)); const lmNeu = arr(obj.lebensmittel).filter(l => l && l.id && !arr(D.lebensmittel).some(x => x.id === l.id));
     // Neuere Fassung derselben Vorlage/desselben Produkts (höhere Versionsnummer) ersetzt die alte – gebuchte Einträge bleiben unverändert, eigene Preise am Produkt bleiben erhalten
@@ -1202,6 +1204,8 @@ function importiere(obj) {
     const lbNeu = arr(e.lieblinge).filter(x => x && x.art && x.ref && !arr(D.einstellungen.lieblinge).some(y => y.art === x.art && y.ref === x.ref));
     const neAlt = D.einstellungen.nico || {}; const nicoNeu = e.nico && typeof e.nico === 'object' ? Object.entries(e.nico).filter(([k, v]) => neAlt[k] === undefined && v !== undefined) : [];
     const orteNeu = e.orte && typeof e.orte === 'object' && !(D.einstellungen.orte && D.einstellungen.orte.an) ? e.orte : null;
+    // 2.41: bevorzugtes Öl – nur setzen, solange auf dem Gerät noch keins gewählt ist
+    const oelNeu = typeof e.oel === 'string' && e.oel && !D.einstellungen.oel && typeof KOCHOELE !== 'undefined' && KOCHOELE.includes(e.oel) ? e.oel : null;
     const planWartet = arr(obj.plan).filter(x => x && x.id && x.vorlage && !vorlageFuer(x.vorlage) && !arr(D.tagebuch).some(y => y.plan_id === x.id));
     const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
     const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
@@ -1220,6 +1224,7 @@ function importiere(obj) {
       vorratDa.length ? `${vorratDa.length} Vorratsposten schon vorhanden (bleiben, wie sie sind)` : '',
       lbNeu.length ? `Lieblingsliste: ${lbNeu.length} ${lbNeu.length === 1 ? 'Sache' : 'Sachen'} (${lbNeu.slice(0, 8).map(x => x.name).join(', ')}${lbNeu.length > 8 ? ' …' : ''})` : '',
       nicoNeu.length ? `Nico-Modus: ${nicoNeu.map(([k, v]) => ({ an: v ? 'einschalten' : 'aus', keine_kalten: v ? 'keine kalten Gerichte' : 'kalte Gerichte erlaubt', spass: v ? 'Spaß-Elemente an' : 'Spaß-Elemente aus' }[k] || k)).join(', ')}` : '',
+      oelNeu ? `Bevorzugtes Öl: ${(Z[oelNeu] || {}).name || oelNeu}` : '',
       orteNeu ? `Orte: Unterkunft mit ${arr((orteNeu.unterkunft || {}).geraete).map(g => (typeof GERAETE !== 'undefined' && GERAETE[g]) || g).join(', ')}${(orteNeu.unterkunft || {}).kuehlschrank === false ? '' : ', Kühlschrank'}` : '',
       planWartet.length ? `ACHTUNG: ${planWartet.length} geplante ${planWartet.length === 1 ? 'Mahlzeit wartet' : 'Mahlzeiten warten'} auf ${planWartet.length === 1 ? 'ihre Vorlage' : 'ihre Vorlagen'} – erst die Vorlagen-Codes scannen, dann diesen Code noch einmal` : '',
       e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
@@ -1239,7 +1244,8 @@ function importiere(obj) {
       if (wfNeu) d.einstellungen.wf_regeln = JSON.parse(JSON.stringify(wfNeu));
       lbNeu.forEach(x => { d.einstellungen.lieblinge = arr(d.einstellungen.lieblinge); if (!d.einstellungen.lieblinge.some(y => y.art === x.art && y.ref === x.ref)) d.einstellungen.lieblinge.push(Object.assign({ id: 'lb-' + Math.random().toString(36).slice(2, 10), seit: heute() }, JSON.parse(JSON.stringify(x)))); });
       if (nicoNeu.length) { d.einstellungen.nico = Object.assign({}, d.einstellungen.nico || {}); nicoNeu.forEach(([k, v]) => { if (d.einstellungen.nico[k] === undefined) d.einstellungen.nico[k] = v; }); }
-      if (orteNeu && !(d.einstellungen.orte && d.einstellungen.orte.an)) d.einstellungen.orte = Object.assign({}, d.einstellungen.orte || {}, JSON.parse(JSON.stringify(orteNeu)));
+      if (oelNeu && !d.einstellungen.oel) d.einstellungen.oel = oelNeu;
+      if (orteNeu && !(d.einstellungen.orte && d.einstellungen.orte.an)) d.einstellungen.orte =Object.assign({}, d.einstellungen.orte || {}, JSON.parse(JSON.stringify(orteNeu)));
       planNeu.forEach(x => { d.tagebuch = d.tagebuch || []; if (d.tagebuch.some(y => y.plan_id === x.id)) return; const m = arr(d.mahlzeiten).find(y => y.id === x.vorlage) || vorlageFuer(x.vorlage); if (!m || typeof vorlageEinplanen !== 'function') return;
         const vorher = d.tagebuch.length; vorlageEinplanen(d, m, x.datum, x.mahlzeit || null, Number(x.f) || 1); d.tagebuch.slice(vorher).forEach(e => { e.plan_id = x.id; e.quelle_plan = 'import'; }); });
       vorratNeu.forEach(x => { d.vorrat = d.vorrat || []; if (d.vorrat.some(y => y.id === x.id || y.zutat === x.zutat)) return; const n = JSON.parse(JSON.stringify(x)); if (!n.lagerort) n.lagerort = lagerortFuer(n.zutat); if (!n.einheit) n.einheit = 'g'; n.erfasst = n.erfasst || heute(); d.vorrat.push(n); });

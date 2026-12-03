@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612031837 */
+/* Fitomat-Build 202612031919 */
 /* ===================== 2.37 „Nico-Modus“ – für Leute, die sehr wählerisch essen =====================
    Allgemeine Funktion für jeden Nutzer. Hier stehen KEINE persönlichen Daten: keine Liste fest verdrahteter Lieblingsprodukte,
    kein Alter, Gewicht oder Beruf. Die Lieblingsliste entsteht nur auf dem Gerät des Nutzers (D.einstellungen.lieblinge).

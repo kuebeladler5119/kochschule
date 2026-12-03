@@ -1252,3 +1252,41 @@ h4 { font-size: .9rem; }
 .dino-auftritt .da-blase { position: absolute; bottom: 118px; left: 50%; margin: 0 0 0 -10px; white-space: nowrap; background: var(--flaeche); color: var(--tinte); padding: 8px 14px; border-radius: 16px; font-weight: 800; font-size: 1.2rem; box-shadow: var(--schatten); opacity: 0; transform-origin: 0 100%; }
 .dino-auftritt .da-kruemel { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 2px; opacity: 0; }
 .dino-auftritt.ruhig .da-blase { opacity: 1; }
+/* ---------- 2.41 (A): Ziele kompakt ---------- */
+.zv-wege { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0 0 var(--s2); }
+.zv-wege label { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--linie); border-radius: var(--r); background: var(--flaeche); cursor: pointer; min-height: 44px; }
+.zv-wege label.an { border-color: var(--akzent); background: var(--akzent-hell); }
+.zv-wege label span { display: flex; flex-direction: column; font-weight: 600; font-size: .92rem; }
+.zv-wege label small { font-weight: 400; color: var(--leise); font-size: .76rem; }
+.zv-wege input { accent-color: var(--akzent); }
+.zv-feld { border: 0; padding: 0; margin: 0 0 var(--s2); }
+.zv-feld legend { font-weight: 650; padding: 0; margin-bottom: 4px; }
+.zv-feld input[type=range] { width: 100%; }
+.zv-vorschau { margin: var(--s2) 0 0; padding: 8px 10px; border-radius: var(--r); background: var(--flaeche2); }
+.zv-wirksam .naehr { margin: 0; }
+.zv-tt { margin: 6px 0; }
+.hb-ziele { margin-left: 6px; white-space: nowrap; }
+.zv-wirksam .naehr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.zv-wirksam .naehr > div { padding: 6px 2px; min-width: 0; }
+.zv-wirksam .naehr b { font-size: 1rem; }
+.zv-wirksam .naehr span { font-size: .68rem; overflow-wrap: anywhere; }
+/* ---------- 2.41 (B): Karte Mikros ---------- */
+.mikro-karte .mk-kopf { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.mikro-karte .mk-kopf h2 { margin: 0; font-size: 1.1rem; }
+.mikro-karte .segment button { min-height: 32px; padding: 4px 10px; font-size: .82rem; }
+.mk-liste { list-style: none; padding: 0; margin: var(--s2) 0 0; }
+.mk-zeile { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 0; font-size: .88rem; }
+.mk-zeile .mk-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-balken { height: 8px; border-radius: 99px; background: var(--flaeche2); overflow: hidden; }
+.mk-balken i { display: block; height: 100%; background: var(--salbei); border-radius: 99px; }
+.mk-w { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-w small { color: var(--leise); }
+.mk-fuss { margin: 6px 0 0; }
+.mk-alle { margin-top: 6px; }
+/* 2.41 C: Suche – Schnellstart, „Wenig gefunden?“ */
+.schnell-start { margin: 6px 0 4px; }
+.schnell-start h4 { margin: 8px 0 4px; }
+.wie-gestern { margin: 4px 0; }
+.wie-gestern button { font-weight: 600; }
+.tb-mehr-suchen { margin: 8px 0; }
+.mengen-wahl button[aria-pressed="true"] { outline: 2px solid var(--akzent, currentColor); }

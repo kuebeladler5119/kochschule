@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612031837 */
+/* Fitomat-Build 202612031919 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -139,8 +139,27 @@ function trainingAngaben(p) {
 /* 2.28: Berechnete Ziele werden beim Übernehmen festgehalten (Erhaltung, Alltag, Training, Ziel, Makros, Gewicht, Datum).
    Ändern sich Gewicht, Angaben oder Formel, zeigt „Ziele“ eine Vorschau – überschrieben wird nur nach Bestätigung. */
 function zielSchnappschuss(b) { return { datum: heute(), kcal: b.kcal, protein: b.protein, fett: b.fett, kh: b.kh, ballaststoffe: b.ballaststoffe, erhaltung: Math.round(b.gesamt), alltag: Math.round(b.alltagKcal), training: Math.round(b.trKcal), ruhe: Math.round(b.ree), gewicht: b.gewicht, gewicht_quelle: b.gewichtQuelle }; }
-function aktuelleZiele() {
+/* 2.41 (A): „Verteilung anpassen“ – kcal berechnet oder eigen, Protein g/kg (Bezug wählbar) oder Gramm, Fett % oder Gramm, KH = Rest.
+   Optional Trainings-/Ruhetag: an gewählten Wochentagen +kcal, sonst −kcal; die Differenz geht in die Kohlenhydrate. */
+const VERTEILUNG_STANDARD = { kcal_art: 'berechnet', kcal: null, protein_art: 'gkg', gkg: 2.0, bezug: 'aktuell', protein_g: null, fett_art: 'prozent', fett_prozent: 30, fett_g: null, ballaststoffe: 30, trainingstag: { an: false, plus: 200, minus: 200, tage: [1, 2, 4, 5] } };
+function verteilungBerechnen(v0, tag) {
+  const v = Object.assign({}, VERTEILUNG_STANDARD, v0 || {}); const p = D.einstellungen.person || {}; let b = { ok: false }; if (v.kcal_art !== 'eigen') { try { b = zielBerechnung(); } catch (e) { b = { ok: false }; } }
+  const gw = gewichtAktuell(p).kg || Number(p.gewicht) || null; const h = Number(p.groesse) > 120 ? Number(p.groesse) / 100 : null;
+  const basisKcal = v.kcal_art === 'eigen' ? Number(v.kcal) || null : (b.ok ? b.kcal : null);
+  if (!basisKcal) return { ok: false, grund: v.kcal_art === 'eigen' ? 'Eigene kcal-Zahl fehlt.' : 'Für berechnete kcal fehlen Angaben (Profil › Angaben ändern) – oder eine eigene Zahl eintragen.' };
+  const bmi25 = h && gw && gw / (h * h) > 25 ? Math.round(25 * h * h) : null; const bezugKg = v.bezug === 'bmi25' && bmi25 ? bmi25 : gw;
+  const protein = v.protein_art === 'gramm' ? Number(v.protein_g) || 0 : bezugKg ? Math.round(Number(v.gkg) * bezugKg / 5) * 5 : 0;
+  if (!protein) return { ok: false, grund: v.protein_art === 'gramm' ? 'Protein in Gramm fehlt.' : 'Für g/kg fehlt das Körpergewicht.' };
+  const tt = v.trainingstag || {}; let delta = 0, tagArt = null;
+  if (tt.an && tag) { const wd = new Date(tag + 'T12:00:00').getDay(); const tr = arr(tt.tage).map(Number).includes(wd); delta = tr ? Number(tt.plus) || 0 : -(Number(tt.minus) || 0); tagArt = tr ? 'Trainingstag' : 'Ruhetag'; }
+  const kcal = basisKcal + delta;
+  const fett = v.fett_art === 'gramm' ? Number(v.fett_g) || 0 : Math.round(basisKcal * (Number(v.fett_prozent) || 30) / 100 / 9);
+  const kh = Math.round((kcal - protein * 4 - fett * 9) / 4);
+  return { ok: true, kcal: Math.round(kcal), basisKcal, protein, fett, kh: Math.max(0, kh), khRoh: kh, ballaststoffe: Number(v.ballaststoffe) || 30, bezugKg, bmi25, gkgEff: gw ? Math.round(protein / gw * 10) / 10 : null, fettProzent: Math.round(fett * 9 / kcal * 100), khProzent: Math.round(Math.max(0, kh) * 4 / kcal * 100), tagArt, delta, warnKh: kh < 100 };
+}
+function aktuelleZiele(tag) {
   const z = D.einstellungen.ziele || {};
+  if (z.modus === 'verteilung') { const r = verteilungBerechnen(z.verteilung, tag || null); return r.ok ? { herkunft: 'verteilung', kcal: r.kcal, protein: r.protein, fett: r.fett, kh: r.kh, ballaststoffe: r.ballaststoffe, tagArt: r.tagArt } : null; }
   if (z.modus === 'manuell') { const m = z.manuell || {}; return Object.values(m).some(v => v != null && v !== '') ? Object.assign({ herkunft: 'manuell' }, m) : null; }
   if (z.modus === 'auto' && !z.festgelegt) { const b0 = zielBerechnung(); if (b0.ok) z.festgelegt = zielSchnappschuss(b0); }   // bisherige automatische Ziele einmalig festhalten
   if (z.modus === 'auto') { if (z.festgelegt && z.festgelegt.kcal) { const f = z.festgelegt; return { herkunft: 'berechnet', kcal: f.kcal, protein: f.protein, fett: f.fett, kh: f.kh, ballaststoffe: f.ballaststoffe, stand: f.datum }; }
@@ -274,51 +293,86 @@ vEinrichtung.danach = () => {
 };
 
 /* ---------- Profil & Ziele ---------- */
+/* 2.41 (A): Ziele kompakt – oben die wirksamen Ziele und der Weg, darunter nur das Formular des gewählten Wegs, Rechenweg aufklappbar.
+   Beim Wechsel des Wegs bleiben die Werte der anderen Wege gespeichert (nichts geht verloren). */
+let zielWeg = null;   // gerade angezeigter Weg (vor dem Speichern)
+const ZIEL_WEGE = [['auto', 'Berechnen', 'nach DGE-Formel'], ['verteilung', 'Verteilung anpassen', 'kcal, Protein, Fett – KH = Rest'], ['manuell', 'Selbst festlegen', 'alle Werte eintippen'], ['keine', 'Keine Ziele', 'nur protokollieren']];
 function vZiele() {
   const e = D.einstellungen; const p = e.person || {}; const z = e.ziele || { modus: 'keine' }; const b = zielBerechnung(); const m = z.manuell || {};
-  const wirk = aktuelleZiele();
+  const weg = zielWeg || z.modus || 'keine'; const wirk = aktuelleZiele(heute()); const v = Object.assign({}, VERTEILUNG_STANDARD, z.verteilung || {}); const tt = Object.assign({}, VERTEILUNG_STANDARD.trainingstag, v.trainingstag || {});
+  const zahlen = w => w ? [['kcal', 'kcal'], ['protein', 'g Protein'], ['kh', 'g KH'], ['fett', 'g Fett'], ['ballaststoffe', 'g Ballastst.']].map(([k, n]) => `<div><b>${w[k] != null && w[k] !== '' ? zahlDE(w[k]) : '–'}</b><span>${n}</span></div>`).join('') : '';
+  const wegName = { berechnet: 'berechnet', manuell: 'selbst festgelegt', verteilung: 'Verteilung angepasst' };
+  const vt = verteilungBerechnen(v, heute());
+  const radio = (name, val, akt, text) => `<label class="filterchip"><input type="radio" name="${name}" value="${val}" ${akt ? 'checked' : ''}> ${text}</label>`;
+  const formVerteilung = `<div class="karte zv-form">
+      <fieldset class="zv-feld"><legend>Energie</legend><div class="chips-wrap">${radio('v_kcal_art', 'berechnet', v.kcal_art !== 'eigen', `berechnet${b.ok ? ` (${zahlDE(b.kcal)} kcal)` : ''}`)}${radio('v_kcal_art', 'eigen', v.kcal_art === 'eigen', 'eigene Zahl')}</div>
+        <label class="feld zv-eigen-kcal"><span>kcal</span><input type="number" name="v_kcal" min="800" max="6000" step="50" value="${esc(v.kcal ?? '')}" inputmode="numeric" style="width:7em"></label></fieldset>
+      <fieldset class="zv-feld"><legend>Protein</legend><div class="chips-wrap">${radio('v_protein_art', 'gkg', v.protein_art !== 'gramm', 'g pro kg')}${radio('v_protein_art', 'gramm', v.protein_art === 'gramm', 'feste Gramm')}</div>
+        <div class="zeile"><label class="feld zv-gkg"><span>g/kg: <output id="zv-gkg-wert">${zahlDE(Number(v.gkg), 1)}</output></span><input type="range" name="v_gkg" min="1.2" max="3.0" step="0.1" value="${esc(v.gkg)}"></label>
+        <label class="feld zv-gkg"><span>bezogen auf</span><select name="v_bezug"><option value="aktuell" ${v.bezug !== 'bmi25' ? 'selected' : ''}>aktuelles Gewicht</option><option value="bmi25" ${v.bezug === 'bmi25' ? 'selected' : ''}>Gewicht bei BMI 25</option></select></label>
+        <label class="feld zv-gramm"><span>Protein g</span><input type="number" name="v_protein_g" min="20" max="400" step="5" value="${esc(v.protein_g ?? '')}" inputmode="numeric" style="width:6em"></label></div></fieldset>
+      <fieldset class="zv-feld"><legend>Fett</legend><div class="chips-wrap">${radio('v_fett_art', 'prozent', v.fett_art !== 'gramm', 'Prozent')}${radio('v_fett_art', 'gramm', v.fett_art === 'gramm', 'Gramm')}</div>
+        <div class="zeile"><label class="feld zv-prozent"><span>Fett: <output id="zv-fett-wert">${esc(v.fett_prozent)}</output> % der Energie</span><input type="range" name="v_fett_prozent" min="20" max="40" step="1" value="${esc(v.fett_prozent)}"></label>
+        <label class="feld zv-fettg"><span>Fett g</span><input type="number" name="v_fett_g" min="20" max="300" step="5" value="${esc(v.fett_g ?? '')}" inputmode="numeric" style="width:6em"></label></div></fieldset>
+      <div class="zeile"><label class="feld"><span>Ballaststoffe g</span><input type="number" name="v_ballaststoffe" min="10" max="80" step="1" value="${esc(v.ballaststoffe)}" inputmode="numeric" style="width:6em"></label></div>
+      <details class="zv-tt"${tt.an ? ' open' : ''}><summary>Trainings- und Ruhetage unterschiedlich</summary>
+        <label><input type="checkbox" name="tt_an" ${tt.an ? 'checked' : ''}> an Trainingstagen mehr, an Ruhetagen weniger (Unterschied geht in die Kohlenhydrate)</label>
+        <div class="zeile"><label class="feld"><span>Trainingstag +kcal</span><input type="number" name="tt_plus" min="0" max="800" step="50" value="${esc(tt.plus)}" style="width:6em"></label><label class="feld"><span>Ruhetag −kcal</span><input type="number" name="tt_minus" min="0" max="800" step="50" value="${esc(tt.minus)}" style="width:6em"></label></div>
+        <div class="chips-wrap" role="group" aria-label="Trainingstage">${[[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa'], [0, 'So']].map(([i, n]) => `<label class="filterchip"><input type="checkbox" name="tt_tag" value="${i}" ${arr(tt.tage).map(Number).includes(i) ? 'checked' : ''}> ${n}</label>`).join('')}</div></details>
+      <p class="klein zv-vorschau" id="zv-vorschau" aria-live="polite">${vorschauText(vt)}</p></div>`;
+  const formManuell = `<div class="karte"><p class="leise klein" style="margin-top:0">Leere Felder = kein Ziel für diesen Wert.</p>
+      <div class="zeile">${[['kcal', 'kcal'], ['protein', 'Protein g'], ['kh', 'Kohlenhydrate g'], ['fett', 'Fett g'], ['ballaststoffe', 'Ballaststoffe g']].map(([k, n]) => `<label class="feld"><span>${n}</span><input type="number" name="m_${k}" min="0" value="${esc(m[k] ?? '')}" inputmode="decimal" style="width:7em"></label>`).join('')}</div>
+      <label class="feld"><span>Herkunft (z. B. Trainingsplan, Datum)</span><input name="m_quelle" value="${esc(z.quelle || '')}"></label>
+      ${(() => { const s = (Number(m.protein) || 0) * 4 + (Number(m.kh) || 0) * 4 + (Number(m.fett) || 0) * 9; return m.kcal && s ? `<p class="leise klein">P × 4 + KH × 4 + F × 9 = ${zahlDE(s)} kcal${Math.abs(s - m.kcal) > 50 ? ` – weicht ${zahlDE(Math.abs(s - m.kcal))} kcal von deinem kcal-Ziel ab. Mit „Verteilung anpassen“ rechnet die App die KH automatisch.` : ' – passt zum kcal-Ziel.'}</p>` : ''; })()}</div>`;
+  const formAuto = `<div class="karte">${b.ok ? `<div class="naehr">${zahlen(b)}</div>` : `<div class="hinweis">Keine automatische Berechnung: ${b.grund.map(esc).join(' ')}</div>`}
+      ${p.ziel === 'abbau' ? `<label class="feld"><span>Defizit beim Fettabbau</span><select name="defizit">${[['k200', '−200 kcal (klein)'], ['k250', '−250 kcal (klein)'], ['k300', '−300 kcal (klein)'], ['0.1', '−10 %'], ['0.15', '−15 %'], ['0.2', '−20 %']].map(([vv, t]) => `<option value="${vv}" ${(p.defizit_kcal ? 'k' + p.defizit_kcal : String(p.defizit || 0.1)) === vv ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
+      ${p.ziel === 'rekomposition' ? `<label class="feld"><span>Energie bei der Rekomposition</span><select name="rekomp">${[0, 100, 150, 200, 250].map(x => `<option value="${x}" ${(Number(p.rekomp_kcal) || 0) === x ? 'selected' : ''}>${x ? '−' + x + ' kcal' : 'Erhaltungsbedarf (±0)'}</option>`).join('')}</select></label>` : ''}
+      ${istKraft(p) || p.ziel === 'rekomposition' ? `<div class="zeile"><label class="feld"><span>Protein pro kg</span><select name="protein_gkg"><option value="">Standard (${p.ziel === 'rekomposition' ? '1,8' : p.ziel === 'aufbau' ? '1,6' : p.ziel === 'abbau' ? '2,0' : '1,4'} g/kg)</option>${[1.6, 1.8, 2.0, 2.2, 2.5].map(x => `<option value="${x}" ${Number(p.protein_gkg) === x ? 'selected' : ''}>${zahlDE(x, 1)} g/kg</option>`).join('')}</select></label>
+        <label class="feld"><span>Bezogen auf</span><select name="protein_bezug"><option value="">Normalgewicht bei BMI über 25</option><option value="aktuell" ${p.protein_bezug === 'aktuell' ? 'selected' : ''}>aktuelles Körpergewicht</option></select></label></div>` : ''}
+      ${b.ok ? `<details class="klein"><summary>Rechenweg</summary><ol>${b.schritte.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="leise">Formeln schätzen Durchschnitte – entscheidend ist langfristig der Verlauf deines Körpergewichts (DGE).</p></details>` : ''}
+      <details class="klein"><summary>Deine Angaben</summary>${eingabenHtml(p, b)}</details></div>`;
   return `<div class="seitenkopf"><h1>Ziele</h1><a class="knopf klein" href="#/einrichtung/0">Angaben ändern</a></div>
-  <p class="unterzeile">Schätzungen zur Orientierung – keine medizinische Bewertung. Alle Werte sind änderbar.</p>
-  <form id="ziel-form">
-  <div class="wahl" role="radiogroup" aria-label="Art der Ziele">
-    <label><input type="radio" name="modus" value="auto" ${z.modus === 'auto' ? 'checked' : ''}><span>Berechnen<small>aus den Angaben im Profil (DGE)</small></span></label>
-    <label><input type="radio" name="modus" value="manuell" ${z.modus === 'manuell' ? 'checked' : ''}><span>Selbst festlegen<small>z. B. aus deinem Fitnessplan</small></span></label>
-    <label><input type="radio" name="modus" value="keine" ${(!z.modus || z.modus === 'keine') ? 'checked' : ''}><span>Keine Ziele<small>nur protokollieren</small></span></label></div>
-  <p class="klein"><b>Gerade wirksam:</b> ${wirk ? `${wirk.herkunft === 'manuell' ? 'selbst festgelegtes Ziel' : 'berechnete Schätzung'} – ${wirk.kcal != null && wirk.kcal !== '' ? zahlDE(wirk.kcal) + ' kcal' : 'ohne kcal-Ziel'}` : 'keine Ziele'}. Unten getrennt: berechnete Schätzung, selbst festgelegtes Ziel und Schätzung aus deinem Verlauf – keiner überschreibt einen anderen automatisch.</p>
+  <section class="karte zv-wirksam" aria-label="Wirksame Ziele"><p class="klein" style="margin:0 0 6px"><b>Gerade wirksam</b>${wirk ? ` · ${esc(wegName[wirk.herkunft] || wirk.herkunft)}${wirk.tagArt ? ` · heute ${esc(wirk.tagArt)}` : ''}` : ' · keine Ziele'}</p>${wirk ? `<div class="naehr">${zahlen(wirk)}</div>` : ''}</section>
   ${trainingRueckfrageHtml(false)}
-  ${(() => { const f = (z.modus === 'auto' && z.festgelegt) || null; if (!f) return ''; const ab = zielAbweichung();
-    return `<div class="flaeche"><p class="klein" style="margin:0 0 6px"><b>Übernommen am ${esc(datumDE(f.datum))}</b> (bei ${esc(zahlDE(f.gewicht, 1))} kg)</p>
-      <div class="naehr"><div><b>${zahlDE(f.erhaltung)}</b><span>kcal Erhaltung (geschätzt)</span></div><div><b>${zahlDE(f.alltag)} + ${zahlDE(f.training)}</b><span>Alltag + Training</span></div><div><b>${zahlDE(f.kcal)}</b><span>kcal Ziel</span></div></div>
-      ${ab ? `<div class="hinweis warn klein" style="margin-top:10px"><b>Neue Berechnung:</b> ${zahlDE(ab.b.kcal)} kcal statt ${zahlDE(ab.f.kcal)} kcal, Protein ${ab.b.protein} statt ${ab.f.protein} g${ab.b.gewicht !== ab.f.gewicht ? ` – Gewicht jetzt ${zahlDE(ab.b.gewicht, 1)} kg (${esc(ab.b.gewichtQuelle || '')}) statt ${zahlDE(ab.f.gewicht, 1)} kg` : ' – geänderte Angaben oder Rechenweg'}. Erhaltung ${zahlDE(Math.round(ab.b.gesamt))} statt ${zahlDE(ab.f.erhaltung)} kcal.
-        <div class="knopfreihe"><button class="haupt klein" data-a="ziel-neu-ok">Neue Werte übernehmen</button><button class="klein" data-a="ziel-neu-nein">Bisherige behalten</button></div></div>` : '<p class="leise klein" style="margin:6px 0 0">Die heutige Berechnung stimmt damit überein. Ändern sich Gewicht oder Angaben, erscheint hier eine Vorschau – nichts wird still überschrieben.</p>'}</div>`; })()}
-  <h2>1. Berechnete Schätzung</h2>
-  ${eingabenHtml(p, b)}
-  ${b.ok ? `<div class="flaeche"><div class="naehr"><div><b>${b.kcal.toLocaleString('de-DE')}</b><span>kcal</span></div><div><b>${b.protein}</b><span>g Protein</span></div><div><b>${b.kh}</b><span>g Kohlenh.</span></div><div><b>${b.fett}</b><span>g Fett</span></div></div>
-    <ol class="klein" style="margin-top:12px">${b.schritte.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
-    <p class="leise klein">Grenzen: Formeln schätzen Durchschnitte – der tatsächliche Verbrauch kann deutlich abweichen. Entscheidend ist langfristig der Verlauf deines Körpergewichts (DGE). Einzelne Wiegetage ändern hier nichts.</p></div>`
-    : `<div class="hinweis">Keine automatische Berechnung: ${b.grund.map(esc).join(' ')}</div>`}
-  ${p.ziel === 'abbau' ? `<label class="feld"><span>Defizit beim Fettabbau</span><select name="defizit">${[['k200', '−200 kcal (klein)'], ['k250', '−250 kcal (klein)'], ['k300', '−300 kcal (klein)'], ['0.1', '−10 %'], ['0.15', '−15 %'], ['0.2', '−20 %']].map(([v, t]) => `<option value="${v}" ${(p.defizit_kcal ? 'k' + p.defizit_kcal : String(p.defizit || 0.1)) === v ? 'selected' : ''}>${t}</option>`).join('')}</select><small>Ein kleines Defizit verlangsamt den Fettabbau, ist aber leichter durchzuhalten (eigene Einordnung).</small></label>` : ''}
-  ${p.ziel === 'rekomposition' ? `<label class="feld"><span>Energie bei der Rekomposition</span><select name="rekomp">${[0, 100, 150, 200, 250].map(v => `<option value="${v}" ${(Number(p.rekomp_kcal) || 0) === v ? 'selected' : ''}>${v ? '−' + v + ' kcal' : 'Erhaltungsbedarf (±0)'}</option>`).join('')}</select><small>Etwa beim Bedarf essen; ein kleines Minus ist möglich (0 bis −250 kcal).</small></label>` : ''}
-  ${istKraft(p) || p.ziel === 'rekomposition' ? `<div class="zeile"><label class="feld"><span>Protein pro kg</span><select name="protein_gkg"><option value="">Standard (${p.ziel === 'rekomposition' ? '1,8' : p.ziel === 'aufbau' ? '1,6' : p.ziel === 'abbau' ? '2,0' : '1,4'} g/kg)</option>${[1.6, 1.8, 2.0, 2.2, 2.5].map(x => `<option value="${x}" ${Number(p.protein_gkg) === x ? 'selected' : ''}>${zahlDE(x, 1)} g/kg</option>`).join('')}</select></label>
-    <label class="feld"><span>Bezogen auf</span><select name="protein_bezug"><option value="">Normalgewicht bei BMI über 25 (vorsichtig)</option><option value="aktuell" ${p.protein_bezug === 'aktuell' ? 'selected' : ''}>aktuelles Körpergewicht</option></select></label></div>
-    <p class="leise klein" style="margin-top:-4px">Mehr Protein ist für Gesunde unbedenklich, bringt über ca. 1,6–2,2 g/kg aber kaum zusätzlichen Muskelzuwachs – im Defizit hilft es beim Sattwerden und Muskelerhalt. Beim Speichern mit „Berechnen“ wird das Ziel neu übernommen.</p>` : ''}
-  <h2>2. Selbst festgelegtes Ziel</h2><p class="leise klein">Gelten, wenn „Selbst festlegen“ gewählt ist. Leere Felder = kein Ziel für diesen Wert.</p>
-  <div class="zeile">${[['kcal', 'kcal'], ['protein', 'Protein g'], ['kh', 'Kohlenhydrate g'], ['fett', 'Fett g'], ['ballaststoffe', 'Ballaststoffe g']].map(([k, n]) => `<label class="feld"><span>${n}</span><input type="number" name="m_${k}" min="0" value="${esc(m[k] ?? '')}" inputmode="decimal" style="width:7.5em"></label>`).join('')}</div>
-  <label class="feld"><span>Herkunft (z. B. Trainingsplan, Datum)</span><input name="m_quelle" value="${esc(z.quelle || '')}"></label>
+  ${(() => { const f = (z.modus === 'auto' && z.festgelegt) || null; const ab = f ? zielAbweichung() : null; if (!ab) return '';
+    return `<div class="hinweis warn klein"><b>Neue Berechnung:</b> ${zahlDE(ab.b.kcal)} kcal statt ${zahlDE(ab.f.kcal)} kcal, Protein ${ab.b.protein} statt ${ab.f.protein} g${ab.b.gewicht !== ab.f.gewicht ? ` – Gewicht jetzt ${zahlDE(ab.b.gewicht, 1)} kg statt ${zahlDE(ab.f.gewicht, 1)} kg` : ''}.
+      <div class="knopfreihe"><button class="haupt klein" data-a="ziel-neu-ok">Neue Werte übernehmen</button><button class="klein" data-a="ziel-neu-nein">Bisherige behalten</button></div></div>`; })()}
+  <form id="ziel-form">
+  <div class="segment zv-wege" role="radiogroup" aria-label="Weg">${ZIEL_WEGE.map(([k, n, u]) => `<label class="${weg === k ? 'an' : ''}"><input type="radio" name="modus" value="${k}" ${weg === k ? 'checked' : ''} data-a="ziel-weg"><span>${n}<small>${u}</small></span></label>`).join('')}</div>
+  ${weg === 'auto' ? formAuto : weg === 'verteilung' ? formVerteilung : weg === 'manuell' ? formManuell : '<p class="leise klein">Ohne Ziele zeigt die App nur, was du gegessen hast.</p>'}
   <div class="knopfreihe"><button type="submit" class="haupt">Speichern</button></div></form>
-  ${verlaufSchaetzungHtml(b)}
-  <p class="leise klein">Gerade wirksam: ${wirk ? `${wirk.herkunft} – ${[['kcal', ''], ['protein', 'Protein '], ['kh', 'Kohlenhydrate '], ['fett', 'Fett '], ['ballaststoffe', 'Ballaststoffe ≥ ']].filter(([k]) => wirk[k] != null && wirk[k] !== '').map(([k, n]) => `${n}${zahlDE(wirk[k])}${k === 'kcal' ? ' kcal' : ' g'}`).join(' · ')}` : 'keine Ziele'}. Methode und Quellen: DGE (Energie, Protein, Fett, Ballaststoffe), ISSN 2017 (Protein bei Training), Iraki 2019 (Aufbau).</p>`;
+  <details class="klein"><summary>Schätzung aus deinem Verlauf</summary>${verlaufSchaetzungHtml(b)}</details>
+  <p class="leise klein">Schätzungen zur Orientierung – keine medizinische Bewertung. Quellen: DGE (Energie, Protein, Fett, Ballaststoffe), ISSN 2017 (Protein bei Training), Iraki 2019 (Aufbau).</p>`;
 }
-vZiele.danach = () => { const f = $('#ziel-form'); if (!f) return; f.addEventListener('submit', ev => { ev.preventDefault(); const fd = new FormData(f);
+function vorschauText(r) {
+  if (!r || !r.ok) return `<span class="chip warn">${esc((r && r.grund) || 'Angaben fehlen')}</span>`;
+  return `<b>${zahlDE(r.basisKcal)} kcal</b> = Protein ${zahlDE(r.protein)} g${r.gkgEff ? ` (${zahlDE(r.gkgEff, 1)} g/kg)` : ''} · Fett ${zahlDE(r.fett)} g (${r.fettProzent} %) · <b>KH ${zahlDE(r.kh)} g</b> (Rest, ${r.khProzent} %)` +
+    (r.warnKh ? `<br><span class="chip warn">Unter etwa 100 g Kohlenhydrate</span> <span class="leise">– möglich, aber für Training oft knapp. Deine Entscheidung.</span>` : '');
+}
+function zielFormVerteilung(f) {
+  const val = n => { const x = f.querySelector(`[name="${n}"]:checked`) || f.querySelector(`[name="${n}"]`); return x ? x.value : null; };
+  const zahl = n => { const x = val(n); return x === '' || x == null ? null : Number(x); };
+  return { kcal_art: val('v_kcal_art') || 'berechnet', kcal: zahl('v_kcal'), protein_art: val('v_protein_art') || 'gkg', gkg: zahl('v_gkg') || 2.0, bezug: val('v_bezug') || 'aktuell', protein_g: zahl('v_protein_g'), fett_art: val('v_fett_art') || 'prozent', fett_prozent: zahl('v_fett_prozent') || 30, fett_g: zahl('v_fett_g'), ballaststoffe: zahl('v_ballaststoffe') || 30,
+    trainingstag: { an: !!(f.querySelector('[name="tt_an"]') || {}).checked, plus: zahl('tt_plus') ?? 200, minus: zahl('tt_minus') ?? 200, tage: [...f.querySelectorAll('[name="tt_tag"]:checked')].map(x => Number(x.value)) } };
+}
+function zielFormSichtbarkeit(f) { if (!f.querySelector('.zv-form')) return; const a = n => (f.querySelector(`[name="${n}"]:checked`) || {}).value;
+  f.querySelectorAll('.zv-eigen-kcal').forEach(x => { x.hidden = a('v_kcal_art') !== 'eigen'; }); f.querySelectorAll('.zv-gkg').forEach(x => { x.hidden = a('v_protein_art') === 'gramm'; }); f.querySelectorAll('.zv-gramm').forEach(x => { x.hidden = a('v_protein_art') !== 'gramm'; });
+  f.querySelectorAll('.zv-prozent').forEach(x => { x.hidden = a('v_fett_art') === 'gramm'; }); f.querySelectorAll('.zv-fettg').forEach(x => { x.hidden = a('v_fett_art') !== 'gramm'; }); }
+vZiele.danach = () => { const f = $('#ziel-form'); if (!f) return; zielFormSichtbarkeit(f);
+  f.addEventListener('input', () => { if (!f.querySelector('.zv-form')) return; zielFormSichtbarkeit(f); const vv = zielFormVerteilung(f); const o1 = $('#zv-gkg-wert'), o2 = $('#zv-fett-wert'); if (o1) o1.textContent = zahlDE(vv.gkg, 1); if (o2) o2.textContent = vv.fett_prozent; const pv = $('#zv-vorschau'); if (pv) pv.innerHTML = vorschauText(verteilungBerechnen(vv, null)); });
+  f.addEventListener('change', ev => { if (ev.target.name === 'modus') { zielWeg = ev.target.value; route(); } });
+  f.addEventListener('submit', ev => { ev.preventDefault(); const fd = new FormData(f); const modus = fd.get('modus') || zielWeg || 'keine';
   aendere('Ziele gespeichert – Rückgängig möglich', d => { const e = d.einstellungen; const n = k => { const v = fd.get(k); return v === '' || v == null ? null : Number(v); };
-    // Vorherigen Stand im Zielverlauf aufbewahren (nachvollziehbar, wiederherstellbar)
+    // Vorherigen Stand im Zielverlauf aufbewahren (nachvollziehbar, wiederherstellbar); Werte der anderen Wege bleiben erhalten
     e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})), defizit: (e.person || {}).defizit ?? null, defizit_kcal: (e.person || {}).defizit_kcal ?? null }].slice(-10);
-    e.ziele = { modus: fd.get('modus') || 'keine', manuell: { kcal: n('m_kcal'), protein: n('m_protein'), kh: n('m_kh'), fett: n('m_fett'), ballaststoffe: n('m_ballaststoffe') }, quelle: fd.get('m_quelle') || '', geaendert_am: heute() };
+    const alt = e.ziele || {}; e.ziele = Object.assign({}, alt, { modus, geaendert_am: heute() });
+    if (modus === 'manuell') { e.ziele.manuell = { kcal: n('m_kcal'), protein: n('m_protein'), kh: n('m_kh'), fett: n('m_fett'), ballaststoffe: n('m_ballaststoffe') }; e.ziele.quelle = fd.get('m_quelle') || ''; }
+    if (modus === 'verteilung') e.ziele.verteilung = zielFormVerteilung(f);
     if (fd.has('protein_gkg')) { const pp = Object.assign({}, e.person); const g = Number(fd.get('protein_gkg')); if (g > 0) pp.protein_gkg = g; else delete pp.protein_gkg; if (fd.get('protein_bezug') === 'aktuell') pp.protein_bezug = 'aktuell'; else delete pp.protein_bezug; e.person = pp; }
     if (fd.has('rekomp')) e.person = Object.assign({}, e.person, { rekomp_kcal: Number(fd.get('rekomp')) || 0 });
     const df = fd.get('defizit'); if (df) { const pp = Object.assign({}, e.person); if (df.startsWith('k')) { pp.defizit_kcal = Number(df.slice(1)); } else { pp.defizit = Number(df); delete pp.defizit_kcal; } e.person = pp; }
     // Speichern mit „Berechnen“ = die heutige Berechnung bewusst übernehmen
-    if (e.ziele.modus === 'auto') { const b = zielBerechnung(e.person || {}); if (b.ok) e.ziele.festgelegt = zielSchnappschuss(b); } }, { mitUndo: true }); }); };
+    if (modus === 'auto') { const b = zielBerechnung(e.person || {}); if (b.ok) e.ziele.festgelegt = zielSchnappschuss(b); } }, { mitUndo: true }); zielWeg = null; }); };
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="ziel-neu-ok"], [data-a="ziel-neu-nein"]'); if (!b) return;
   if (b.dataset.a === 'ziel-neu-ok') aendere('Neue Zielwerte übernommen – Rückgängig möglich', d => { const e = d.einstellungen; const bb = zielBerechnung(); if (!bb.ok) return; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10); e.ziele.festgelegt = zielSchnappschuss(bb); });
   else aendere('Bisherige Ziele bleiben – die Vorschau erscheint wieder, wenn sich etwas ändert', d => { const z = d.einstellungen.ziele; const bb = zielBerechnung(); if (bb.ok) z.festgelegt = Object.assign({}, z.festgelegt, { verworfen_kcal: bb.kcal }); }); });
@@ -417,6 +471,36 @@ function bilanzHtml(s, ziele) {
     <div class="bilanz-makros">${kachel('protein', 'Protein', 'g')}${kachel('kh', 'KH', 'g')}${kachel('fett', 'Fett', 'g')}</div></div>
     <p class="leise klein bilanz-fuss">Ballaststoffe ${mind('ballaststoffe')}${zahlDE(s.ballaststoffe, 1)}${z('ballaststoffe') ? ' / ' + zahlDE(z('ballaststoffe')) : ''} g${!ziele ? ' · <a href="#/ziele">Ziele festlegen (optional)</a>' : ''}</p>`;
 }
+/* 2.41 (B1/B4): Karte „Mikros“ – die wichtigsten als Balken gegen die Referenz, umschaltbar Heute ↔ Ø 7 Tage; Tippen öffnet die volle Liste.
+   Keine Diagnose-Sprache; „mind.“, wenn Einträge ohne Wert dabei sind. */
+const MIKRO_KARTE = ['ballaststoffe', 'vit_d', 'vit_c', 'folat', 'vit_b12', 'calcium', 'magnesium', 'eisen', 'zink', 'iod', 'kalium', 'epa_dha'];
+let mikroBlick = 'tag';
+function mikroWoche(tag) {
+  const tage = [...Array(7)].map((_, i) => plusTage(tag > heute() ? heute() : tag, i - 6)).filter(t => D.tagebuch.some(e => e.datum === t && !e.geplant));
+  const out = {}; if (!tage.length) return { n: 0, out };
+  MIKRO_KARTE.forEach(k => { if (k === 'ballaststoffe') { const je = tage.map(t => tagWerte(t)); out[k] = { w: je.reduce((s, x) => s + x.ballaststoffe, 0) / tage.length, luecke: je.some(x => x.fehlend.ballaststoffe) }; return; }
+    if (!(K.naehrstoffe || {})[k]) return; const je = tage.map(t => tagMikro(t).erg[k]); out[k] = { w: je.reduce((s, x) => s + x.w, 0) / tage.length, luecke: je.some(x => x.ohne || x.abdeckung < 100) }; });
+  return { n: tage.length, out };
+}
+function mikroKarteHtml(tag, kompakt) {
+  if (typeof refPerson !== 'function') return ''; const p = refPerson();
+  const woche = mikroBlick === 'woche'; const mw = woche ? mikroWoche(tag) : null; const mk = woche ? null : tagMikro(tag); const tw = woche ? null : tagWerte(tag);
+  if (!woche && !(tw && tw.eintraege)) return kompakt ? '' : '';
+  const ziele = aktuelleZiele(tag);
+  const zeilen = MIKRO_KARTE.map(k => {
+    let w, luecke, ref, einh, name;
+    if (k === 'ballaststoffe') { w = woche ? (mw.out[k] || {}).w : tw.ballaststoffe; luecke = woche ? (mw.out[k] || {}).luecke : !!tw.fehlend.ballaststoffe; ref = Number(ziele && ziele.ballaststoffe) || 30; einh = 'g'; name = 'Ballaststoffe'; }
+    else { if (!(K.naehrstoffe || {})[k]) return ''; const r = refWert(k, p); if (!r) return ''; const m = woche ? mw.out[k] : mk.erg[k]; if (!m) return ''; w = m.w; luecke = woche ? m.luecke : (m.ohne > 0 || m.abdeckung < 100); ref = r.min; einh = K.naehrstoffe[k].einheit; name = K.naehrstoffe[k].name.replace(/ \(.*\)$/, ''); }
+    if (w == null) return ''; const pz = ref ? Math.round(w / ref * 100) : 0;
+    return `<li class="mk-zeile"><span class="mk-n">${esc(name)}</span><span class="mk-balken" aria-hidden="true"><i style="width:${Math.min(100, pz)}%"></i></span><span class="mk-w">${luecke ? 'mind. ' : ''}${zahlDE(w, w < 10 ? 1 : 0)} ${esc(einh)}<small> / ${zahlDE(ref, ref < 10 ? 1 : 0)}</small></span></li>`; }).filter(Boolean);
+  if (!zeilen.length) return '';
+  const vg = !woche ? [...new Set(D.tagebuch.filter(e => e.datum === tag && !e.geplant && e.mikro_vergleich).map(e => `${kurztitel(e.titel)} ≈ ${e.mikro_vergleich}`))] : [];
+  return `<section class="karte mikro-karte${kompakt ? ' kompakt' : ''}" aria-label="Mikronährstoffe"><div class="mk-kopf"><h2>Mikros</h2><div class="segment klein" role="group" aria-label="Zeitraum"><button type="button" data-a="mikro-blick" data-v="tag" aria-pressed="${!woche}">${tag === heute() ? 'Heute' : 'Tag'}</button><button type="button" data-a="mikro-blick" data-v="woche" aria-pressed="${woche}">Ø 7 Tage${woche ? ` (${mw.n})` : ''}</button></div></div>
+    <ul class="mk-liste">${(kompakt ? zeilen.slice(0, 6) : zeilen).join('')}</ul>
+    <p class="leise klein mk-fuss">Balken: Anteil am Referenzwert (DGE/EFSA, bei Spannen der untere Wert). „mind.“: Einträge ohne Wert dabei.${vg.length ? ` ≈ aus Vergleichslebensmittel: ${esc(vg.slice(0, 3).join(', '))}${vg.length > 3 ? ' …' : ''}.` : ''}</p>
+    ${kompakt ? `<p class="klein" style="margin:4px 0 0"><a href="#/tagebuch">Alle Mikros im Tagebuch</a></p>` : `<details class="mk-alle"><summary>Alle Nährstoffe und Quellen</summary>${mikroHtml(tag)}</details>`}</section>`;
+}
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="mikro-blick"]'); if (!b) return; mikroBlick = b.dataset.v === 'woche' ? 'woche' : 'tag'; route(); });
 function tagMikro(tag) {
   const ein = D.tagebuch.filter(e => e.datum === tag && !e.geplant); const erg = {};
   for (const k of Object.keys(K.naehrstoffe || {})) {
@@ -453,10 +537,22 @@ const MARKEN_OBERBEGRIFFE = { proteinmilch: p => p.kategorie === 'getraenk' && i
 /* Kuratierte Markenprodukte aus dem Katalog: Werte des konkreten Produkts (Hersteller-/Händlerangabe), nie als allgemeiner Wert */
 const markeName = p => `${p.marke ? p.marke + ' ' : ''}${p.name}${p.variante ? ' – ' + p.variante : ''}`;
 const PRODUKT = id => (K.produkte || []).find(p => p.id === id);
+/* 2.41 (B3): Produkte ohne Mikrodaten → Mikros des Vergleichslebensmittels aus den Produktdaten (Feld „zutat“), gekennzeichnet „≈ aus Vergleichslebensmittel“.
+   Nur eindeutig: kein Mischprodukt (Fertiggericht, Riegel, Süßes, Snack, Getränk mit Zusätzen) und kcal sowie Eiweiß je 100 g höchstens 25 % bzw. 3 g auseinander. */
+const MISCH_KAT = ['fertiggericht', 'riegel', 'suesses', 'snack', 'dessert', 'sauce', 'suppe', 'proteinpulver'];
+function vergleichMikro(naehr, zid, kat, menge) {
+  const z = zid && typeof Z !== 'undefined' ? Z[zid] : null; if (!z || MISCH_KAT.includes(kat)) return null;
+  const code = Object.keys(z.bls || {})[0]; const w = code ? z.bls[code].werte : null; if (!w || !naehr) return null;
+  const nah = (a, b, rel, abs) => a != null && b != null && (Math.abs(a - b) <= abs || Math.abs(a - b) <= rel * Math.max(a, b));
+  if (!nah(Number(naehr.kcal), w.kcal, 0.25, 15) || !nah(Number(naehr.protein), w.protein, 0.25, 3)) return null;
+  const mikro = {}; Object.keys(K.naehrstoffe || {}).forEach(k => { mikro[k] = { w: w[k] == null ? null : Math.round(w[k] / 100 * menge * 1000) / 1000, abdeckung: w[k] == null ? 0 : 100, vergleich: true }; });
+  return { mikro, name: z.name };
+}
 function markenEintrag(p, menge) {
   const e = eigenerEintrag({ id: p.id, name: markeName(p), naehr: p.naehr || {}, bezug: p.bezug, quelle: { hersteller: 'Herstellerangabe', haendler: 'Händlerangabe', verpackung: 'Verpackungsangabe' }[p.quelle_art] || 'Produktangabe', quelle_datum: p.abgerufen, pruefstatus: 'katalog-' + (p.zuordnung || 'wahrscheinlich') }, menge);
   e.quelle = 'marke'; e.produkt = p.id; delete e.lebensmittel;
   const mk = markenMikro(p); if (mk) { Object.values(mk).forEach(v => { if (v.w != null) v.w = Math.round(v.w * menge * 1000) / 1000; }); e.mikro = mk; }
+  else { const vg = vergleichMikro(p.naehr, p.zutat, p.kategorie, menge); if (vg) { e.mikro = vg.mikro; e.mikro_vergleich = vg.name; } }
   return e;
 }
 /* Mikronährstoffe eines Markenprodukts NUR aus Etikettangaben (z. B. „vitamin_b6_mg|0.29“ je 100 g/ml) – nichts wird ergänzt.
@@ -505,7 +601,10 @@ function markeDetailsHtml(p) {
 function eigenerEintrag(l, gramm) {
   const naehr = {}; ['kcal', 'protein', 'kh', 'fett', 'ballaststoffe', 'zucker', 'salz'].forEach(k => { naehr[k] = l.naehr[k] == null ? null : l.naehr[k] / 100; });
   const e = { id: uid('mz'), datum: tbDatum || heute(), zeit: new Date().toTimeString().slice(0, 5), quelle: 'eigen', lebensmittel: l.id, titel: l.name + (l.marke ? ' (' + l.marke + ')' : ''), gramm, einheit: l.bezug === '100ml' ? 'ml' : 'g', naehr, mikro: null, status: Object.values(l.naehr).some(v => v == null) ? 'unvollstaendig' : 'vollstaendig', datenquelle: (l.quelle || 'eigene Angabe') + (l.quelle_datum ? ', Stand ' + l.quelle_datum : ''), mahlzeit: neuerEintragSlot(), produkt_version: l.version || 1, produkt_pruefstatus: l.pruefstatus || 'ungeprueft' };
-  eintragSkalieren(e, gramm); return e;
+  eintragSkalieren(e, gramm);
+  // 2.41 (B3): eigene Produkte mit Zutat (z. B. ja! Magerquark → Magerquark) bekommen Mikros des Vergleichslebensmittels, gekennzeichnet
+  if (!e.mikro && l.zutat) { const vg = vergleichMikro(l.naehr, l.zutat, l.kategorie, Number(gramm) * (e.einheit === 'ml' ? 1 : 1)); if (vg) { e.mikro = vg.mikro; e.mikro_vergleich = vg.name; } }
+  return e;
 }
 /* Rest des Tages: Gegessenes + noch Geplantes gegen die Ziele (nur Anzeige, nichts wird gebucht) */
 function planRestHtml(s, sp, ziele, tag) {
@@ -532,7 +631,7 @@ function wochenPlanHtml(ziele) {
       <td class="klein">${leer || typeof tagKosten !== 'function' ? '<span class="leise">–</span>' : kostenText(tagKosten(t))}</td>
       <td class="klein wp-status">${leer ? `<a href="#/tagebuch/${t}">leer</a>` : p.eintraege ? `<span class="chip plan" title="${p.eintraege} geplante Einträge">geplant</span>` : '<span class="chip ok">gegessen</span>'}</td></tr>`; }).join('');
   return `<h2>Diese Woche</h2>
-  <p class="leise klein" style="margin-top:-4px">Gegessen + geplant je Tag · Tag antippen öffnet ihn im Tagebuch</p>
+  <p class="leise klein" style="margin-top:-4px">Gegessen + geplant je Tag · Tag antippen öffnet ihn im Tagebuch · <a href="#/ziele">Ziele anpassen</a></p>
   <div class="tabelle-wrap"><table class="verlauf-tabelle wochenplan-tabelle"><thead><tr><th>Tag</th><th>kcal</th><th>Prot. (g)</th><th>€</th><th><span class="sr-only">Status</span></th></tr></thead><tbody>${zeilen}</tbody></table></div>`;
 }
 // 2.33: Tagebuch-Bilanz wie auf „Heute“ (ein Ring kcal + Proteinbalken); alte Kachel-Bilanz bleibt als Rückfall
@@ -542,13 +641,12 @@ function vTagebuch2(datum) {
   // Über Nacht offen gelassen (iPhone-App wird nur fortgesetzt): ohne Datum in der Adresse wieder auf den neuen Tag springen
   if (!datum && tbTagStand && tbTagStand !== heute()) tbDatum = null;
   if (datum && /^\d{4}-\d\d-\d\d$/.test(datum)) tbDatum = datum; if (!tbDatum) tbDatum = heute(); tbTagStand = heute();
-  const tag = tbDatum, s = tagWerte(tag), sp = tagWerte(tag, 'plan'), ziele = aktuelleZiele(), info = (D.tage || {})[tag] || {};
+  const tag = tbDatum, s = tagWerte(tag), sp = tagWerte(tag, 'plan'), ziele = aktuelleZiele(tag), info = (D.tage || {})[tag] || {};
   const zukunft = tag > heute(), grenze = plusTage(heute(), PLAN_TAGE);
   const ein = D.tagebuch.filter(e => e.datum === tag).sort((a, b) => (a.zeit || '').localeCompare(b.zeit || ''));
   const zeileBalken = ([k, n, einh]) => { const z = ziele && ziele[k] != null && ziele[k] !== '' ? Number(ziele[k]) : null; const w = s[k]; const pct = z ? Math.min(100, Math.round(w / z * 100)) : 0;
     return `<div class="zeile2"><span>${n}</span><span class="spur">${z ? `<i class="${w >= z ? 'voll' : ''}" style="width:${pct}%"></i>` : ''}</span><span class="wert"><b>${zahlDE(w, einh === 'kcal' ? 0 : 1)}</b>${z ? ` / ${zahlDE(z)}` : ''} ${einh}${z && w >= z ? `<span class="ziel-info">${w - z >= (einh === 'kcal' ? 10 : 1) ? zahlDE(w - z, einh === 'kcal' ? 0 : 1) + ' ' + einh + ' über dem eingestellten Ziel' : 'eingestelltes Ziel erreicht'}</span>` : z ? `<span class="ziel-info">noch ${zahlDE(z - w, einh === 'kcal' ? 0 : 1)} ${einh} bis zum eingestellten Ziel</span>` : ''}${s.fehlend[k] ? ` <span class="chip warn" title="${s.fehlend[k]} Einträge ohne Wert">${s.fehlend[k]}× ?</span>` : ''}</span></div>`; };
   const rest = D.restportionen.filter(p => p.portionen > 0);
-  const haeufig = Object.values(D.tagebuch.filter(istGegessen).reduce((acc, e) => { const k = (e.rezept || e.zutat || e.lebensmittel || e.titel) + '|' + (e.portionen || e.gramm); acc[k] = acc[k] || { e, n: 0 }; acc[k].n++; return acc; }, {})).sort((a, b) => b.n - a.n).slice(0, 6);
   // 2.38: Tagebuch zeigt nur den gewählten Tag. Grundlage/Vollständigkeit und „Ganzen Tag übertragen“ im „…“-Menü am Tageskopf;
   // „Essen hinzufügen“ ist aufklappbar (offen, solange der Tag leer ist oder gesucht wird). Woche, Woche füllen, Auswertung → „Planen“.
   const addOffen = tbAddOffen === tag || !ein.length || !!tbSuche || (typeof tbKorb !== 'undefined' && arr(tbKorb).length > 0);
@@ -571,16 +669,17 @@ function vTagebuch2(datum) {
   ${tag === heute() ? `<label class="klein heute-planen"><input type="checkbox" data-a="tb-heute-planen" ${heutePlanenAn(D) ? 'checked' : ''}> Heute planen – Neues wird als geplant eingetragen und zählt erst nach „✓ gegessen“</label>` : ''}
   <div class="zeile"><label class="such-feld" style="flex:1 1 220px"><span class="sr-only">Suchen: Lebensmittel, Marke, Barcode, Rezept</span>${ico('suche', 'klein')}<input id="tb-suche" type="search" enterkeyhint="search" value="${esc(tbSuche)}" placeholder="Lebensmittel, Marke, Barcode oder Rezept" autocomplete="off"></label><button class="klein scan-knopf" data-a="scan-start" aria-label="Barcode mit der Kamera scannen">📷 Scannen</button></div>
   ${slotWahlHtml()}
+  <div id="tb-schnell"${tbSuche.trim() ? ' hidden' : ''}>${typeof schnellStartHtml === 'function' ? schnellStartHtml(tag) : ''}</div>
   <div id="tb-standard">${standardListeHtml()}</div>
   <div id="tb-korb">${korbHtml()}</div>
   <div id="tb-treffer">${tbTreffer()}</div>
   <div id="tb-online">${offOnlineHtml()}</div>
   ${typeof vorlagenKachelnHtml === 'function' ? vorlagenKachelnHtml() : ''}
   ${rest.length && !zukunft ? `<h4>Restportionen</h4><div class="schnellwahl">${rest.map(p => `<button class="klein" data-a="rest-essen" data-v="${esc(p.id)}" data-p="1">${ico('portion', 'klein')} ${esc(kurztitel(p.titel))} · 1 Portion</button>${p.portionen >= 0.5 ? `<button class="klein still" data-a="rest-essen" data-v="${esc(p.id)}" data-p="0.5" aria-label="halbe Portion ${esc(kurztitel(p.titel))}">½</button>` : ''}`).join('')}</div>` : ''}
-  ${haeufig.length ? `<h4>Häufig gegessen</h4><div class="schnellwahl">${haeufig.map(({ e }) => `<button class="klein" data-a="tb-kopie" data-v="${esc(e.id)}">${esc(kurztitel(e.titel))} · ${e.einheit === 'Portion' ? zahlDE(e.portionen, 1) + ' P.' : zahlDE(e.gramm) + ' ' + esc(e.einheit || 'g')}</button>`).join('')}</div>` : ''}
   ${schnellwahlHtml()}
   <details class="klein"><summary>Freier Eintrag oder eigenes Lebensmittel anlegen</summary>${tbFormulare()}</details>
   </details>
+  ${!zukunft ? mikroKarteHtml(tag) : ''}
   <div class="aktionsleiste tb-leiste"><button class="haupt gross-plus" data-a="tb-fokus">${ico('plus')} ${zukunft ? 'Essen planen' : heutePlanenAn(D) && tag === heute() ? 'Essen für heute planen' : 'Essen hinzufügen'}</button></div>`;
 }
 let tbAddOffen = null, tbGrundlage = false;   // 2.38: „Essen hinzufügen“ für diesen Tag offen? Grundlage eingeblendet?
@@ -656,13 +755,41 @@ function tippVorschlaege(qn) {
   return K.zutaten.filter(z => Object.keys(z.bls || {}).length).map(z => { const kand = [z.name, ...arr(z.aliases)].flatMap(n => { const s = suchNorm(n); return [s, s.split(/[\s,]+/)[0]]; }); return [z, Math.min(...kand.map(s => tippAbstand(qn, s.slice(0, qn.length + max), max)))]; })
     .filter(([, d]) => d <= max).sort((a, b) => a[1] - b[1] || a[0].name.length - b[0].name.length).slice(0, 4).map(([z]) => z);
 }
+/* 2.41 (C1): kompletter BLS 4.0 (Max Rubner-Institut, CC BY 4.0) als Nachlade-Datei – erst bei der ersten Suche geladen,
+   danach vom Service Worker offline gespeichert. Die kuratierten Lebensmittel stehen vorn, BLS-Treffer danach (mit Mikros). */
+let BLS = null, blsLaedt = null, blsFehler = null, blsLadezeit = null, tbWenig = false;
+const BLS_SYNONYME = { 'gummibärchen': 'fruchtgummi', 'gummibaerchen': 'fruchtgummi', 'gummibärchen haribo': 'fruchtgummi', 'weißbier': 'weizenbier', 'weissbier': 'weizenbier', 'harzer': 'sauermilchkäse', 'harzer käse': 'sauermilchkäse', 'harzer kaese': 'sauermilchkäse', 'nutella': 'nuss-nougat-creme', 'leberwurst geflügel': 'geflügelleberwurst', 'geflügel leberwurst': 'geflügelleberwurst', 'obatzda': 'obazda', 'obatzter': 'obazda', 'ramen': 'nudelsuppe', 'instant ramen': 'nudelsuppe' };
+function blsLaden() {
+  if (BLS || blsLaedt) return blsLaedt; const t0 = performance.now(); blsFehler = null;
+  blsLaedt = fetch('data/bls-4.0.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(j => {
+    const kuratiert = new Set(K.zutaten.flatMap(z => Object.keys(z.bls || {})));
+    const l = j.d.filter(r => !kuratiert.has(r[0])).map(r => { const werte = {}; j.felder.forEach((f, i) => { werte[f] = r[i + 2]; });
+      const z = { id: 'bls:' + r[0], name: r[1], bls: { [r[0]]: { name: r[1], werte } }, aliases: [], aus_bls: true, fluessig: /^[NP]/.test(r[0]) }; if (typeof Z !== 'undefined' && !Z[z.id]) Z[z.id] = z; return z; });
+    BLS = l; blsLadezeit = Math.round(performance.now() - t0);
+    const el = document.getElementById('tb-treffer'); if (el && tbSuche.trim().length >= 2) { el.innerHTML = tbTreffer(); if (typeof offOnlineZeichnen === 'function') offOnlineZeichnen(); }
+  }).catch(e => { blsFehler = e.message; blsLaedt = null; const el = document.getElementById('tb-treffer'); if (el && tbSuche.trim().length >= 2) el.innerHTML = tbTreffer(); });
+  return blsLaedt;
+}
+// Einträge aus früheren Sitzungen (zutat „bls:…“) brauchen die Datei nicht – Werte stehen im Eintrag; der Name kommt aus dem Eintrag
+function blsTreffer(qn, roh, sb) {
+  if (!BLS) return [];
+  // gleicher Rang: Fundstelle weiter vorn zuerst („Schwein Kochschinken …“ vor „Rührei gebraten mit Kochschinken“), dann kürzerer Name
+  const q3 = BLS_SYNONYME[roh]; const w = suchNorm(q3 || roh).split(/[\s,]+/)[0]; const pos = z => { const i = suchFeld(z.name).s.indexOf(w); return i < 0 ? 99 : i; };
+  return BLS.map(z => [z, sb(z.name, [])]).filter(([, p]) => p < 99).sort((a, b) => a[1] - b[1] || pos(a[0]) - pos(b[0]) || a[0].name.length - b[0].name.length).slice(0, 8).map(([z]) => z);
+}
+// Gespeicherte Verweise auf BLS-Lebensmittel (Standard, Merkliste, Preise, eigene Mahlzeiten) → Datei gleich im Hintergrund nachladen.
+// Gebuchte Tagebuch-Einträge brauchen sie nicht (Werte sind eingefroren).
+setTimeout(() => { try { if (typeof D === 'undefined') return; const s = JSON.stringify(Object.keys(D).filter(k => k !== 'tagebuch').map(k => D[k])); if (s.includes('"bls:')) blsLaden().then(() => { const fokus = document.activeElement; if (BLS && typeof route === 'function' && !(fokus && fokus.matches('input, textarea, select'))) route(); }); } catch (e) { /* ohne Netz: beim nächsten Start */ } }, 800);
 function tbTreffer() {
   const q = tbSuche.trim().toLowerCase(); if (q.length < 2) return '';
+  if (!BLS && !blsLaedt && !blsFehler) blsLaden();
   const qn = suchNorm(q).replace(/\s+/g, ' ').trim();
   const roh = q.replace(/\s+/g, ' ').trim();
   // 2.34: englische Begriffe zusätzlich auf Deutsch suchen (chicken → Hähnchen …); bester Rang aus beiden Varianten
   const q2 = typeof suchUebersetzt === 'function' ? suchUebersetzt(roh) : null; const qn2 = q2 ? suchNorm(q2).replace(/\s+/g, ' ').trim() : null;
-  const sb = (n, al) => Math.min(suchBewertung(n, al, qn, roh), qn2 ? suchBewertung(n, al, qn2, q2) : 99);
+  // 2.41: Alltagsnamen ohne eigenen BLS-Namen (Gummibärchen → Fruchtgummi, Harzer → Sauermilchkäse …)
+  const q3 = BLS_SYNONYME[roh] || null; const qn3 = q3 ? suchNorm(q3).replace(/\s+/g, ' ').trim() : null;
+  const sb = (n, al) => Math.min(suchBewertung(n, al, qn, roh), qn2 ? suchBewertung(n, al, qn2, q2) : 99, qn3 ? suchBewertung(n, al, qn3, q3) + 0.2 : 99);
   const rang = n => sb(n, []);
   const bewertet = K.zutaten.filter(z => Object.keys(z.bls || {}).length).map(z => [z, sb(z.name, z.aliases)]).filter(([, p]) => p < 99);
   const stark = bewertet.some(([, p]) => p < 3);
@@ -682,19 +809,23 @@ function tbTreffer() {
   const gerichtKarte = gv.length && !rz.some(r => rang(r.titel) <= 1) && (gv.filter(p => !/^Vorschlag/.test(p.grund)).length >= 2 || gv.some(p => p.rolle === 'sauce'))
     ? `<div class="karte gericht-karte"><p class="klein" style="margin:0"><b>${rz.length ? 'Lieber selbst zusammenstellen?' : `Kein Rezept „${esc(roh)}“?`}</b> Als Gericht aus einzelnen Zutaten zusammenstellen – Mengen danach frei änderbar, als Vorlage speicherbar.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="tb-gericht" data-v="${esc(roh)}">${ico('plus', 'klein')} Gericht aus Zutaten zusammenstellen</button></div>${q2 ? `<p class="leise klein" style="margin:4px 0 0">Gesucht auch als „${esc(q2)}“.</p>` : ''}</div>` : (q2 ? `<p class="leise klein">Gesucht auch als „${esc(q2)}“.</p>` : '');
   const rzKnopf = r => `<button class="klein" data-a="tb-rezept-zutaten" data-v="${esc(r.id)}" data-p="1" title="Zutaten einzeln eintragen – Mengen anpassbar">als Zutaten</button>`;
-  if (!zt.length && !eg.length && !mz.length && !mk.length) {
+  const bl = blsTreffer(qn, roh, sb);
+  const blsHinweis = !BLS ? (blsFehler ? `<p class="leise klein">Die vollständige BLS-Datenbank ist gerade nicht erreichbar (${esc(blsFehler)}) – beim nächsten Online-Start wird sie geladen.</p>` : '<p class="leise klein bls-laedt">Weitere Lebensmittel aus dem BLS 4.0 werden geladen …</p>') : '';
+  const wenig = zt.length + eg.length + mk.length + bl.length < 3; tbWenig = wenig && qn.length >= 3 && !istBarcode(qn);
+  const suchWege = wenig && qn.length >= 3 && !istBarcode(qn) ? `<div class="karte tb-mehr-suchen"><p class="klein" style="margin:0"><b>Wenig gefunden?</b> Online bei Open Food Facts suchen (Ergebnis bleibt nur auf diesem Gerät, Quelle wird genannt) oder den Barcode auf der Packung scannen.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="off-jetzt">Online suchen</button><button class="klein" data-a="scan-start">📷 Barcode scannen</button></div></div>` : '';
+  if (!zt.length && !eg.length && !mz.length && !mk.length && !bl.length) {
     // Verwandte allgemeine Einträge nur als Hinweis anbieten – keine automatische Gleichsetzung; Tippfehler nur als Rückfrage
     const verw = (TB_VERWANDT[qn] || []).map(n => K.zutaten.find(z => z.name === n && Object.keys(z.bls || {}).length)).filter(Boolean);
     const tipp = verw.length ? [] : tippVorschlaege(qn);
     // Nur über den lokalen Bestand sprechen – ob es das Produkt online gibt, zeigt der Online-Bereich darunter
     const online = qn.length >= 3 || istBarcode(qn);
-    return `<div class="hinweis klein"><b>${rz.length ? `Kein einzelnes Lebensmittel oder Produkt „${esc(tbSuche.trim())}“ – aber ${rz.length === 1 ? 'ein passendes Rezept' : 'passende Rezepte'} (unten).` : `In der App-Datenbank und deinen Produkten nichts zu „${esc(tbSuche.trim())}“.`}</b>${online ? (istBarcode(qn) ? ' Die Barcode-Abfrage läuft darunter.' : ' Darunter kannst du bei Open Food Facts suchen.') : ''}${tipp.length ? `<br>Meintest du: ${tipp.map(z => `<button class="klein still" data-a="tb-suche-setzen" data-v="${esc(z.name)}">${esc(z.name)}</button>`).join(' ')}` : ''}${verw.length ? `<br>Ähnlich, aber nicht gleich (Werte weichen ab): ${verw.map(z => `<button class="klein still" data-a="tb-suche-setzen" data-v="${esc(z.name)}">${esc(z.name)}</button>`).join(' ')}` : ''}
+    return blsHinweis + suchWege + `<div class="hinweis klein"><b>${rz.length ? `Kein einzelnes Lebensmittel oder Produkt „${esc(tbSuche.trim())}“ – aber ${rz.length === 1 ? 'ein passendes Rezept' : 'passende Rezepte'} (unten).` : `In der App-Datenbank und deinen Produkten nichts zu „${esc(tbSuche.trim())}“.`}</b>${online ? (istBarcode(qn) ? ' Die Barcode-Abfrage läuft darunter.' : ' Darunter kannst du bei Open Food Facts suchen.') : ''}${tipp.length ? `<br>Meintest du: ${tipp.map(z => `<button class="klein still" data-a="tb-suche-setzen" data-v="${esc(z.name)}">${esc(z.name)}</button>`).join(' ')}` : ''}${verw.length ? `<br>Ähnlich, aber nicht gleich (Werte weichen ab): ${verw.map(z => `<button class="klein still" data-a="tb-suche-setzen" data-v="${esc(z.name)}">${esc(z.name)}</button>`).join(' ')}` : ''}
       ${online ? '' : '<br>Für die Online-Suche mindestens 3 Zeichen oder einen Barcode eingeben. Oder <a href="#/produkte/neu">Produkt mit den Werten vom Etikett anlegen</a>.'}</div>`
       + gerichtKarte + (rz.length ? `<h4 class="tg-titel">Rezepte mit „${esc(tbSuche.trim())}“</h4><ul class="eintraege treffer">${rz.map(r => `<li><span class="tz-name"><b>${esc(r.titel)}</b><br><span class="leise klein">Rezept</span>${rzHinweis(r)}</span><span class="tz-aktion"><button class="haupt klein" data-a="tb-rezept" data-v="${esc(r.id)}" data-p="1">${ico('plus', 'klein')} 1 Portion</button>${rzKnopf(r)}</span></li>`).join('')}</ul>` : '');
   }
   const gruppe = (titel, inhalt) => inhalt ? `<h4 class="tg-titel">${titel}</h4><ul class="eintraege treffer">${inhalt}</ul>` : '';
   const lmZeile = z => { const c = Object.keys(z.bls)[0]; const sm = startMenge(z); const fl = istFluessig(z); const zust = zustandText(z);
-    return `<li><span class="tz-name"><b>${esc(z.name)}</b>${zust ? ` <span class="chip">${esc(zust)}</span>` : ''}${z.wert_hinweis ? ' <span class="chip warn">Näherung</span>' : ''}<br><span class="leise klein">allgemeiner Wert (${/^USDA-/.test(c) ? 'USDA' : 'BLS'}) · ${zahlDE(z.bls[c].werte.kcal)} kcal/100 g${fl ? (z.dichte ? ` · ${zahlDE(z.dichte, 2)} g/ml` : ' · ml ≈ g (Näherung)') : ''}${z.wert_hinweis ? `<br>${esc(z.wert_hinweis)}` : ''}</span></span>
+    return `<li><span class="tz-name"><b>${esc(z.name)}</b>${zust ? ` <span class="chip">${esc(zust)}</span>` : ''}${z.wert_hinweis ? ' <span class="chip warn">Näherung</span>' : ''}<br><span class="leise klein">allgemeiner Wert (${/^USDA-/.test(c) ? 'USDA' : 'BLS'}) · ${zahlDE(z.bls[c].werte.kcal)} kcal/100 g${fl ? (z.dichte ? ` · ${zahlDE(z.dichte, 2)} g/ml` : ' · ml ≈ g (Näherung)') : ''}${z.wert_hinweis ? `<br>${esc(z.wert_hinweis)}` : ''}</span>${typeof lmMengenChips === 'function' ? lmMengenChips(z) : ''}</span>
       <span class="tz-aktion"><label class="feld menge-feld"><span class="sr-only">Menge ${esc(z.name)}</span><input type="number" min="1" value="${sm.m}" data-gramm="${esc(z.id)}" inputmode="decimal"></label>${fl ? `<select data-einheit="${esc(z.id)}" aria-label="Einheit"><option value="ml" ${sm.e === 'ml' ? 'selected' : ''}>ml</option><option value="g" ${sm.e === 'g' ? 'selected' : ''}>g</option></select>` : '<span class="einh">g</span>'}
       <button class="haupt klein" data-a="tb-lm" data-v="${esc(z.id)}">${ico('plus', 'klein')} Eintragen</button><button class="klein" data-a="tb-korb-add" data-t="lm" data-v="${esc(z.id)}">+ Liste</button>${standardKnopf('lm', z.id)}<button class="klein still" data-a="preis-dlg" data-t="lm" data-v="${esc(z.id)}">€ Preis</button></span></li>`; };
   const egZeile = l => `<li><span class="tz-name"><b>${esc(l.name)}</b>${l.marke ? ' · ' + esc(l.marke) : ''}<br><span class="leise klein">eigenes Produkt · ${l.naehr.kcal != null ? zahlDE(l.naehr.kcal) + ' kcal/100 ' + (l.bezug === '100ml' ? 'ml' : 'g') : 'kcal unbekannt'}</span></span>
@@ -710,7 +841,8 @@ function tbTreffer() {
       <span class="tz-aktion"><label class="feld menge-feld"><span class="sr-only">Menge ${esc(p.name)}</span><input type="number" min="1" value="${esc(start)}" data-gramm="${esc(p.id)}" inputmode="decimal"></label><span class="einh">${einh}</span><button class="haupt klein" data-a="tb-marke" data-v="${esc(p.id)}">${ico('plus', 'klein')} Eintragen</button><button class="klein" data-a="tb-korb-add" data-t="marke" data-v="${esc(p.id)}">+ Liste</button>${standardKnopf('marke', p.id)}<button class="klein still" data-a="preis-dlg" data-t="marke" data-v="${esc(p.id)}">€ Preis</button></span></li>`; };
   const nurArt = a => tbArt === 'alle' || tbArt === a;
   const artChips = `<div class="chips-wrap tb-arten" role="group" aria-label="Trefferart">${[['alle', 'Alle'], ['lm', `Lebensmittel (${zt.length})`], ['marke', `Marken (${mk.length})`], ['rezept', `Rezepte (${rz.length})`], ['mz', `Mahlzeiten (${mz.length + eg.length})`]].map(([k, n]) => `<button class="filterchip" data-a="tb-art" data-v="${k}" aria-pressed="${tbArt === k}">${n}</button>`).join('')}</div>`;
-  return gerichtKarte + artChips + (nurArt('lm') ? gruppe('Lebensmittel', zt.map(lmZeile).join('')) : '') + (nurArt('marke') ? gruppe('Markenprodukte', mk.map(mkZeile).join('')) : '') + (nurArt('mz') ? gruppe('Eigene Produkte', eg.map(egZeile).join('')) + gruppe('Gespeicherte Mahlzeiten', mz.map(mzZeile).join('')) : '') + (nurArt('rezept') ? gruppe('Rezepte', rz.map(rzZeile).join('')) : '')
+  const blsZeile = z => lmZeile(z).replace('allgemeiner Wert (BLS)', 'BLS 4.0 – vollständige Datenbank');
+  return gerichtKarte + artChips + (nurArt('lm') ? gruppe('Lebensmittel', zt.map(lmZeile).join('')) + (bl.length ? gruppe('Weitere Lebensmittel (BLS 4.0)', bl.map(blsZeile).join('')) : blsHinweis) : '') + suchWege + (nurArt('marke') ? gruppe('Markenprodukte', mk.map(mkZeile).join('')) : '') + (nurArt('mz') ? gruppe('Eigene Produkte', eg.map(egZeile).join('')) + gruppe('Gespeicherte Mahlzeiten', mz.map(mzZeile).join('')) : '') + (nurArt('rezept') ? gruppe('Rezepte', rz.map(rzZeile).join('')) : '')
     + `<p class="leise klein">Startmengen sind Vorschläge – bitte anpassen. „+ Liste“ sammelt mehrere Lebensmittel (z. B. Magerquark und Haferflocken) und trägt sie gemeinsam ein; danach lässt sich die Mahlzeit speichern.</p>`;
 }
 /* Praktische Startmenge je Lebensmittelart (Eingabevorschlag, keine Datenangabe) */
@@ -741,7 +873,7 @@ function tbFormulare() {
    <p class="leise klein">Bleibt nur in deinem Profil auf diesem Gerät – nichts davon gelangt in den öffentlichen Katalog. Spätere Änderungen verändern bereits gebuchte Einträge nicht.</p><button class="haupt klein" type="submit">Speichern</button></form>`;
 }
 vTagebuch2.danach = () => {
-  const s = $('#tb-suche'); if (s) { s.addEventListener('input', () => { tbSuche = s.value; $('#tb-treffer').innerHTML = tbTreffer(); offOnlineSuche(s.value); });
+  const s = $('#tb-suche'); if (s) { s.addEventListener('input', () => { tbSuche = s.value; $('#tb-treffer').innerHTML = tbTreffer(); offOnlineSuche(s.value); const sst = $('#tb-schnell'); if (sst) { sst.hidden = !!s.value.trim(); if (!sst.hidden && !sst.innerHTML.trim() && typeof schnellStartHtml === 'function') sst.innerHTML = schnellStartHtml(tbDatum || heute()); } });
     s.addEventListener('keydown', ev => { if (ev.key === 'Enter' && offOnline.status === 'bereit') { ev.preventDefault(); offOnlineSuche(s.value, true); } }); }   // Eingabetaste = online suchen
   if (tbSuche && offOnline.q !== tbSuche.trim()) offOnlineSuche(tbSuche);
   const fr = $('#tb-frei'); if (fr) fr.addEventListener('submit', ev => { ev.preventDefault(); const n = k => fr[k].value === '' ? null : Number(fr[k].value);

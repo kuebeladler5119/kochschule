@@ -4,7 +4,7 @@
    - Die App startet immer aus dem Offline-Speicher dieser Version (schnell, offline, alle Dateien passen zusammen).
    - Eine neue Version wird im Hintergrund vollständig geladen und wartet dann. Aktiv wird sie erst,
      wenn die Seite „aktivieren“ schickt (Knopf „Jetzt aktualisieren“) oder wenn die App ganz geschlossen war. */
-const VERSION = '202612031837';
+const VERSION = '202612031919';
 const CACHE = 'kochschule-' + VERSION;
 const DATEIEN = ['./', 'index.html', 'app.css', 'ernaehrung.js', 'rezepte.js', 'tracking.js', 'training.js', 'mentality.js', 'nico.js', 'app.js', 'data/katalog.js', 'data/katalog-rezepte.js', 'data/katalog-zutaten.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.svg'];
 // Rezeptfotos (vom Build eingetragen, nur mit Lizenznachweis). Sie werden NICHT alle vorab gespeichert, sondern beim Ansehen
@@ -54,6 +54,10 @@ self.addEventListener('fetch', e => {
     if (url.pathname.includes('/bilder/')) {   // Fotos: aus dem Bild-Speicher, sonst laden und ablegen
       const bc = await caches.open(BILD_CACHE); const t = await bc.match(req, { ignoreSearch: true }); if (t) return t;
       try { const r = await fetch(req); if (r.ok) { await bc.put(url.pathname, r.clone()); const ks = await bc.keys(); for (const k of ks.slice(0, Math.max(0, ks.length - BILD_MAX))) await bc.delete(k); } return r; } catch (err) { return Response.error(); }
+    }
+    if (url.pathname.endsWith('/data/bls-4.0.json')) {   // 2.41: BLS 4.0 erst bei der ersten Suche laden, danach offline aus eigenem Speicher (bleibt über Updates erhalten)
+      const bc = await caches.open('fitomat-bls-4.0'); const t = await bc.match(url.pathname); if (t) return t;
+      try { const r = await fetch(req); if (r.ok) await bc.put(url.pathname, r.clone()); return r; } catch (err) { return Response.error(); }
     }
     const c = await caches.open(CACHE);
     // ignoreSearch: ?profil=test und ?v= zeigen auf dieselben Dateien

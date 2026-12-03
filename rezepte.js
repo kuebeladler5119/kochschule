@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612031837 */
+/* Fitomat-Build 202612031919 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -355,7 +355,47 @@ function rezepteAktualisieren() {
     const v = std[id] != null && !originalAnsicht[id] ? arr((D.varianten || {})[id])[std[id]] : null;   // als Standard gewählte persönliche Variante
     R[id] = v ? effektivesRezept(R0[id], varianteAlsAnpassung(v)) : R0[id];
   }
+  const oel = D && D.einstellungen && D.einstellungen.oel; if (oel) for (const id in R) R[id] = oelTauschen(R[id], oel);
 }
+/* 2.41 (E): „Bevorzugtes Öl“ – Kochöle (neutral/Braten) werden 1:1 durch dein Öl ersetzt: in Rezeptansicht, Kochmodus, Einkaufsliste,
+   Kosten und Plan-Einkauf (alles liest R). Aroma-Öle (Sesam, Walnuss, Kürbiskern, Lein) und Kokosöl bleiben. Wird im Rezept frittiert,
+   bleibt das Rezept-Öl (hoch erhitzbar) – mit Hinweis. Nährwerte der getauschten Zeile werden mit den BLS-Werten des neuen Öls neu gerechnet. */
+const KOCHOELE = ['zut-rapsoel', 'zut-olivenoel', 'zut-sonnenblumenoel', 'zut-maiskeimoel', 'zut-erdnussoel', 'zut-disteloel'];
+const OEL_WAHL = [['', 'wie im Rezept'], ['zut-olivenoel', 'Olivenöl'], ['zut-rapsoel', 'Rapsöl'], ['zut-sonnenblumenoel', 'Sonnenblumenöl']];
+const OEL_CACHE = new WeakMap();
+const frittiertRezept = r => /frittieren|ausbacken|in (heißem|reichlich) (Öl|Fett)/i.test(JSON.stringify(r.schritte || r.zubereitung || ''));
+function oelTauschen(r, ziel) {
+  if (!r || !arr(r.zutaten).length || !Z[ziel]) return r;
+  const c = OEL_CACHE.get(r); if (c && c.ziel === ziel) return c.r;
+  let n = 0; const frit = frittiertRezept(r); const wz = zutatWerte100(ziel); const P = Number(r.meta.portionen) || 1;
+  const dpp = {}, dmp = {};
+  const zut = r.zutaten.map(z => {
+    if (!KOCHOELE.includes(z.zutat) || z.zutat === ziel || z._ersatz) return z;
+    if (frit) return Object.assign({}, z, { _oel_hinweis: `zum Frittieren bleibt ${z.text} (hoch erhitzbar)` });
+    n++; const wa = zutatWerte100(z.zutat); const neu = Object.assign({}, z, { zutat: ziel, zutat_name: Z[ziel].name, text: Z[ziel].name, _oel: { original: z.text } });
+    if (z.naehr_status === 'berechnet' && z.beitrag && wa && wz) {
+      const g = Number(z.gramm) || (wa.kcal > 0 && z.beitrag.kcal != null ? z.beitrag.kcal / wa.kcal * 100 : null);
+      if (g) { const b = {}; Object.keys(z.beitrag).forEach(k => { b[k] = wz[k] == null ? null : Math.round(wz[k] * g / 100 * 1000) / 1000;
+          const d = b[k] == null || z.beitrag[k] == null ? null : (b[k] - z.beitrag[k]) * (z._m || 1);
+          dpp[k] = d == null || dpp[k] === null ? null : (dpp[k] || 0) + d; dmp[k] = dpp[k]; }); neu.beitrag = b; }
+    }
+    return neu; });
+  let erg = r;
+  if (n || frit) {
+    const n0 = r.naehrwerte || {}; const pp = Object.assign({}, n0.pro_portion); const mp = JSON.parse(JSON.stringify(n0.mikro_pro_portion || {}));
+    if (n) { Object.keys(pp).forEach(k => { if (pp[k] == null || !(k in dpp)) return; pp[k] = dpp[k] == null ? null : Math.round((pp[k] + dpp[k] / P) * (k === 'salz' ? 100 : 10)) / (k === 'salz' ? 100 : 10); });
+      Object.keys(mp).forEach(k => { if (!mp[k] || mp[k].w == null || !(k in dmp)) return; mp[k] = Object.assign({}, mp[k], { w: dmp[k] == null ? null : Math.max(0, Math.round((mp[k].w + dmp[k] / P) * 1000) / 1000) }); }); }
+    erg = Object.assign({}, r, { zutaten: zut, naehrwerte: Object.assign({}, n0, { pro_portion: pp, mikro_pro_portion: mp }), oel_getauscht: n });
+  }
+  OEL_CACHE.set(r, { ziel, r: erg }); return erg;
+}
+function oelEinstellungHtml() {
+  const akt = (D.einstellungen || {}).oel || '';
+  return `<div class="karte farbwahl oel-wahl"><h2 style="margin-top:0">Bevorzugtes Öl</h2><p class="leise klein">Ersetzt Brat- und Kochöle in Rezepten, Einkaufsliste und Kosten 1:1 (gleiche Menge). Aroma-Öle wie Sesamöl bleiben. Wird im Rezept frittiert, bleibt das Rezept-Öl – dort steht ein Hinweis.</p>
+    <div class="segment" role="group" aria-label="Bevorzugtes Öl">${OEL_WAHL.map(([k, n]) => `<button type="button" data-a="oel-wahl" data-v="${k}" aria-pressed="${akt === k}">${n}</button>`).join('')}</div></div>`;
+}
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="oel-wahl"]'); if (!b) return; const v = b.dataset.v || '';
+  if (v && !KOCHOELE.includes(v)) return; aendere(v ? `Bevorzugtes Öl: ${(Z[v] || {}).name} – Rezepte und Einkauf rechnen damit` : 'Öl wieder wie im Rezept', d => { if (v) d.einstellungen.oel = v; else delete d.einstellungen.oel; }); });
 /* Mengenhinweise für Rezeptseite und Kochmodus: Zeiten, Pfannenkapazität und Würze nicht linear hochrechnen.
    f = Mengenfaktor gegenüber dem Originalrezept, p = gewählte Portionen. */
 function mengenHinweise(r, f, p) {
@@ -1070,25 +1110,30 @@ function preisGueltig(p) { if (p.angebot && p.gueltig_bis && p.gueltig_bis < heu
 // Gleiches Produkt = gleiche Zutat, gleicher Händler, gleiche Produktbezeichnung. Gerechnet wird nur der neueste Preis je Produkt; ältere bleiben als Verlauf.
 const preisSchluessel = p => [p.ref || p.zutat, String(p.haendler || '').toLowerCase(), String(p.name || '').trim().toLowerCase()].join('|');
 // Preise für eigene Produkte (ref „lm:<id>“) und Katalog-Markenprodukte (ref „prod:<id>“), z. B. Proteinmilch oder Whey – neuester gültiger je Produktname, davon der günstigste je Einheit
-function preisFuerRef(ref, einheit) { const l = preise().filter(p => p.ref === ref && (p.einheit || 'g') === einheit && preisGueltig(p).ok && preisAktuell(p) && Number(p.preis) > 0 && Number(p.packung) > 0); return l.sort((a, b) => a.preis / a.packung - b.preis / b.packung)[0] || null; }
+function preisFuerRef(ref, einheit, menge) { const l = preise().filter(p => p.ref === ref && (p.einheit || 'g') === einheit && preisGueltig(p).ok && preisAktuell(p) && Number(p.preis) > 0 && Number(p.packung) > 0); return l.sort(packSort(menge))[0] || null; }
 const preisRefName = ref => { const [art, id] = String(ref || '').split(':'); if (art === 'lm') { const l = arr(D.lebensmittel).find(x => x.id === id); return l ? [l.marke, l.name].filter(Boolean).join(' ') : id; } if (art === 'prod') { const p = arr(K.produkte).find(x => x.id === id); return p ? [p.marke, p.name].filter(Boolean).join(' ') : id; } return ''; };
 function preisAktuell(p) { if (p.ersetzt) return false; const k = preisSchluessel(p); return !preise().some(x => x !== p && !x.ersetzt && preisSchluessel(x) === k && String(x.datum) > String(p.datum)); }
-function preisFuer(zid, einheit, haendler) {
+// 2.41 (D1): mit Menge → die Packung(en) mit dem kleinsten Gesamtpreis für genau diese Menge (nicht 18 Eier für 3 Eier);
+// ohne Menge → wie bisher der günstigste Preis je Einheit
+const packGesamt = (c, menge) => Math.ceil(menge / c.packung - 1e-9) * c.preis;
+const packSort = menge => (a, b) => menge > 0 ? packGesamt(a, menge) - packGesamt(b, menge) || a.preis / a.packung - b.preis / b.packung : a.preis / a.packung - b.preis / b.packung;
+function preiseFuer(zid, einheit, haendler) {
   const passt = p => p.zutat === zid && (!haendler || haendler === 'beide' || p.haendler === haendler) && preisGueltig(p).ok && preisAktuell(p) && Number(p.preis) > 0 && Number(p.packung) > 0;
   const l = preise().filter(p => passt(p) && (p.einheit || 'g') === einheit);
-  if (l.length) return l.sort((a, b) => a.preis / a.packung - b.preis / b.packung)[0];
+  if (l.length) return l;
   // g ↔ ml nur mit hinterlegter Dichte der Zutat (g/ml); Stückpreise ohne Stückgewicht bleiben unberechnet
-  const dichte = Number((Z[zid] || {}).dichte); if (!(dichte > 0) || !/^(g|ml)$/.test(einheit)) return null;
-  const andere = einheit === 'g' ? 'ml' : 'g'; const u = preise().filter(p => passt(p) && (p.einheit || 'g') === andere).sort((a, b) => a.preis / a.packung - b.preis / b.packung)[0];
-  return u ? Object.assign({}, u, { packung: andere === 'ml' ? u.packung * dichte : u.packung / dichte, einheit, umgerechnet: `${zahlDE(u.packung)} ${andere} mit Dichte ${zahlDE(dichte, 2)} g/ml umgerechnet` }) : null;
+  const dichte = Number((Z[zid] || {}).dichte); if (!(dichte > 0) || !/^(g|ml)$/.test(einheit)) return [];
+  const andere = einheit === 'g' ? 'ml' : 'g';
+  return preise().filter(p => passt(p) && (p.einheit || 'g') === andere).map(u => Object.assign({}, u, { packung: andere === 'ml' ? u.packung * dichte : u.packung / dichte, einheit, umgerechnet: `${zahlDE(u.packung)} ${andere} mit Dichte ${zahlDE(dichte, 2)} g/ml umgerechnet` }));
 }
+function preisFuer(zid, einheit, haendler, menge) { return preiseFuer(zid, einheit, haendler).sort(packSort(menge))[0] || null; }
 function kostenRechnung(liste, haendler, vorratAbziehen) {
   const bedarf = {}; let grundvorrat = 0;
   liste.forEach(({ rezept, portionen }) => { const r = R[rezept]; if (!r) return; const f = faktor(r, portionen);
     r.zutaten.forEach(z => { if (!z.zutat || z.menge == null || !/^(g|ml)$/.test(z.einheit)) return; if (z.bedarf === 'grundvorrat') { grundvorrat++; return; } if (z.bedarf === 'optional') return; const k = z.zutat + '|' + z.einheit; bedarf[k] = (bedarf[k] || 0) + z.menge * f; }); });
   const alle = Object.entries(bedarf).map(([k, menge]) => { const [zid, einheit] = k.split('|'); let m = menge;
     if (vorratAbziehen) { const v = vorratMenge(zid); if (v.vorhanden && !v.unbekannt && vorratEinheit(zid) === einheit) m = Math.max(0, m - v.menge); }
-    const p = preisFuer(zid, einheit, haendler); const pk = p ? Math.ceil(m / p.packung - 1e-9) : null; const ausVorrat = menge - m;
+    const p = preisFuer(zid, einheit, haendler, m); const pk =p ? Math.ceil(m / p.packung - 1e-9) : null; const ausVorrat = menge - m;
     return { zid, name: (Z[zid] || {}).name || zid, einheit, menge: m, bedarf: menge, ausVorrat, vorratWert: p && ausVorrat > 0 ? ausVorrat / p.packung * p.preis : null, p, packungen: pk, kosten: p && m > 0 ? pk * p.preis : p ? 0 : null, anteil: p ? m / p.packung * p.preis : null, pfand: p && p.pfand ? pk * p.pfand : 0, alt: p ? preisGueltig(p).alt : false, rest: p && m > 0 ? pk * p.packung - m : 0 }; });
   const posten = alle.filter(x => x.menge > 0); const vorrat = alle.filter(x => x.ausVorrat > 0);
   const mit = posten.filter(x => x.p), ohne = posten.filter(x => !x.p);
