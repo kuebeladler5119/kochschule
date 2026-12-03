@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.38.0';
-const APP_BUILD = '202612030817';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.39.0';
+const APP_BUILD = '202612031659';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -297,13 +297,14 @@ function geraeteFehlen(r) {
   return arr(r.meta.geraete_noetig).filter(x => !g.includes(x));
 }
 function vorratMenge(zid) {
-  let menge = 0, unbekannt = false, vorhanden = false;
+  let menge = 0, unbekannt = false, vorhanden = false, reicht = false;
   for (const v of D.vorrat) {
     if (v.zutat !== zid) continue;
     if (v.verbrauchsdatum && tageBis(v.verbrauchsdatum) < 0) continue;
-    vorhanden = true; if (v.menge == null || v.menge === '') unbekannt = true; else menge += Number(v.menge);
+    vorhanden = true; if (v.menge == null || v.menge === '') { unbekannt = true; if (v.reicht) reicht = true; } else menge += Number(v.menge);
   }
-  return { vorhanden, menge, unbekannt };
+  // 2.39: „reicht“ = ohne Mengenangabe, aber laut dir genug da (z. B. Salz, Öl, Gewürze) – die Einkaufsliste fragt dann nicht nach
+  return { vorhanden, menge, unbekannt, reicht };
 }
 function prioritaetsZutaten() {
   const ids = new Set();
@@ -848,7 +849,8 @@ function einkaufsPosten() {
     if (p.zutat) { const v = vorratMenge(p.zutat); const ve = vorratEinheit(p.zutat);
       p.vorrat = v; p.fehlt = p.menge;
       if (v.vorhanden && !v.unbekannt && ve === p.einheit) p.fehlt = Math.max(0, p.menge - v.menge);
-      if (v.vorhanden && (v.unbekannt || ve !== p.einheit)) p.pruefen = true; }
+      if (v.vorhanden && v.reicht) p.fehlt = 0;
+      else if (v.vorhanden && (v.unbekannt || ve !== p.einheit)) p.pruefen = true; }
     else p.fehlt = p.menge;
     return p;
   });
@@ -915,7 +917,8 @@ function kaufHinweis(p, alle) {
 /* 2.38: Warengruppen zuklappbar mit Anzahl. Ganz abgehakte Gruppen klappen von selbst zu (außer man öffnet sie wieder); Zustand gilt für die Sitzung. */
 const ekZu = new Set();
 function ekGruppenHtml(liste, zeile, pre) {
-  return LADEN.map((n, ix) => { const g = liste.filter(p => (p.zutat ? ladenbereich(p.zutat) : 10) === ix); if (!g.length) return '';
+  // 2.39: abgehakte Artikel ans Gruppenende (Reihenfolge sonst unverändert)
+  return LADEN.map((n, ix) => { const g = liste.filter(p => (p.zutat ? ladenbereich(p.zutat) : 10) === ix).sort((a, b) => (D.einkauf.abgehakt[a.key] ? 1 : 0) - (D.einkauf.abgehakt[b.key] ? 1 : 0)); if (!g.length) return '';
     const erl = g.filter(p => D.einkauf.abgehakt[p.key]).length; const id = pre + ix; const zu = ekZu.has(id) || (erl === g.length && !ekZu.has('auf:' + id));
     return `<details class="ek-gruppe" data-ek-gruppe="${esc(id)}"${zu ? '' : ' open'}><summary><span class="ek-gname">${esc(n)}</span><span class="ek-anzahl">${erl ? `${erl} von ${g.length} ✓` : g.length}</span></summary><ul>${g.map(zeile).join('')}</ul></details>`; }).join('');
 }
@@ -1011,8 +1014,9 @@ function vorratZeile(v) {
   if (v.verbrauchsdatum) { const t = tageBis(v.verbrauchsdatum); marken.push(t < 0 ? '<span class="chip gefahr">Verbrauchsdatum überschritten – nicht mehr verwenden</span>' : t <= 2 ? `<span class="chip warn">verbrauchen bis ${datumDE(v.verbrauchsdatum)}</span>` : `<span class="chip">verbr. bis ${datumDE(v.verbrauchsdatum)}</span>`); }
   if (v.mhd) { const t = tageBis(v.mhd); marken.push(t < 0 ? '<span class="chip warn">MHD überschritten – prüfen</span>' : `<span class="chip">MHD ${datumDE(v.mhd)}</span>`); }
   if (v.geoeffnet) marken.push('<span class="chip warn">geöffnet</span>');
+  if (v.pruefen_hinweis) marken.push(`<span class="chip warn">${esc(v.pruefen_hinweis)}</span>`);
   if (v.prioritaet && v.prioritaet !== 'normal') marken.push(`<span class="chip akzent">${v.prioritaet === 'bald' ? 'bald verbrauchen' : 'dringend'}</span>`);
-  return `<li><span class="menge">${v.menge != null && v.menge !== '' ? zahlDE(v.menge, 1) + ' ' + esc(v.einheit) : '?'}</span><span>${esc(name)}</span><span><button class="klein" data-a="vorrat-weg" data-v="${esc(v.id)}" aria-label="${esc(name)} entfernen">✕</button></span>${marken.length ? `<span class="zus">${marken.join(' ')}</span>` : ''}</li>`;
+  return `<li><span class="menge">${v.menge != null && v.menge !== '' ? zahlDE(v.menge, 1) + ' ' + esc(v.einheit) : v.reicht ? 'genug' : '?'}</span><span>${esc(name)}</span><span><button class="klein" data-a="vorrat-weg" data-v="${esc(v.id)}" aria-label="${esc(name)} entfernen">✕</button></span>${marken.length ? `<span class="zus">${marken.join(' ')}</span>` : ''}</li>`;
 }
 vVorrat.danach = () => {
   const form = $('#vorrat-form'); if (!form) return;
@@ -1190,6 +1194,13 @@ function importiere(obj) {
     // 2.34: Preise reisen mit den Vorlagen-Codes (Zeilenformat wie Einkauf › Preise); gleiche Preise werden übersprungen
     const pAb = arr(obj.preise_zeilen).length && typeof preisAbgleich === 'function' ? preisAbgleich(arr(obj.preise_zeilen).join('\n')) : null;
     const pRein = pAb ? [...pAb.neu, ...pAb.aktualisiert.map(x => x.p), ...pAb.aelter, ...pAb.konflikt.map(x => x.p)] : [];
+    // 2.39: geplante Einträge (Essensplan) und Vorrat können mitreisen – nur ergänzen (über id), nie überschreiben; Vorrat nur für Zutaten, die noch nicht im Vorrat stehen
+    // Plan-Posten verweisen kompakt auf eine Vorlage: { id, datum, mahlzeit, vorlage, f } – die App legt daraus die Einträge an (wie „Woche füllen“)
+    const vorlageFuer = id => arr(obj.mahlzeiten).find(m => m && m.id === id) || arr(D.mahlzeiten).find(m => m.id === id);
+    const planNeu = arr(obj.plan).filter(x => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(String(x.datum)) && x.vorlage && vorlageFuer(x.vorlage) && !arr(D.tagebuch).some(y => y.plan_id === x.id));
+    const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
+    const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
+    const tageText = l => { const t = [...new Set(l.map(x => x.datum))].sort(); return t.length ? (t.length === 1 ? datumDE(t[0]) : `${datumDE(t[0])} bis ${datumDE(t[t.length - 1])}`) : ''; };
     // Personenangaben nur melden, wenn sie sich von den gespeicherten unterscheiden (Doppelscan → „nichts Neues“)
     const P_FELDER = ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'protein_gkg', 'protein_bezug'];
     const personNeu = !!pe && (P_FELDER.some(k => pe[k] != null && pe[k] !== '' && JSON.stringify(pe[k]) !== JSON.stringify(alt[k])) || (!alt.gewicht && !!pe.gewicht));
@@ -1199,6 +1210,9 @@ function importiere(obj) {
       abFest.length ? `festgelegt: ${abFest.map(([k, v]) => ((typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k) + ' – ' + ((typeof ABNEIGUNG !== 'undefined' && ABNEIGUNG[v]) || v)).join(', ')}` : '',
       mzZahl ? `${mzZahl === 'fuenf' ? '5' : '4'} Mahlzeiten am Tag (vorhandene Einträge behalten ihre Mahlzeit)` : '', wfNeu ? 'Regeln für „Woche füllen“' : '',
       pRein.length ? `${pRein.length} ${pRein.length === 1 ? 'Preis' : 'Preise'} (${[...new Set(pRein.map(p => p.haendler))].join(', ')})${pAb.gleich.length ? `, ${pAb.gleich.length} schon vorhanden` : ''}` : '',
+      planNeu.length ? `Plan: ${planNeu.length} ${planNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} ${tageText(planNeu)} eingeplant (als „geplant“ – zählen erst nach dem Bestätigen)` : '',
+      vorratNeu.length ? `Vorrat: ${vorratNeu.map(v => ((typeof Z !== 'undefined' && Z[v.zutat]) ? Z[v.zutat].name : v.zutat) + (v.menge == null || v.menge === '' ? (v.reicht ? ' (genug da)' : ' (Menge prüfen)') : ` (${zahlDE(v.menge)} ${v.einheit || 'g'})`)).join(', ')}` : '',
+      vorratDa.length ? `${vorratDa.length} Vorratsposten schon vorhanden (bleiben, wie sie sind)` : '',
       e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
     const ziel0 = !D.einstellungen.ziele || !D.einstellungen.ziele.modus || D.einstellungen.ziele.modus === 'keine';
     return { nichtsNeu: !teile.length && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} Vorrat, Tagebuch, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
@@ -1214,6 +1228,9 @@ function importiere(obj) {
       abFest.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; d.einstellungen.abneigungen[k] = v; });
       if (mzZahl) { arr(d.tagebuch).forEach(x => { if (!x.mahlzeit && typeof slotVonZeitVier === 'function') { const [h, mi] = String(x.zeit || '12:00').split(':').map(Number); x.mahlzeit = slotVonZeitVier(h * 60 + (mi || 0)); } }); d.einstellungen.mahlzeiten = mzZahl; }
       if (wfNeu) d.einstellungen.wf_regeln = JSON.parse(JSON.stringify(wfNeu));
+      planNeu.forEach(x => { d.tagebuch = d.tagebuch || []; if (d.tagebuch.some(y => y.plan_id === x.id)) return; const m = arr(d.mahlzeiten).find(y => y.id === x.vorlage) || vorlageFuer(x.vorlage); if (!m || typeof vorlageEinplanen !== 'function') return;
+        const vorher = d.tagebuch.length; vorlageEinplanen(d, m, x.datum, x.mahlzeit || null, Number(x.f) || 1); d.tagebuch.slice(vorher).forEach(e => { e.plan_id = x.id; e.quelle_plan = 'import'; }); });
+      vorratNeu.forEach(x => { d.vorrat = d.vorrat || []; if (d.vorrat.some(y => y.id === x.id || y.zutat === x.zutat)) return; const n = JSON.parse(JSON.stringify(x)); if (!n.lagerort) n.lagerort = lagerortFuer(n.zutat); if (!n.einheit) n.einheit = 'g'; n.erfasst = n.erfasst || heute(); d.vorrat.push(n); });
       if (pRein.length) { d.preise = arr(d.preise); pAb.konflikt.forEach(({ alt: a0, p }) => { const x = d.preise.find(y => y.id === a0.id); if (x) { x.ersetzt = p.id; x.ersetzt_am = heute(); } }); pRein.forEach(p => { if (!d.preise.some(y => y.id === p.id)) d.preise.push(p); }); }
       // Standardprofil: Einrichtung nicht erneut erzwingen; berechnete Ziele nur einschalten, wenn noch keine Ziele gewählt waren
       if (d.einstellungen.einrichtung == null) d.einstellungen.einrichtung = 'importiert';

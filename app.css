@@ -1197,3 +1197,47 @@ h4 { font-size: .9rem; }
 .heute-start.klein-hinweis { padding: 4px var(--s3); }
 .heute-start.klein-hinweis button { min-height: 36px; padding: 4px 12px; }
 .hb-makros-tab th, .hb-makros-tab td { padding-top: 1px; padding-bottom: 1px; }
+/* ---------- 2.39: Einkaufsliste kompakt (eine Zeile je Artikel, Details beim Antippen) ---------- */
+.ek li.ek-zeile { align-items: center; gap: 10px; padding: 0; min-height: 44px; }
+.ek li.ek-zeile > input { flex: 0 0 auto; margin: 0; width: 20px; height: 20px; }
+.ek-plan details.ek-det, .ek details.ek-det { margin: 0; flex: 1 1 auto; min-width: 0; }
+.ek-det > summary { list-style: none; cursor: pointer; padding: 10px 0; line-height: 1.35; }
+.ek-det > summary::-webkit-details-marker { display: none; }
+.ek-det > summary::marker { content: ''; }
+.ek-det .ek-n { font-weight: 600; }
+.ek-det .ek-m { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ek-det .ek-k { color: var(--leise); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.ek-det .ek-k.ek-angebot { color: var(--akzent); }
+.ek-det[open] > summary { padding-bottom: 4px; }
+.ek-det > p { margin: 0 0 10px; }
+.ek li.ek-zeile.erledigt { text-decoration: none; }
+.ek li.ek-zeile.erledigt .ek-det > summary { color: var(--leise); }
+.ek li.ek-zeile.erledigt .ek-n { text-decoration: line-through; font-weight: 500; }
+.ek-det > summary { display: block; min-height: 0; }
+.ek-det > summary::before { content: none; }
+.ek li.ek-zeile { min-height: 40px; }
+.ek-det > summary { padding: 8px 0; }
+.ek-det .ek-k { font-size: .85rem; }
+.ek-gruppe > summary { min-height: 40px; }
+/* ---------- 2.39: Preise kompakt ---------- */
+.pr-liste #preis-suche { width: 100%; margin: 0 0 var(--s2); }
+.pr-liste .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--s2); }
+.pr-ul { list-style: none; padding: 0; margin: 0; }
+.pr-zeile { border-top: 1px solid var(--linie); }
+.pr-zeile > details > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s2); row-gap: 0; align-items: baseline; padding: 7px 0; min-height: 0; }
+.pr-zeile > details > summary::before { content: none; }
+.pr-zeile .pr-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.pr-zeile .pr-w { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.pr-zeile .pr-m, .pr-zeile .pr-e { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-zeile .pr-e { text-align: right; font-variant-numeric: tabular-nums; }
+.pr-zeile .pr-alt { font-style: italic; }
+.pr-det { padding: 0 0 var(--s2); }
+.pr-det .eintraege { margin: 0; }
+.pr-import > summary, .pr-eintragen > summary { min-height: 44px; }
+.pr-zeile > details > summary { grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; padding: 9px 0; }
+.pr-zeile .pr-m { text-align: right; }
+.pr-zeile .pr-e { min-width: 4.6em; }
+@media (max-width: 359px) { .pr-zeile > details > summary { grid-template-columns: minmax(0, 1fr) auto auto; } .pr-zeile .pr-e { display: none; } }
+/* 2.39: Dino-Meter – volle Quelle nur im Kleingedruckten; nächste Mahlzeit mit Vorlagen-Überschrift */
+.dino-meter .dm-quelle { font-size: .75rem; margin: 2px 0 0; }
+.hm-text .hm-zutaten { display: block; margin: 1px 0 2px; }

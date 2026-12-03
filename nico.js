@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612030817 */
+/* Fitomat-Build 202612031659 */
 /* ===================== 2.37 „Nico-Modus“ – für Leute, die sehr wählerisch essen =====================
    Allgemeine Funktion für jeden Nutzer. Hier stehen KEINE persönlichen Daten: keine Liste fest verdrahteter Lieblingsprodukte,
    kein Alter, Gewicht oder Beruf. Die Lieblingsliste entsteht nur auf dem Gerät des Nutzers (D.einstellungen.lieblinge).
@@ -69,16 +69,33 @@ function dinoProdukt() {
    (immer mit „≈“ und „geschätzt“ gekennzeichnet). Grundlage: Händlerangabe „mind. 9 Stück“ je 400-g-Packung (Jack's Farm Hähnchen-Knusperdinos,
    Aldi-Nord-Produktseite, abgerufen 02.12.2026) → höchstens ≈ 44 g je Stück. Ist kein Dino-Produkt auf der Liste, rechnet es mit den
    Nährwerten von ja! Dino & Friends (REWE-Onlineshop, im Katalog). Wiegen („genauer machen“) ersetzt die Schätzung. */
-const REF_NUGGET = { g: 44, produkt: 'prod-ja-dino-friends-haehnchen-400g', beleg: 'Stückgewicht geschätzt: 400 g ÷ „mind. 9 Stück“ (Jack’s Farm, Aldi-Nord-Produktseite, 02.12.2026) – Obergrenze, nicht gewogen' };
+/* 2.39 (Auftrag 2.39 D): Stückgewichte nur aus Packungs-, Hersteller- oder Händlerangaben des jeweiligen Produkts („1 Stück (ca.)“-Portion).
+   Ohne eigene Angabe rechnet das Meter mit dem Mittelwert der belegten Dino-Produkte auf diesem Gerät (mind. 2, gekennzeichnet „Mittelwert, geschätzt“) –
+   eine einzelne Angabe eines anderen Produkts reicht nicht. Gibt es keinen Mittelwert, zählt das Meter in Dino-Portionen à 100 g
+   (Portion laut Packung von ja! Dino & Friends). Wiegen („genauer machen“) ersetzt jede Schätzung. */
+const REF_DINO = { produkt: 'prod-ja-dino-friends-haehnchen-400g', portion: 100 };
+function dinoBelegte() {
+  const out = []; const seen = new Set();
+  const add = (name, portionen, quelle) => { const st = arr(portionen).find(istStueck); const g = st ? Number(st.menge != null ? st.menge : st.g) : 0; if (g > 0 && !seen.has(name)) { seen.add(name); out.push({ name, g, quelle }); } };
+  arr(K.produkte).filter(p => /dino|nugget/i.test(`${p.name} ${p.variante || ''}`)).forEach(p => add(markeName(p), p.portionen, p.quelle || 'Hersteller-/Händlerangabe'));
+  arr(D.lebensmittel).filter(l => /dino|nugget/i.test(`${l.name} ${l.variante || ''}`)).forEach(l => add([l.marke, l.name].filter(Boolean).join(' '), l.portionen, l.quelle || 'Packungsangabe'));
+  return out;
+}
 function dinoNugget() {
   const d = dinoProdukt(); const ne = nicoEinst();
+  const werte = d ? d.q : (() => { const p = typeof PRODUKT === 'function' ? PRODUKT(REF_DINO.produkt) : null; return p && p.naehr ? { name: markeName(p), naehr: p.naehr } : null; })();
+  if (!werte || werte.naehr.protein == null || werte.naehr.kcal == null) return null;
+  const mk = (g, kurz, extra) => Object.assign({ g, kcal: werte.naehr.kcal * g / 100, protein: werte.naehr.protein * g / 100, kurz, einheit: 'Dino-Nuggets', eins: 'Dino', quelle: `Nährwerte: ${werte.name}` }, extra);
   if (d) { const eigenG = Number(ne.nugget_g) > 0 && (!ne.nugget_lb || ne.nugget_lb === d.l.id) ? Number(ne.nugget_g) : null;
-    const g = eigenG || (d.st && d.st.menge);
-    if (g) return { quelle: `${d.q.name}${eigenG ? ', Stückgewicht selbst gewogen' : ', Stückangabe laut Packung'}`, g, kcal: d.q.naehr.kcal * g / 100, protein: d.q.naehr.protein * g / 100, eigen: true };
-    return { quelle: `${d.q.name} (Etikettwerte) · ${REF_NUGGET.beleg}`, g: REF_NUGGET.g, kcal: d.q.naehr.kcal * REF_NUGGET.g / 100, protein: d.q.naehr.protein * REF_NUGGET.g / 100, geschaetzt: true }; }
-  const p = typeof PRODUKT === 'function' ? PRODUKT(REF_NUGGET.produkt) : null; if (!p || !p.naehr || p.naehr.protein == null || p.naehr.kcal == null) return null;
-  return { quelle: `Referenz-Nugget: ${markeName(p)} (Nährwerte REWE-Onlineshop) · ${REF_NUGGET.beleg}`, g: REF_NUGGET.g, kcal: p.naehr.kcal * REF_NUGGET.g / 100, protein: p.naehr.protein * REF_NUGGET.g / 100, geschaetzt: true, referenz: true };
+    if (eigenG) return mk(eigenG, 'selbst gewogen', { eigen: true });
+    if (d.st && d.st.menge) return mk(Number(d.st.menge), 'Packungsangabe', { eigen: true }); }
+  const bel = dinoBelegte();
+  if (bel.length >= 2) { const g = Math.round(bel.reduce((s, b) => s + b.g, 0) / bel.length);
+    return mk(g, 'Mittelwert, geschätzt', { geschaetzt: true, referenz: !d, quelle: `Nährwerte: ${werte.name}. Stückgewicht: Mittelwert der Packungsangaben von ${bel.map(b => `${b.name} (${zahlDE(b.g)} g)`).join(', ')}` }); }
+  // kein belegtes Stückgewicht: in Portionen laut Packung zählen statt ein Stückgewicht zu erfinden
+  return mk(REF_DINO.portion, 'Portion laut Packung', { geschaetzt: true, referenz: !d, portion: true, einheit: 'Dino-Portionen', eins: 'Dino-Portion', quelle: `Nährwerte: ${werte.name}. Keine Stückzahl belegt – gezählt wird in Portionen à ${REF_DINO.portion} g (Portionsangabe ja! Dino & Friends)` });
 }
+const dinoEinheit = () => { const d = dinoNugget(); return d ? d.einheit : 'Dino-Nuggets'; };
 function inNuggets(gProtein) { const d = dinoNugget(); return d && d.protein > 0 ? gProtein / d.protein : null; }
 
 // A7: Saucen, Ketchup, Mayo, Senf, Mark, Suppen-Würze sind keine Salat-Zutat (sonst landet Ketchup in „Salat mit Dressing“)
@@ -163,7 +180,7 @@ function nicoBuchen(lid, pi) {
   const l = lieblinge().find(x => x.id === lid); if (!l) return; const por = lieblingPortionen(l)[pi] || lieblingPortionen(l)[0]; const e = lieblingEintrag(l, por.g); if (!e) { toast('Für diesen Eintrag fehlen Werte – Etikett scannen'); return; }
   e.datum = tbDatum || heute(); e.portion_name = por.name; e.nico = l.id;
   const dn = inNuggets(Number(e.naehr && e.naehr.protein) || 0);
-  aendere(`${nt('eingetragen')}: ${kurzName(l)} · ${por.name}${spassAn() && dn ? ` · + ${zahlDE(dn, 1)} Dino-Nuggets Protein` : ''}`, d => { d.tagebuch.push(e); });
+  aendere(`${nt('eingetragen')}: ${kurzName(l)} · ${por.name}${spassAn() && dn ? ` · + ${zahlDE(dn, 1)} ${dinoEinheit()} Protein` : ''}`, d => { d.tagebuch.push(e); });
   nicoAufwertenZeigen(l, e);
 }
 
@@ -303,9 +320,9 @@ function nicoHeuteHtml(tag, s, sp, ziele, o) {
   if (d) { const nP = p / d.protein, nZ = zp ? zp / d.protein : null, nK = d.kcal > 0 ? k / d.kcal : null; const max = Math.min(40, Math.max(10, Math.ceil(nZ || nP)));
     const voll = Math.min(max, Math.round(nP)); const rest = nZ ? Math.max(0, Math.ceil(nZ - nP)) : null;
     meter = `<section class="karte dino-meter" aria-label="Dino-Nugget-Meter"><button type="button" class="dm-kopf" data-a="dino-rechnung" aria-expanded="${!!ne.rechnung_offen}">
-      <span class="dm-zahl">≈ ${zahlDE(nP, nP < 10 ? 1 : 0)}</span><span class="dm-text">Dino-Nuggets Protein heute${rest != null ? (rest > 0 ? ` · noch ${zahlDE(rest)} bis zum Ziel` : ' · Ziel erreicht') : ''}${nK != null ? `<br><span class="leise klein">Kalorien ≈ ${zahlDE(nK, 0)} Dino-Nuggets</span>` : ''}</span></button>
+      <span class="dm-zahl">≈ ${zahlDE(nP, nP < 10 ? 1 : 0)}</span><span class="dm-text">${d.einheit} Protein heute${rest != null ? (rest > 0 ? ` · noch ${zahlDE(rest)} bis zum Ziel` : ' · Ziel erreicht') : ''}${nK != null ? `<br><span class="leise klein">Kalorien ≈ ${zahlDE(nK, 0)} ${d.einheit}</span>` : ''}</span></button>
       <div class="dm-reihe" aria-hidden="true">${Array.from({ length: max }, (_, i) => NUGGET_MINI(i < voll)).join('')}</div>
-      ${ne.rechnung_offen ? `<p class="leise klein dm-rechnung">1 Dino-Nugget ≈ ${zahlDE(d.g, 0)} g mit ${zahlDE(d.protein, 1)} g Protein und ${zahlDE(d.kcal, 0)} kcal (${esc(d.quelle)}). Heute ${zahlDE(p, 1)} g Protein ÷ ${zahlDE(d.protein, 1)} g ≈ ${zahlDE(nP, 1)} Nuggets${zp ? `; Ziel ${zahlDE(zp)} g ≈ ${zahlDE(nZ, 0)} Nuggets` : ''}; ${zahlDE(k)} kcal ÷ ${zahlDE(d.kcal, 0)} kcal ≈ ${zahlDE(nK || 0, 0)} Nuggets. ${dinoProdukt() ? `<button type="button" class="klein still" data-a="dino-gewicht-neu">${d.geschaetzt ? 'genauer machen (10 Stück wiegen)' : 'Stückgewicht ändern'}</button>` : `<a href="#/lieblinge">Deine Dino-Nuggets auf die Liste setzen</a> – dann rechnet es mit deren Etikett.`}</p>` : ''}
+      ${ne.rechnung_offen ? `<p class="leise klein dm-rechnung">1 ${d.eins} ≈ ${zahlDE(d.g, 0)} g (${esc(d.kurz)}) mit ${zahlDE(d.protein, 1)} g Protein und ${zahlDE(d.kcal, 0)} kcal. Heute ${zahlDE(p, 1)} g Protein ÷ ${zahlDE(d.protein, 1)} g ≈ ${zahlDE(nP, 1)}${zp ? `; Ziel ${zahlDE(zp)} g ≈ ${zahlDE(nZ, 0)}` : ''}; ${zahlDE(k)} kcal ÷ ${zahlDE(d.kcal, 0)} kcal ≈ ${zahlDE(nK || 0, 0)}. ${dinoProdukt() ? `<button type="button" class="klein still" data-a="dino-gewicht-neu">${d.geschaetzt ? 'genauer machen (10 Stück wiegen)' : 'Stückgewicht ändern'}</button>` : `<a href="#/lieblinge">Deine Dino-Nuggets auf die Liste setzen</a> – dann rechnet es mit deren Etikett.`}</p><p class="leise dm-quelle">${esc(d.quelle)}</p>` : ''}
       ${ne.gewicht_neu && dinoProdukt() ? `<form id="dino-gewicht" class="zeile" style="margin-top:6px"><label class="feld"><span>1 Nugget von „${esc(kurztitel(dinoProdukt().q.name))}“ wiegt (10 Stück wiegen, ÷ 10)</span><input name="g" type="text" inputmode="decimal" value="${esc(ne.nugget_g || '')}" placeholder="Gramm" style="width:5em"></label><span style="align-self:end;padding-bottom:10px">g</span><button type="submit" style="align-self:end">Speichern</button></form>` : ''}</section>`; }
   // Kein Dino-Produkt und kein Referenzwert verfügbar (z. B. Katalog unvollständig): erklären, wie es geht
   if (spassAn() && !d) meter = `<section class="karte dino-meter" aria-label="Dino-Nugget-Meter">${DINO_SVG('dm-logo')}<p class="klein" style="margin:4px 0 0"><b>Dino-Nugget-Meter</b> – setz deine Dino-Nuggets auf die <a href="#/lieblinge">Lieblingsliste</a> (Fertiggerichte & TK). Dann zählt die App dein Protein in Nuggets.</p></section>`;
@@ -426,10 +443,10 @@ function ortAmWochentag(i) { const m = orteEinst().tage || {}; return m[i] || (i
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === 'nico-buchen') nicoBuchen(v, Number(b.dataset.p) || 0);
   else if (a === 'nico-salat') { const sk = salatKombi(); if (!sk) return; const pp = sk.eintraege.reduce((s, e) => s + (Number(e.naehr && e.naehr.protein) || 0), 0); const dn = inNuggets(pp);
-    aendere(`${nt('eingetragen')}: ${sk.name}${spassAn() && dn ? ` · + ${zahlDE(dn, 1)} Dino-Nuggets Protein` : ''}`, d => { sk.eintraege.forEach(e0 => { const e = JSON.parse(JSON.stringify(e0)); e.id = uid('mz'); e.datum = heute(); e.zeit = new Date().toTimeString().slice(0, 5); e.mahlzeit = neuerEintragSlot(); e.nico = 'salat'; d.tagebuch.push(e); }); });
+    aendere(`${nt('eingetragen')}: ${sk.name}${spassAn() && dn ? ` · + ${zahlDE(dn, 1)} ${dinoEinheit()} Protein` : ''}`, d => { sk.eintraege.forEach(e0 => { const e = JSON.parse(JSON.stringify(e0)); e.id = uid('mz'); e.datum = heute(); e.zeit = new Date().toTimeString().slice(0, 5); e.mahlzeit = neuerEintragSlot(); e.nico = 'salat'; d.tagebuch.push(e); }); });
     nicoAufwertenZeigen({ name: 'Salat' }); }
   else if (a === 'nico-vorlage-buchen') { const m = nicoVorlagen().find(x => x.id === v); if (!m) return; aendere(`${nt('eingetragen')}: ${m.name}`, d => { m.eintraege.forEach(e0 => { const e = JSON.parse(JSON.stringify(e0)); e.id = uid('mz'); e.datum = heute(); e.zeit = new Date().toTimeString().slice(0, 5); e.mahlzeit = neuerEintragSlot(); d.tagebuch.push(e); }); }); }
-  else if (a === 'nico-aufwerten') { const x = nicoAufwerten && nicoAufwerten.liste[Number(v)]; if (!x) return; const e = x.mk(x.g); if (!e) return; e.datum = heute(); nicoAufwerten = null; const dn = inNuggets(Number(e.naehr && e.naehr.protein) || 0); aendere(`+ ${x.text}${spassAn() && dn ? ` · + ${zahlDE(dn, 1)} Dino-Nuggets Protein` : ''}`, d => { d.tagebuch.push(e); }); }
+  else if (a === 'nico-aufwerten') { const x = nicoAufwerten && nicoAufwerten.liste[Number(v)]; if (!x) return; const e = x.mk(x.g); if (!e) return; e.datum = heute(); nicoAufwerten = null; const dn = inNuggets(Number(e.naehr && e.naehr.protein) || 0); aendere(`+ ${x.text}${spassAn() && dn ? ` · + ${zahlDE(dn, 1)} ${dinoEinheit()} Protein` : ''}`, d => { d.tagebuch.push(e); }); }
   else if (a === 'nico-aufwerten-zu') { nicoAufwerten = null; route(); }
   else if (a === 'dino-rechnung') aendere(null, d => { d.einstellungen.nico.rechnung_offen = !d.einstellungen.nico.rechnung_offen; });
   else if (a === 'nico-ergaenzen') { nicoErgaenzenOffen = !nicoErgaenzenOffen; route(); }

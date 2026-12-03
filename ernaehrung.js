@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612030817 */
+/* Fitomat-Build 202612031659 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -512,7 +512,11 @@ function planRestHtml(s, sp, ziele, tag) {
   const zk = ziele && ziele.kcal ? Number(ziele.kcal) : null, zp = ziele && ziele.protein ? Number(ziele.protein) : null;
   const gk = s.kcal + sp.kcal, gp = s.protein + sp.protein;
   // 2.38: kompakt – geplant (noch nicht bestätigt) und Tagessumme mit Plan gegen das Ziel
-  return `<div class="plan-rest"><p class="klein" style="margin:0"><b>Geplant:</b> ${zahlDE(sp.kcal)} kcal · ${zahlDE(sp.protein)} g Protein – unbestätigt · mit Plan <b>${zahlDE(gk)}${zk ? ' / ' + zahlDE(zk) : ''} kcal</b> · <b>${zahlDE(gp)}${zp ? ' / ' + zahlDE(zp) : ''} g</b>${zp && gp < zp ? ` <span class="chip warn">${zahlDE(zp - gp)} g Protein fehlen im Plan</span>` : ''}</p>
+  // 2.39: eine Aussage statt doppelter Zahlen – „Geplant: … (noch nicht bestätigt) → mit Plan: Ziel erreicht“ bzw. was fehlt oder zu viel ist (±10 % kcal gelten als erreicht)
+  const teile = []; if (zk) { if (gk < zk * 0.9) teile.push(`noch ${zahlDE(zk - gk)} kcal bis zum Ziel`); else if (gk > zk * 1.1) teile.push(`${zahlDE(gk - zk)} kcal über dem Ziel`); }
+  if (zp && gp < zp) teile.push(`${zahlDE(zp - gp)} g Protein fehlen`);
+  const fazit = zk || zp ? (teile.length ? `<span class="chip warn">${teile.join(' · ')}</span>` : '<b>Ziel erreicht</b>') : (s.kcal || s.protein ? `<b>${zahlDE(gk)} kcal · ${zahlDE(gp)} g Protein</b>` : '');
+  return `<div class="plan-rest"><p class="klein" style="margin:0"><b>Geplant:</b> ${zahlDE(sp.kcal)} kcal · ${zahlDE(sp.protein)} g Protein (noch nicht bestätigt)${fazit ? ` → mit Plan: ${fazit}` : ''}</p>
     <div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="tb-tag-gegessen" data-v="${esc(tag)}" title="${sp.eintraege} ${sp.eintraege === 1 ? 'Eintrag' : 'Einträge'}">${ico('haken', 'klein')} Alles Geplante als gegessen bestätigen</button></div></div>`;
 }
 /* Wochenübersicht: heute + 6 Tage. Vergangenes/heute = gegessen (+ Rest-Plan), Zukunft = Plan */

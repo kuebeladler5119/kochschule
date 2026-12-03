@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612030817 */
+/* Fitomat-Build 202612031659 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -191,7 +191,7 @@ function planEinkauf(n = ekPlanTage) {
     if (p.grundvorrat && !p.notwendigFest) p.bedarf = 'grundvorrat';
     p.fehlt = p.menge;
     if (p.zutat) { const v = vorratMenge(p.zutat); p.vorrat = v;
-      if (v.vorhanden && !v.unbekannt && vorratEinheit(p.zutat) === p.einheit) p.fehlt = Math.max(0, p.menge - v.menge); else if (v.vorhanden) p.pruefen = true; }
+      if (v.vorhanden && !v.unbekannt && vorratEinheit(p.zutat) === p.einheit) p.fehlt = Math.max(0, p.menge - v.menge); else if (v.vorhanden && v.reicht) p.fehlt = 0; else if (v.vorhanden) p.pruefen = true; }
     p.preis = planPreis(p);
     if (p.preis) { const pr = p.preis; p.packungen = p.fehlt > 0 ? Math.ceil(p.fehlt / pr.packung - 1e-9) : 0; p.kosten = p.packungen * pr.preis; p.verbraucht = p.menge / pr.packung * pr.preis; p.rest = p.packungen * pr.packung - p.fehlt; }
     return p;
@@ -218,16 +218,25 @@ function planPreis(p, nurHaendler) {
   x.tage = x.datum ? Math.max(0, -tageBis(x.datum)) : null; x.alt = x.tage == null || x.tage > PREIS_ALT_TAGE; return x;
 }
 const eur = x => x.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+// Packungsgröße kurz: 2000 g → 2 kg, 1000 ml → 1 l, 500 g → 500 g
+const kurzMenge = (m, e) => (e === 'g' || e === 'ml') && m >= 1000 ? zahlDE(m / 1000, 2) + (e === 'g' ? ' kg' : ' l') : e === 'stk' ? zahlDE(m) + ' Stück' : zahlDE(m) + ' ' + e;
 function planEinkaufHtml() {
   const e = planEinkauf(); const geplantIrgendwann = D.tagebuch.some(x => x.geplant && x.datum >= heute());
   const chips = `<div class="chips-wrap" role="group" aria-label="Zeitraum">${[3, 7, 14].map(t => `<button class="filterchip klein" data-a="ek-plan-tage" data-v="${t}" aria-pressed="${ekPlanTage === t}">${t === 7 ? 'nächste 7 Tage' : t + ' Tage'}</button>`).join('')}</div>`;
   if (!e.eintraege) return `<section class="karte ek ek-plan"><h2 style="margin-top:0">Einkaufsliste aus deinem Plan</h2>${chips}<p class="leise klein">${geplantIrgendwann ? `In den nächsten ${e.n} Tagen ist nichts geplant.` : 'Noch nichts geplant.'} Plane Essen unter <a href="#/planen">Planen</a> (Woche füllen oder einen Tag antippen) – dann entsteht hier die Einkaufsliste mit Kosten.</p></section>`;
   const offen = e.liste.filter(p => p.fehlt > 0 || p.pruefen); const da = e.liste.filter(p => !(p.fehlt > 0) && !p.pruefen);
   const kaufen = offen.filter(p => p.bedarf !== 'grundvorrat'), grund = offen.filter(p => p.bedarf === 'grundvorrat');
-  const preisZeile = p => { const pr = p.preis; if (!pr) return '<span class="leise klein"> · kein Preis</span>';
-    return `<br><span class="klein">${p.packungen > 0 ? `${p.packungen} × ${fmtMenge(pr.packung, p.einheit)} ${esc(p.einheit)}${pr.name ? ' ' + esc(pr.name) : ''} · ${eur(p.kosten)}` : `verbraucht ca. ${eur(p.verbraucht)}`}${p.rest > 0.5 ? ` · Rest ca. ${fmtMenge(p.rest, p.einheit)} ${esc(p.einheit)}` : ''} · Preis ${pr.datum ? 'vom ' + esc(datumDE(pr.datum)) : 'ohne Datum'}${pr.markt && (!pr.haendler || pr.markt.startsWith(pr.haendler)) ? ', ' + esc(pr.markt) : (pr.haendler ? ', ' + esc(pr.haendler) : '') + (pr.markt ? ' (' + esc(pr.markt) + ')' : '')}${pr.angebot ? ` <span class="chip">Angebot${pr.gueltig_bis ? ' bis ' + esc(datumDE(pr.gueltig_bis)) : ''}</span>` : ''}${pr.alt ? ' <span class="chip warn">alt</span>' : ''}${pr.umgerechnet ? ' (' + esc(pr.umgerechnet) + ')' : ''}</span>`; };
-  const zeile = p => { const k = D.einkauf.abgehakt[p.key];
-    return `<li class="${k ? 'erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><span>${esc(p.name)}<br><span class="leise klein">${esc(p.rezepte.slice(0, 4).join(', '))}${p.rezepte.length > 4 ? ' …' : ''}${p.pruefen ? ' · im Vorrat, Menge prüfen' : ''}${p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? ` · ${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon da` : ''}</span>${preisZeile(p)}</span><span class="ekmenge">${fmtMenge(p.fehlt, p.einheit)} ${esc(p.einheit)}</span></li>`; };
+  // 2.39: eine Zeile je Artikel – „☐ Name Menge · Packung · Preis“; Details (Rest, Datum, Händler, Quelle) erst beim Antippen
+  const zeile = p => { const k = D.einkauf.abgehakt[p.key]; const pr = p.preis;
+    const packName = pr && pr.name && !pr.name.toLowerCase().startsWith(String(p.name).toLowerCase()) && !String(p.name).toLowerCase().includes(pr.name.toLowerCase()) ? pr.name : '';
+    const kurz = [p.pruefen ? 'Menge prüfen' : '', pr && p.packungen > 0 ? `${p.packungen} × ${/^[\d.,]+ Stück/.test(pr.umgerechnet || '') ? pr.umgerechnet.match(/^[\d.,]+ Stück/)[0] : kurzMenge(pr.packung, p.einheit)}` : '', pr && p.packungen > 0 ? eur(p.kosten) : pr ? 'im Vorrat' : 'kein Preis'].filter(Boolean).join(' · ');
+    const det = [packName ? esc(packName) : '', (() => { const r = p.rezepte.filter(x => x.toLowerCase() !== String(p.name).toLowerCase()); return r.length ? 'für ' + esc(r.slice(0, 4).join(', ')) + (r.length > 4 ? ' …' : '') : ''; })(),
+      p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? `${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon im Vorrat` : '', p.pruefen ? 'im Vorrat, Menge unbekannt – zu Hause prüfen' : '',
+      pr && p.rest > 0.5 ? `Rest ca. ${fmtMenge(p.rest, p.einheit)} ${esc(p.einheit)} für den Vorrat` : '', pr && !p.packungen ? `verbraucht ca. ${eur(p.verbraucht)}` : '',
+      pr ? `Preis ${pr.datum ? 'vom ' + esc(datumDE(pr.datum)) : 'ohne Datum'}${pr.markt && (!pr.haendler || pr.markt.startsWith(pr.haendler)) ? ', ' + esc(pr.markt) : (pr.haendler ? ', ' + esc(pr.haendler) : '') + (pr.markt ? ' (' + esc(pr.markt) + ')' : '')}${pr.angebot ? ` <span class="chip">Angebot${pr.gueltig_bis ? ' bis ' + esc(datumDE(pr.gueltig_bis)) : ''}</span>` : ''}${pr.alt ? ' <span class="chip warn">alt</span>' : ''}${pr.umgerechnet ? ' (' + esc(pr.umgerechnet) + ')' : ''}` : 'Kein Preis hinterlegt'].filter(Boolean);
+    // Packungsgröße steht schon in der Kurzangabe – aus dem Produktnamen weglassen („Skyr Natur 500 g (ja!)“ → „Skyr Natur (ja!)“)
+    const nameKurz = String(p.name).replace(/,?\s+\d[\d.,]*\s?(g|kg|ml|l)\b(,\s*\d+\s*Stück)?(,\s*tiefgekühlt)?(?=\s*\(|$)/i, '');
+    return `<li class="ek-zeile${k ? ' erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><details class="ek-det"><summary><span class="ek-n">${esc(nameKurz)}</span> <span class="ek-m">${fmtMenge(p.menge, p.einheit)} ${esc(p.einheit)}</span><span class="ek-k${pr && pr.angebot ? ' ek-angebot' : ''}"> · ${kurz}</span></summary><p class="leise klein">${det.join('<br>')}</p></details></li>`; };
   const gruppiert = l => typeof ekGruppenHtml === 'function' ? ekGruppenHtml(l, zeile, 'pl') : `<ul>${l.map(zeile).join('')}</ul>`;
   const unvoll = e.ohne.length; const mind = unvoll ? 'mind. ' : '';
   const proTag = e.tage ? e.verbraucht / e.tage : null, pro100 = e.protein > 0 ? e.verbraucht / e.protein * 100 : null;
@@ -1135,7 +1144,7 @@ document.addEventListener('submit', ev => { const f = ev.target; if (f.id !== 'w
   wfVorschlag = wocheFuellen(Object.assign({}, o, typeof nicoAn === 'function' && nicoAn() ? { vorlagen: nicoVorlagen(), shakeFest: false, shakeNurTraining: false } : {})); aendere(null, d => { d.einstellungen.woche_fuellen = o; }); });
 // Vorlage (ggf. mit Mengenfaktor) als geplante Einträge an einem Tag anlegen
 function vorlageEinplanen(d, m, tag, slot, f) {
-  m.eintraege.forEach(e => { const x = eintragKopie(e, tag, slot || m.slot || eintragSlot(e)); x.geplant = true; x.quelle_plan = 'woche-fuellen';
+  m.eintraege.forEach(e => { const x = eintragKopie(e, tag, slot || m.slot || eintragSlot(e)); x.geplant = true; x.quelle_plan = 'woche-fuellen'; if (m.name) { x.vorlage = m.id; x.vorlage_name = m.name; }
     if (f && f !== 1) { eintragSkalieren(x, f); if (x.einheit === 'Portion' || !x.einheit) x.portionen = Math.round((Number(x.portionen) || 1) * f * 100) / 100; else x.gramm = Math.round((Number(x.gramm) || 0) * f); x.menge_faktor = f; }
     d.tagebuch.push(x); });
 }
@@ -1199,7 +1208,20 @@ function heuteBilanzHtml(s, sp, ziele, o = {}) {
   }
   // eine Zeile zum Geplanten (statt „x kcal gegessen · y kcal geplant …“ doppelt zum Ring)
   return `<section class="karte heute-bilanz" aria-label="Tagesbilanz heute"><h2 class="sr-only">Bilanz</h2><div class="hb-oben">${ring}<div class="hb-rechts"><p class="hb-rest">${rest}</p>${prot}</div></div>
-    <p class="klein hb-plan${sp.eintraege ? '' : ' ohne'}">${sp.eintraege ? `<b>Geplant:</b> ${zahlDE(sp.kcal)} kcal · ${zahlDE(sp.protein)} g Protein – unbestätigt` : 'Nichts mehr geplant'}</p></section>`;
+    <p class="klein hb-plan${sp.eintraege ? '' : ' ohne'}">${sp.eintraege ? `<b>Geplant:</b> ${zahlDE(sp.kcal)} kcal · ${zahlDE(sp.protein)} g Protein (noch nicht bestätigt)` : 'Nichts mehr geplant'}</p></section>`;
+}
+/* 2.39: Überschrift einer geplanten Mahlzeit – Name der Vorlage (gespeichert ab 2.39, sonst über die Zutaten erkannt), Zutaten klein darunter.
+   „roh“ steht nicht in Überschriften und Zutatennamen („Hähnchenbrust, roh“ → „Hähnchenbrust“, „(roh gewogen)“ entfällt). */
+const ohneRoh = t => String(t || '').replace(/\s*\(roh gewogen\)/gi, '').replace(/,\s*roh\b/gi, '').trim();
+function mahlzeitKopfHtml(liste) {
+  const namen = []; const rest = new Set(liste);
+  liste.forEach(e => { if (e.vorlage_name) { if (!namen.includes(e.vorlage_name)) namen.push(e.vorlage_name); rest.delete(e); } });
+  if (rest.size > 1) arr(D.mahlzeiten).forEach(m => { const t = arr(m.eintraege).map(x => x.titel); const treffer = [...rest].filter(e => t.includes(e.titel));
+    if (t.length > 1 && treffer.length >= t.length && t.every(x => treffer.some(e => e.titel === x))) { namen.push(m.name); t.forEach(x => { const e = [...rest].find(y => y.titel === x); if (e) rest.delete(e); }); } });
+  const zut = liste.map(e => ohneRoh(kurztitel(e.titel)));
+  if (!namen.length) return `<b>${zut.slice(0, 3).map(esc).join(', ')}${zut.length > 3 ? ` und ${zut.length - 3} weitere` : ''}</b>`;
+  const kopf = [...namen.map(ohneRoh), ...[...rest].map(e => ohneRoh(kurztitel(e.titel)))];
+  return `<b>${kopf.map(esc).join(' + ')}</b><span class="leise klein hm-zutaten">${zut.map(esc).join(' · ')}</span>`;
 }
 function naechsteMahlzeitHtml(tag) {
   const alle = D.tagebuch.filter(e => e.datum === tag && e.geplant);
@@ -1213,7 +1235,7 @@ function naechsteMahlzeitHtml(tag) {
   const k = slots.find(x => reihe.indexOf(x) >= reihe.indexOf(jetztSlot)) || slots[0];
   const liste = plan.filter(e => eintragSlot(e) === k); const kc = liste.reduce((a, e) => a + (Number(e.naehr && e.naehr.kcal) || 0), 0), pr = liste.reduce((a, e) => a + (Number(e.naehr && e.naehr.protein) || 0), 0);
   return `<section class="karte heute-mahlzeit" aria-label="Nächste Mahlzeit"><p class="hm-kopf">Nächste Mahlzeit · ${esc(SLOT_NAME[k])}</p>
-    <div class="hm-zeile"><div class="hm-text"><b>${liste.slice(0, 3).map(e => esc(kurztitel(e.titel))).join(', ')}${liste.length > 3 ? ` und ${liste.length - 3} weitere` : ''}</b><span class="leise klein">${zahlDE(kc)} kcal · ${zahlDE(pr)} g Protein · geplant</span></div>
+    <div class="hm-zeile"><div class="hm-text">${mahlzeitKopfHtml(liste)}<span class="leise klein">${zahlDE(kc)} kcal · ${zahlDE(pr)} g Protein · geplant</span></div>
     </div>
     <div class="knopfreihe hm-knoepfe"><button class="hm-ok" data-a="tb-slot-gegessen" data-v="${k}" aria-label="${esc(SLOT_NAME[k])} als gegessen bestätigen">${ico('haken', 'klein')} gegessen</button><a class="knopf" href="#/tagebuch">ändern</a></div>${offenHtml}</section>`;
 }
