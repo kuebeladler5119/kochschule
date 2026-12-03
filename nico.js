@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612031805 */
+/* Fitomat-Build 202612031837 */
 /* ===================== 2.37 „Nico-Modus“ – für Leute, die sehr wählerisch essen =====================
    Allgemeine Funktion für jeden Nutzer. Hier stehen KEINE persönlichen Daten: keine Liste fest verdrahteter Lieblingsprodukte,
    kein Alter, Gewicht oder Beruf. Die Lieblingsliste entsteht nur auf dem Gerät des Nutzers (D.einstellungen.lieblinge).
@@ -54,6 +54,44 @@ function nicoKopfAnwenden() {
   if ((!an || !spassAn()) && dino) { dino.remove(); if (img) img.hidden = false; }
 }
 
+/* ---------- 2.40.2 (Auftrag 2.41 F1): Auftritt beim Ein- und Ausschalten ----------
+   An: Dino hüpft in die Mitte, stampft, Krümel fliegen, Sprechblase „RAWR!“ (Bairisch: „Servus, RAWR!“), dann fliegt er an seinen Platz im Kopf.
+   Aus: Dino winkt und verschwindet. Nur transform und opacity (Web Animations API). Antippen überspringt; bei „Bewegung reduzieren“
+   nur kurz eingeblendet ohne Sprünge. Das Overlay wird in jedem Fall nach spätestens 4,5 s entfernt (auch bei Seitenwechsel). */
+let dinoAuftrittEl = null;
+function dinoAuftritt(an) {
+  if (dinoAuftrittEl) dinoAuftrittEl.remove();
+  const ruhig = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); const bair = nicoEinst().bairisch !== false;
+  const text = an ? (bair ? 'Servus, RAWR!' : 'RAWR!') : (bair ? 'Pfiat di!' : 'Tschüss!');
+  const ov = document.createElement('div'); ov.className = 'dino-auftritt' + (ruhig ? ' ruhig' : ''); ov.setAttribute('role', 'status'); ov.setAttribute('aria-label', `Dino: ${text} – Antippen überspringt`);
+  ov.innerHTML = `<div class="da-buehne"><div class="da-dino">${DINO_SVG('da-svg')}</div><p class="da-blase">${esc(text)}</p>${an ? Array.from({ length: 10 }, (_, i) => `<i class="da-kruemel" style="background:${['#D39A3A', '#EBC06A', '#B5762A'][i % 3]}"></i>`).join('') : ''}</div>`;
+  document.body.appendChild(ov); dinoAuftrittEl = ov;
+  const logo = document.querySelector('.marke .marke-dino');
+  const ende = () => { if (ov.isConnected) ov.remove(); if (dinoAuftrittEl === ov) dinoAuftrittEl = null; if (logo) { logo.getAnimations().forEach(x => x.cancel()); logo.style.opacity = ''; } window.removeEventListener('hashchange', ende); };
+  ov.addEventListener('click', ende); window.addEventListener('hashchange', ende); setTimeout(ende, ruhig ? 1600 : 4500);
+  if (ruhig || typeof ov.animate !== 'function') return;
+  const dino = ov.querySelector('.da-dino'), blase = ov.querySelector('.da-blase'); const opt = (d, delay = 0) => ({ duration: d, delay, fill: delay ? 'forwards' : 'both', easing: 'ease-in-out' });   // verzögerte Teile erst ab ihrem Start wirksam
+  if (an) {
+    if (logo) logo.style.opacity = '0';
+    // Ziel im Kopf: Abstand vom Bildschirmmittelpunkt zum Logo
+    const r = logo ? logo.getBoundingClientRect() : null; const dx = r ? r.left + r.width / 2 - innerWidth / 2 : -innerWidth / 2 + 40, dy = r ? r.top + r.height / 2 - innerHeight / 2 : -innerHeight / 2 + 30;
+    dino.animate([{ transform: 'translate(-60vw, 30vh) scale(.6)', opacity: 0 }, { transform: 'translate(-40vw, 0) scale(.7)', opacity: 1, offset: .2 }, { transform: 'translate(-20vw, 20vh) scale(.8)', offset: .4 }, { transform: 'translate(0, -6vh) scale(1)', offset: .7 }, { transform: 'translate(0, 0) scale(1)' }], opt(1100));
+    dino.animate([{ transform: 'translate(0,0) scale(1,1)' }, { transform: 'translate(0, 6px) scale(1.18, .78)', offset: .35 }, { transform: 'translate(0,0) scale(1,1)', offset: .7 }, { transform: 'translate(0, 4px) scale(1.1, .86)', offset: .85 }, { transform: 'translate(0,0) scale(1,1)' }], Object.assign(opt(500, 1100), { composite: 'replace' }));
+    ov.querySelectorAll('.da-kruemel').forEach((k, i) => { const w = (i / 10) * Math.PI * 2; const x = Math.cos(w) * (70 + (i % 3) * 25), y = Math.sin(w) * 40 + 30;
+      k.animate([{ transform: 'translate(0, 40px) scale(.4)', opacity: 0 }, { transform: 'translate(0, 40px) scale(1)', opacity: 1, offset: .1 }, { transform: `translate(${x}px, ${y - 60}px) scale(1)`, opacity: 1, offset: .55 }, { transform: `translate(${x * 1.3}px, ${y + 40}px) scale(.6)`, opacity: 0 }], opt(900, 1200)); });
+    blase.animate([{ transform: 'translateY(8px) scale(.6)', opacity: 0 }, { transform: 'translateY(0) scale(1.08)', opacity: 1, offset: .2 }, { transform: 'scale(1)', opacity: 1, offset: .8 }, { transform: 'scale(.9)', opacity: 0 }], opt(1300, 1250));
+    dino.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(.27)`, opacity: 1 }], Object.assign(opt(700, 2600), { easing: 'cubic-bezier(.5,0,.75,0)' }));
+    if (logo) logo.animate([{ opacity: 0 }, { opacity: 1 }], opt(150, 3250));
+    ov.animate([{ opacity: 1 }, { opacity: 1, offset: .9 }, { opacity: 0 }], opt(3500)).finished.then(ende, ende);
+  } else {
+    dino.animate([{ transform: 'translateY(20px) scale(.8)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], opt(350));
+    dino.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(-12deg)', offset: .2 }, { transform: 'rotate(10deg)', offset: .45 }, { transform: 'rotate(-12deg)', offset: .7 }, { transform: 'rotate(0deg)' }], Object.assign(opt(1000, 350), { composite: 'add' }));
+    blase.animate([{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'scale(1)', offset: .25 }, { opacity: 1, transform: 'scale(1)', offset: .8 }, { opacity: 0, transform: 'scale(.9)' }], opt(1300, 350));
+    dino.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.2)', opacity: 0 }], Object.assign(opt(450, 1450), { composite: 'add' }));
+    ov.animate([{ opacity: 1 }, { opacity: 1, offset: .85 }, { opacity: 0 }], opt(2000)).finished.then(ende, ende);
+  }
+}
+
 /* ---------- Dino-Nugget-Meter: womit wird gerechnet? ----------
    Kein öffentlicher Referenzwert: Für kein Dino-Nugget-Produkt ist ein Stückgewicht von Hersteller oder Händler belegt (Stand 02.12.2026).
    Gerechnet wird mit dem Dino-Produkt der eigenen Lieblingsliste: (1) Stückangabe des Produkts („1 Stück …“), sonst
@@ -76,6 +114,8 @@ function dinoProdukt() {
    eine einzelne Angabe eines anderen Produkts reicht nicht. Gibt es keinen Mittelwert, zählt das Meter in Dino-Portionen à 100 g
    (Portion laut Packung von ja! Dino & Friends). Wiegen („genauer machen“) ersetzt jede Schätzung. */
 const REF_DINO = { produkt: 'prod-ja-dino-friends-haehnchen-400g', portion: 100 };
+// 2.40.2 (Auftrag 2.41 F2): Katalog-Mittelwert der belegten Dino-Produkte – Stückzahl laut Packungsvorderseite, kein Nährwert
+const REF_DINO_KATALOG = { g: 40, belege: [['Gut & Günstig Knusper Dinos 400 g', '„ca. 10 Stück“', 40], ['Culinea Dino-Nuggets 400 g', '„9–11 Stück“', 40]] };
 function dinoBelegte() {
   const out = []; const seen = new Set();
   const add = (name, portionen, quelle) => { const st = arr(portionen).find(istStueck); const g = st ? Number(st.menge != null ? st.menge : st.g) : 0; if (g > 0 && !seen.has(name)) { seen.add(name); out.push({ name, g, quelle }); } };
@@ -94,6 +134,8 @@ function dinoNugget() {
   const bel = dinoBelegte();
   if (bel.length >= 2) { const g = Math.round(bel.reduce((s, b) => s + b.g, 0) / bel.length);
     return mk(g, 'Mittelwert, geschätzt', { geschaetzt: true, referenz: !d, quelle: `Nährwerte: ${werte.name}. Stückgewicht: Mittelwert der Packungsangaben von ${bel.map(b => `${b.name} (${zahlDE(b.g)} g)`).join(', ')}` }); }
+  // sonst der Katalog-Mittelwert (Packungsangaben „Stück je 400 g“ zweier Dino-Produkte) – das Meter zählt weiter in Nuggets
+  if (REF_DINO_KATALOG.g > 0) return mk(REF_DINO_KATALOG.g, 'Mittelwert, geschätzt', { geschaetzt: true, referenz: !d, katalog: true, quelle: `Nährwerte: ${werte.name}. Stückgewicht: Mittelwert der Packungsangaben ${REF_DINO_KATALOG.belege.map(([n, s, g]) => `${n} ${s} (≈ ${g} g)`).join(', ')}` });
   // kein belegtes Stückgewicht: in Portionen laut Packung zählen statt ein Stückgewicht zu erfinden
   return mk(REF_DINO.portion, 'Portion laut Packung', { geschaetzt: true, referenz: !d, portion: true, einheit: 'Dino-Portionen', eins: 'Dino-Portion', quelle: `Nährwerte: ${werte.name}. Keine Stückzahl belegt – gezählt wird in Portionen à ${REF_DINO.portion} g (Portionsangabe ja! Dino & Friends)` });
 }
@@ -483,7 +525,10 @@ document.addEventListener('click', ev => { const b = ev.target.closest('[data-a]
       if (a === 'nico-neu-nein') n.abgelehnt = [...arr(n.abgelehnt), v]; else { d.einstellungen.lieblinge = arr(d.einstellungen.lieblinge); d.einstellungen.lieblinge.push(lieblingNeu(art, ref, name)); } }); }
 });
 document.addEventListener('change', ev => { const b = ev.target; const a = b.dataset && b.dataset.a;
-  if (a === 'nico-schalter') aendere(b.checked ? 'Nico-Modus an' : 'Nico-Modus aus – alles wie vorher', d => { d.einstellungen.nico = Object.assign({ bairisch: true, spass: true }, d.einstellungen.nico || {}, { an: b.checked }); if (b.checked && !d.einstellungen.nico.seit) d.einstellungen.nico.seit = heute(); });
+  if (a === 'nico-schalter') { const spassVorher = nicoAn() && spassAn();
+    aendere(b.checked ? 'Nico-Modus an' : 'Nico-Modus aus – alles wie vorher', d => { d.einstellungen.nico = Object.assign({ bairisch: true, spass: true }, d.einstellungen.nico || {}, { an: b.checked }); if (b.checked && !d.einstellungen.nico.seit) d.einstellungen.nico.seit = heute(); });
+    // F1: Auftritt nach dem Neuzeichnen (Logo im Kopf steht dann schon an seinem Platz)
+    if (b.checked ? spassAn() : spassVorher) setTimeout(() => dinoAuftritt(b.checked), 60); }
   else if (a === 'nico-spass') aendere(null, d => { d.einstellungen.nico.spass = b.checked; });
   else if (a === 'nico-bairisch') aendere(null, d => { d.einstellungen.nico.bairisch = b.checked; });
   else if (a === 'nico-kalt') aendere(b.checked ? 'Keine kalten Gerichte: mittags und abends nur Warmes' : 'Kalte Gerichte wieder erlaubt', d => { d.einstellungen.nico.keine_kalten = b.checked; });

@@ -1244,3 +1244,11 @@ h4 { font-size: .9rem; }
 /* 2.40: Nico-Modus – „Trinken & Naschen“ als eigene Knopfreihe */
 .nico-naschen .nn-kopf { grid-column: 1 / -1; flex-basis: 100%; font-size: 1rem; margin: 8px 0 0; }
 .nico-naschen .nk .nk-was.leise { font-size: .78rem; }
+/* 2.40.2: Dino-Auftritt beim Ein-/Ausschalten des Nico-Modus (nur transform/opacity) */
+.dino-auftritt { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; cursor: pointer; pointer-events: auto; }
+.dino-auftritt .da-buehne { position: relative; display: flex; flex-direction: column; align-items: center; }
+.dino-auftritt .da-dino { width: 150px; height: 125px; will-change: transform, opacity; }
+.dino-auftritt .da-svg { width: 100%; height: 100%; }
+.dino-auftritt .da-blase { position: absolute; bottom: 118px; left: 50%; margin: 0 0 0 -10px; white-space: nowrap; background: var(--flaeche); color: var(--tinte); padding: 8px 14px; border-radius: 16px; font-weight: 800; font-size: 1.2rem; box-shadow: var(--schatten); opacity: 0; transform-origin: 0 100%; }
+.dino-auftritt .da-kruemel { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 2px; opacity: 0; }
+.dino-auftritt.ruhig .da-blase { opacity: 1; }
