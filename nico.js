@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612031751 */
+/* Fitomat-Build 202612031805 */
 /* ===================== 2.37 „Nico-Modus“ – für Leute, die sehr wählerisch essen =====================
    Allgemeine Funktion für jeden Nutzer. Hier stehen KEINE persönlichen Daten: keine Liste fest verdrahteter Lieblingsprodukte,
    kein Alter, Gewicht oder Beruf. Die Lieblingsliste entsteht nur auf dem Gerät des Nutzers (D.einstellungen.lieblinge).
@@ -9,7 +9,8 @@ const nicoEinst = () => (typeof D !== 'undefined' && D && D.einstellungen && D.e
 const nicoAn = () => !!nicoEinst().an;
 const bairischAn = () => nicoAn() && nicoEinst().bairisch !== false;
 const spassAn = () => nicoAn() && nicoEinst().spass !== false;
-const lieblinge = () => arr(D.einstellungen && D.einstellungen.lieblinge);
+// 2.40.1: vor 2.40 angelegte Lieblinge (z. B. Chips als „Fertiggerichte“) gelten beim Lesen als „Naschen“ – gespeichert wird nichts um
+const lieblinge = () => arr(D.einstellungen && D.einstellungen.lieblinge).map(l => l && l.kat !== 'naschen' && l.kat !== 'getraenke' && NICO_KAT[0][2].test(l.name || '') ? Object.assign({}, l, { kat: 'naschen' }) : l);
 
 /* ---------- Texte: Hochdeutsch und Bairisch zentral an einer Stelle (leicht änderbar, nur freundlich) ---------- */
 const NICO_TEXTE = {
@@ -60,7 +61,8 @@ function nicoKopfAnwenden() {
 const istStueck = x => /st(ü|ue)ck/i.test(x.name) && !/\d+\s*st/i.test(x.name.replace(/^1\s*/, ''));
 function dinoProdukt() {
   const kand = [];
-  for (const l of lieblinge()) { if (!/dino|nugget/i.test(l.name)) continue; const q = lieblingQuelle(l); if (!q || q.naehr.protein == null || q.naehr.kcal == null) continue;
+  // 2.40.1: nur Dino-Produkte (McNuggets & Co. haben andere Stückgewichte)
+  for (const l of lieblinge()) { if (!/dino/i.test(l.name)) continue; const q = lieblingQuelle(l); if (!q || q.naehr.protein == null || q.naehr.kcal == null) continue;
     const st = q.p ? arr(q.p.portionen).find(istStueck) : q.l ? arr(q.l.portionen).find(istStueck) : null; kand.push({ l, q, st }); }
   // mit eigenem Stückgewicht: das zuletzt dafür gewählte Produkt; sonst eins mit Stückangabe; sonst das erste
   const gew = nicoEinst().nugget_lb; return kand.find(k => k.l.id === gew) || kand.find(k => k.st) || kand[0] || null;
@@ -77,8 +79,8 @@ const REF_DINO = { produkt: 'prod-ja-dino-friends-haehnchen-400g', portion: 100 
 function dinoBelegte() {
   const out = []; const seen = new Set();
   const add = (name, portionen, quelle) => { const st = arr(portionen).find(istStueck); const g = st ? Number(st.menge != null ? st.menge : st.g) : 0; if (g > 0 && !seen.has(name)) { seen.add(name); out.push({ name, g, quelle }); } };
-  arr(K.produkte).filter(p => /dino|nugget/i.test(`${p.name} ${p.variante || ''}`)).forEach(p => add(markeName(p), p.portionen, p.quelle || 'Hersteller-/Händlerangabe'));
-  arr(D.lebensmittel).filter(l => /dino|nugget/i.test(`${l.name} ${l.variante || ''}`)).forEach(l => add([l.marke, l.name].filter(Boolean).join(' '), l.portionen, l.quelle || 'Packungsangabe'));
+  arr(K.produkte).filter(p => /dino/i.test(`${p.name} ${p.variante || ''}`)).forEach(p => add(markeName(p), p.portionen, p.quelle || 'Hersteller-/Händlerangabe'));
+  arr(D.lebensmittel).filter(l => /dino/i.test(`${l.name} ${l.variante || ''}`)).forEach(l => add([l.marke, l.name].filter(Boolean).join(' '), l.portionen, l.quelle || 'Packungsangabe'));
   return out;
 }
 function dinoNugget() {
@@ -151,7 +153,7 @@ function lieblingPortionen(l) {
   const st = out.find(istStueck); if (st && !out.some(x => /^5 St/i.test(x.name))) out.unshift({ name: `5 Stück${/ca\./.test(st.name) ? ' (ca.)' : ''}`, g: Math.round(st.g * 5) });
   if (!out.length) out.push({ name: `${zahlDE(l.portion_g || 100)} ${l.einheit === 'ml' ? 'ml' : 'g'}`, g: Number(l.portion_g) || 100, standard: !l.portion_g });
   // A8: Dino-Nuggets in Stück denken – „6 Dinos“, „100 g (≈ 2–3 Dinos)“, ½ Packung als zweite Standardportion, ganze Packung als Option
-  if (/dino|nugget/i.test(l.name)) {
+  if (/dino/i.test(l.name)) {   // 2.40.1: Dino-Stückportionen nur bei Dino-Produkten (McNuggets behalten ihre eigenen Portionen)
     const ne = nicoEinst(); const sg = st ? st.g : (Number(ne.nugget_g) > 0 && ne.nugget_lb === l.id ? Number(ne.nugget_g) : null);
     const pack = q.p ? Number(q.p.packung) : q.l ? Number(q.l.packung) : 0; const anz = g => { if (!sg) return ''; const n = g / sg; const a = Math.floor(n), b = Math.ceil(n); return ` (≈ ${a === b ? a : a + '–' + b} Dinos)`; };
     const neu = []; if (sg) neu.push({ name: `6 Dinos${st && /ca\./.test(st.name) ? ' (ca.)' : ''}`, g: Math.round(sg * 6) });
