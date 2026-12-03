@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612031659 */
+/* Fitomat-Build 202612031751 */
 /* ===================== 2.37 „Nico-Modus“ – für Leute, die sehr wählerisch essen =====================
    Allgemeine Funktion für jeden Nutzer. Hier stehen KEINE persönlichen Daten: keine Liste fest verdrahteter Lieblingsprodukte,
    kein Alter, Gewicht oder Beruf. Die Lieblingsliste entsteht nur auf dem Gerät des Nutzers (D.einstellungen.lieblinge).
@@ -102,6 +102,8 @@ function inNuggets(gProtein) { const d = dinoNugget(); return d && d.protein > 0
 const SAUCE_RE = /ketchup|sauce|so(ß|ss)e|mayo|remoulade|senf|tomatenmark|pesto|salsa|ajvar|dip\b|br(ü|ue)he|w(ü|ue)rze/i;
 /* ---------- Kategorien der Auswahl-Liste (allgemeine Suchwörter, keine persönlichen Produkte) ---------- */
 const NICO_KAT = [
+  // 2.40: Naschen & Knabbern zuerst (sonst landen Erdnussflips bei „Brot & Aufstrich“ und Bueno bei „Milchprodukte“)
+  ['naschen', 'Naschen & Knabbern', /chips|flips|bueno|riegel|gummib|bonbon|haribo|praline|kinder (?!milch)|schokolade|schokoriegel|keks|cookie|popcorn|salzstang|nachos/i, ['suesses', 'snack', 'riegel']],
   ['fertig', 'Fertiggerichte & TK', /pizza|nugget|dino|strips|stripes|schnitzel|pommes|lasagne|fischst(ä|ae)bchen|frikadelle|burger|wrap|fertig|tiefk(ü|ue)hl/i, ['fertiggericht', 'tiefkuehl']],
   ['nudeln', 'Nudeln & Suppen', /nudel|spaghetti|penne|suppe|ramen|tortellini|maultasche|eintopf|spätzle|spaetzle/i, ['nudeln', 'suppe']],
   ['brot', 'Brot & Aufstrich', /brot|br(ö|oe)tchen|toast|semmel|brezel|aufstrich|nuss-nougat|marmelade|erdnuss|butter/i, ['brot', 'aufstrich']],
@@ -238,7 +240,13 @@ function vorlagePasstOrt(m, tag) {
 }
 
 /* ---------- Vorlagen aus der Lieblingsliste (für „Woche füllen“ im Modus; nicht gespeichert, nur berechnet) ---------- */
-const NICO_SLOTS = { fertig: ['mittag', 'abend'], nudeln: ['mittag', 'abend'], fleisch: ['mittag', 'abend'], salat: ['mittag', 'abend'], brot: ['fruehstueck', 'vormittag', 'nachmittag', 'snack'], milch: ['fruehstueck', 'vormittag', 'nachmittag', 'snack'], obst: ['vormittag', 'nachmittag', 'snack'], getraenke: ['fruehstueck', 'vormittag', 'nachmittag', 'snack'] };
+/* 2.40: Merkmal „kalt“ – Salat, Brot/Aufschnitt, Milchprodukte, Obst, Getränke und Naschzeug gelten als kalt; Fertiggerichte, Nudeln/Suppen, Fleisch als warm.
+   Im Eintrag änderbar (kalt_eigen). Mit „keine kalten Gerichte“ plant „Woche füllen“ mittags und abends nur Warmes. */
+const KALT_KAT = ['salat', 'brot', 'milch', 'obst', 'getraenke', 'naschen'];
+const lbKalt = l => typeof l.kalt === 'boolean' && l.kalt_eigen ? l.kalt : (KALT_KAT.includes(l.kat) || /salat|wrap|sandwich|aufschnitt/i.test(l.name || ''));
+const keineKalten = () => !!nicoEinst().keine_kalten;
+const HAUPT_SLOTS = ['mittag', 'abend'];
+const NICO_SLOTS = { naschen: ['nachmittag', 'snack'], fertig: ['mittag', 'abend'], nudeln: ['mittag', 'abend'], fleisch: ['mittag', 'abend'], salat: ['mittag', 'abend'], brot: ['fruehstueck', 'vormittag', 'nachmittag', 'snack'], milch: ['fruehstueck', 'vormittag', 'nachmittag', 'snack'], obst: ['vormittag', 'nachmittag', 'snack'], getraenke: ['fruehstueck', 'vormittag', 'nachmittag', 'snack'] };
 // „Salat mit Dressing“: alle Salat-Zutaten der Liste mit ihrer Portion + erste Portion des Dressings (falls vorhanden)
 function salatKombi() {
   const s = lieblinge().filter(l => l.kat === 'salat' && !SAUCE_RE.test(l.name) && !werteFehlen(l)); const blatt = s.filter(l => !/dressing/i.test(l.name)); if (!blatt.length) return null;
@@ -249,22 +257,27 @@ function salatKombi() {
 function nicoVorlagen() {
   const out = [];
   // Salat-Zutaten einzeln sind keine Mahlzeit → als „Salat mit Dressing“ zusammengefasst (siehe salatKombi)
-  const sk = salatKombi(); if (sk) { const ee = sk.eintraege.map(e => Object.assign(e, { mahlzeit: 'mittag' }));
+  const sk = keineKalten() ? null : salatKombi(); if (sk) { const ee = sk.eintraege.map(e => Object.assign(e, { mahlzeit: 'mittag' }));
     const basis = { id: 'nv-salat', gruppe: 'salat', name: 'Salat mit Dressing', slot: 'mittag', slots: ['mittag', 'abend'], eintraege: ee, version: 1, nico: true, braucht: [], kuehl: sk.kuehl, mitnehmen: true, menge_fest: true };
     out.push(basis); const b = bausteinFinden('haehnchen'); if (b) { const e2 = b.mk(b.g); if (e2) { delete e2.id; delete e2.datum; delete e2.zeit; e2.mahlzeit = 'mittag'; out.push(Object.assign({}, basis, { id: 'nv-salat-auf', name: `Salat mit Dressing + ${b.text}`, eintraege: [...ee, e2], aufgewertet: true, braucht: [['heissluftfritteuse', 'backofen', 'pfanne']] })); } } }
-  lieblinge().filter(l => !werteFehlen(l) && l.kat !== 'salat' && l.kat !== 'saucen' && !SAUCE_RE.test(l.name)).forEach(l => {
-    const pors = lieblingPortionen(l); const slots = NICO_SLOTS[l.kat] || ['snack'];
+  // 2.40: Naschzeug plant „Woche füllen“ nie (nur Ein-Tipp-Knöpfe „Trinken & Naschen“)
+  lieblinge().filter(l => !werteFehlen(l) && l.kat !== 'salat' && l.kat !== 'saucen' && l.kat !== 'naschen' && !SAUCE_RE.test(l.name)).forEach(l => {
+    const pors = lieblingPortionen(l); const kalt = lbKalt(l); const slots = (NICO_SLOTS[l.kat] || ['snack']).filter(s => !(kalt && keineKalten() && HAUPT_SLOTS.includes(s))); if (!slots.length) return;
     pors.slice(0, 2).forEach((por, pi) => { const e = lieblingEintrag(l, por.g); if (!e) return;
-      // E2: ein reines Getränk unter 150 kcal ist allein keine Mahlzeit (z. B. Tomatensaft 100 ml) – nicht für „Woche füllen“
-      if ((l.kat === 'getraenke' || l.einheit === 'ml') && !(Number(e.naehr && e.naehr.kcal) >= 150)) return;
+      // E2: ein reines Getränk unter 150 kcal ist allein keine Mahlzeit (z. B. Tomatensaft 100 ml) – nicht für „Woche füllen“; 2.40: Getränke nur mit ≥ 10 g Protein (Energy-Drinks, Schorle nie)
+      if ((l.kat === 'getraenke' || l.einheit === 'ml') && (!(Number(e.naehr && e.naehr.kcal) >= 150) || !(Number(e.naehr && e.naehr.protein) >= 10))) return;
       delete e.id; delete e.datum; delete e.zeit; e.mahlzeit = slots[0]; e.portion_name = por.name;
-      const basis = { id: `nv-${l.id}-${pi}`, gruppe: l.id, name: `${kurzName(l)} · ${por.name}`, slot: slots[0], slots, eintraege: [e], version: 1, nico: true, braucht: lbBraucht(l), kuehl: lbKuehl(l), mitnehmen: true, menge_fest: true };
+      const basis = { id: `nv-${l.id}-${pi}`, gruppe: l.id, name: `${kurzName(l)} · ${por.name}`, slot: slots[0], slots, eintraege: [e], version: 1, nico: true, braucht: lbBraucht(l), kuehl: lbKuehl(l), kalt, mitnehmen: true, menge_fest: true };
       out.push(basis);
       // aufgewertete Variante (Hauptmahlzeiten): + erster passender Baustein
       if (['fertig', 'nudeln', 'salat'].includes(l.kat)) { const b = aufwertenFuer(l.name)[0]; if (b) { const e2 = b.mk(b.g); if (e2) { delete e2.id; delete e2.datum; delete e2.zeit; e2.mahlzeit = slots[0];
         out.push(Object.assign({}, basis, { id: basis.id + '-auf', name: `${basis.name} + ${b.text}`, eintraege: [e, e2], aufgewertet: true })); } } }
     });
   });
+  // 2.40: eigene Vorlagen, die für den Modus markiert sind (z. B. „Nudelsuppe aus Brühe“, „Hähnchen mit Reis“ aus einem privaten Paket)
+  arr(D.mahlzeiten).filter(m => m.nico_liste && arr(m.eintraege).length).forEach(m => { const slots = arr(m.slots).length ? m.slots : [m.slot || 'mittag'];
+    const s2 = slots.filter(s => !(m.kalt && keineKalten() && HAUPT_SLOTS.includes(s))); if (!s2.length) return;
+    out.push(Object.assign({}, m, { id: 'nv-mz-' + m.id, gruppe: 'mz-' + m.id, slot: s2[0], slots: s2, nico: true, braucht: arr(m.braucht), kuehl: !!m.kuehl, kalt: !!m.kalt, mitnehmen: m.mitnehmen !== false, menge_fest: true })); });
   return out;
 }
 
@@ -335,10 +348,15 @@ function nicoHeuteHtml(tag, s, sp, ziele, o) {
     <p class="klein nz-makros" style="margin:2px 0 0">${makroText('KH', s.kh, ziele && ziele.kh)} · ${makroText('Fett', s.fett, ziele && ziele.fett)}</p></section>`;
   // Ein-Tipp-Knöpfe: häufigste Lieblinge zuerst (letzte 30 Tage), je bis zu 2 Portionen, höchstens 10 Knöpfe
   const seit = plusTage(heute(), -30); const zaehl = {}; arr(D.tagebuch).filter(e => e.nico && e.datum >= seit).forEach(e => { zaehl[e.nico] = (zaehl[e.nico] || 0) + 1; });
-  const knoepfe = []; [...lieblinge()].sort((a, b) => (zaehl[b.id] || 0) - (zaehl[a.id] || 0)).forEach(l => { if (werteFehlen(l) || l.kat === 'salat') return; lieblingPortionen(l).slice(0, 2).forEach((por, pi) => { if (knoepfe.length < 10) knoepfe.push({ l, por, pi }); }); });
+  const knoepfe = []; [...lieblinge()].sort((a, b) => (zaehl[b.id] || 0) - (zaehl[a.id] || 0)).forEach(l => { if (werteFehlen(l) || l.kat === 'salat' || l.kat === 'naschen' || l.kat === 'getraenke') return; lieblingPortionen(l).slice(0, 2).forEach((por, pi) => { if (knoepfe.length < 10) knoepfe.push({ l, por, pi }); }); });
+  // 2.40: „Trinken & Naschen“ – eigene Reihe, ein Tipp trägt ein (zählt normal mit), ohne Bewertung; kcal und Zucker stehen auf dem Knopf
+  const naschen = []; [...lieblinge()].filter(l => !werteFehlen(l) && (l.kat === 'naschen' || l.kat === 'getraenke')).sort((a, b) => (zaehl[b.id] || 0) - (zaehl[a.id] || 0)).forEach(l => { lieblingPortionen(l).slice(0, 2).forEach((por, pi) => { if (naschen.length < 8) naschen.push({ l, por, pi }); }); });
+  const nwert = (l, g) => { const e = lieblingEintrag(l, g); const n = (e && e.naehr) || {}; return `${zahlDE(n.kcal || 0)} kcal${n.zucker != null ? ` · ${zahlDE(n.zucker, n.zucker < 10 ? 1 : 0)} g Zucker` : ''}`; };
+  const naschHtml = naschen.length ? `<section class="nico-knoepfe nico-naschen" aria-label="Trinken und Naschen"><h2 class="nn-kopf">Trinken &amp; Naschen</h2>${naschen.map(({ l, por, pi }) => `<button class="nk" data-a="nico-buchen" data-v="${esc(l.id)}" data-p="${pi}"><span class="nk-name">${esc(kurzName(l))}</span><span class="nk-was">${esc(por.name)}</span><span class="nk-was leise">${nwert(l, por.g)}</span></button>`).join('')}</section>` : '';
   const fehlen = lieblinge().filter(werteFehlen);
   const sk = salatKombi();
   const tipp = `<section class="nico-knoepfe" aria-label="Mit einem Tipp eintragen">${sk ? `<button class="nk" data-a="nico-salat"><span class="nk-name">${esc(sk.name)}</span><span class="nk-was">${esc(sk.was)}</span></button>` : ''}${knoepfe.length ? knoepfe.map(({ l, por, pi }) => `<button class="nk" data-a="nico-buchen" data-v="${esc(l.id)}" data-p="${pi}"><span class="nk-name">${esc(kurzName(l))}</span><span class="nk-was">${esc(por.name)}</span></button>`).join('') : `<p class="leise">Noch keine Lieblinge. <a href="#/lieblinge">Lieblingsliste anlegen</a></p>`}</section>
+    ${naschHtml}
     <div class="knopfreihe nico-wege"><button class="klein" data-a="scan-start">📷 Barcode scannen</button><a class="knopf klein still" href="#/lieblinge">Lieblingsliste</a><a class="knopf klein still" href="#/tagebuch">Tagebuch</a></div>
     ${fehlen.length ? `<p class="klein leise">Werte fehlen – Etikett scannen: ${esc(fehlen.map(l => l.name).join(', '))}</p>` : ''}`;
   const ort = orteAn() ? `<div class="segment nico-ort" role="group" aria-label="Wo bist du heute?">${['unterkunft', 'zuhause'].map(o => `<button type="button" data-a="ort-heute" data-v="${o}" aria-pressed="${ortAm(tag) === o}">${ORT_NAME[o]}</button>`).join('')}</div>` : '';
@@ -390,7 +408,7 @@ function vLieblinge() {
   <p class="leise">Tipp an, was du gern isst. Vorschläge, „Woche füllen“ und „Deine Gerichte“ nehmen dann nur Sachen von dieser Liste (dazu freiwilliges „Aufwerten“). Deine Liste bleibt nur auf diesem Gerät.</p>
   <div class="karte"><h2 style="margin-top:0">Deine Liste (${l.length})</h2>${l.length ? `<ul class="eintraege">${l.map(x => { const pors = lieblingPortionen(x); return `<li><span><b>${esc(kurzName(x))}</b><br><span class="leise klein">${esc(x.name)}</span>
       <br><label class="feld klein" style="display:inline-flex;gap:6px;align-items:center">Mein Name <input data-lb-kurz="${esc(x.id)}" type="text" value="${esc(x.kurz || '')}" placeholder="${esc(kurzName(Object.assign({}, x, { kurz: '' })))}" maxlength="30" style="width:11em"></label>
-      <br><span class="leise klein">${esc(NICO_KAT_NAME[x.kat] || '')} · ${esc(pors.map(p => p.name).join(' / '))}${werteFehlen(x) ? ' · <b>Werte fehlen – Etikett scannen</b>' : ''}${lbBraucht(x).length ? ' · braucht ' + esc(lbBraucht(x).map(g => g.map(y => GERAETE[y] || y).join(' oder ')).join(', ')) : ''}${lbKuehl(x) ? ' · Kühlschrank' : ''}</span>
+      <br><span class="leise klein">${esc(NICO_KAT_NAME[x.kat] || '')} · ${esc(pors.map(p => p.name).join(' / '))}${werteFehlen(x) ? ' · <b>Werte fehlen – Etikett scannen</b>' : ''}${lbBraucht(x).length ? ' · braucht ' + esc(lbBraucht(x).map(g => g.map(y => GERAETE[y] || y).join(' oder ')).join(', ')) : ''}${lbKuehl(x) ? ' · Kühlschrank' : ''}${lbKalt(x) ? ' · kalt' : ''}</span>
       ${pors.some(p => p.standard) || x.art === 'zutat' ? `<br><label class="feld klein" style="display:inline-flex;gap:6px;align-items:center">Meine Portion <input data-lb-portion="${esc(x.id)}" type="text" inputmode="decimal" value="${esc(x.portion_g || '')}" placeholder="z. B. 150" style="width:5em"> ${x.einheit === 'ml' ? 'ml' : 'g'}</label>` : ''}</span>
       <span class="tz-aktion"><button class="klein still" data-a="lb-weg" data-v="${esc(x.id)}" aria-label="${esc(x.name)} von der Liste nehmen">✕</button></span></li>`; }).join('')}</ul>` : '<p class="leise">Noch leer.</p>'}</div>
   <div class="karte"><h2 style="margin-top:0">Antippen und hinzufügen</h2>
@@ -411,7 +429,7 @@ function rezeptAusListe(r) { const zs = new Set(lieblinge().map(l => l.art === '
   const noetig = r.zutaten.filter(z => z.zutat && z.bedarf !== 'optional' && z.bedarf !== 'grundvorrat'); return noetig.length > 0 && noetig.every(z => zs.has(z.zutat)); }
 function vDeineGerichte() {
   const l = lieblinge().filter(x => !werteFehlen(x)); const auf = nicoVorlagen().filter(v => v.aufgewertet);
-  const rz = K.rezepte.filter(r => istDeutsch(r) && rezeptAusListe(r) && !rezeptPruefung(r).hart.length).slice(0, 12);
+  const rz = K.rezepte.filter(r => istDeutsch(r) && rezeptAusListe(r) && !rezeptPruefung(r).hart.length && !(keineKalten() && arr(r.meta.kategorien).includes('kalt'))).slice(0, 12);
   return `<h1>Deine Gerichte</h1><p class="leise">Nur Sachen von deiner Liste – mit einem Tipp eingetragen.</p>
   <section class="nico-knoepfe gross">${(sk => sk ? `<button class="nk" data-a="nico-salat"><span class="nk-name">${esc(sk.name)}</span><span class="nk-was">${esc(sk.was)}</span></button>` : '')(salatKombi())}${l.filter(x => x.kat !== 'salat').map(x => lieblingPortionen(x).slice(0, 2).map((por, pi) => `<button class="nk" data-a="nico-buchen" data-v="${esc(x.id)}" data-p="${pi}"><span class="nk-name">${esc(kurzName(x))}</span><span class="nk-was">${esc(por.name)}</span></button>`).join('')).join('') || `<p class="leise">Noch keine Lieblinge. <a href="#/lieblinge">Lieblingsliste anlegen</a></p>`}</section>
   ${auf.length ? `<h2>Aufgewertet</h2><ul class="eintraege">${auf.map(v => { const w = vorlageWerte(v); return `<li><span><b>${esc(v.name)}</b><br><span class="leise klein">${zahlDE(w.kcal)} kcal · ${zahlDE(w.protein)} g Protein</span></span><span class="tz-aktion"><button class="klein" data-a="nico-vorlage-buchen" data-v="${esc(v.id)}">Eintragen</button></span></li>`; }).join('')}</ul>` : ''}
@@ -428,7 +446,8 @@ function nicoEinstellungenHtml() {
     <p class="leise klein">Dann: Vorschläge und „Woche füllen“ nur aus deiner Lieblingsliste, große Ein-Tipp-Knöpfe auf „Heute“, keine Bewertungen, Kochbuch ersetzt durch „Deine Gerichte“. Abschalten jederzeit – deine Daten bleiben.</p>
     ${ne.an ? `<p><a class="knopf klein" href="#/lieblinge">Lieblingsliste bearbeiten (${lieblinge().length})</a></p>
     <label><input type="checkbox" data-a="nico-spass" ${ne.spass !== false ? 'checked' : ''}> Spaß-Elemente (Dino-Nugget-Logo, Dino-Nugget-Meter, kleine Feier)</label><br>
-    <label><input type="checkbox" data-a="nico-bairisch" ${ne.bairisch !== false ? 'checked' : ''}> Texte auf Bairisch</label>` : ''}</div>
+    <label><input type="checkbox" data-a="nico-bairisch" ${ne.bairisch !== false ? 'checked' : ''}> Texte auf Bairisch</label><br>
+    <label><input type="checkbox" data-a="nico-kalt" ${ne.keine_kalten ? 'checked' : ''}> Keine kalten Gerichte – „Woche füllen“ plant mittags und abends nur Warmes (Salat, Brot, Joghurt &amp; Co. höchstens als Snack)</label>` : ''}</div>
   <div class="karte"><h2 style="margin-top:0">Orte: Unterkunft und Zuhause</h2>
     <label><input type="checkbox" data-a="orte-schalter" ${o.an ? 'checked' : ''}> Ich bin oft woanders (z. B. Unterkunft, WG, Montage) und habe dort nur wenige Geräte</label>
     ${o.an ? `<form id="orte-form"><p class="klein" style="margin:10px 0 4px"><b>Geräte in der Unterkunft</b></p><div class="wahl">${UGER.map(g => `<label><input type="checkbox" name="ug" value="${g}" ${arr(u.geraete).includes(g) ? 'checked' : ''}><span>${esc(GERAETE[g] || g)}</span></label>`).join('')}
@@ -465,6 +484,7 @@ document.addEventListener('change', ev => { const b = ev.target; const a = b.dat
   if (a === 'nico-schalter') aendere(b.checked ? 'Nico-Modus an' : 'Nico-Modus aus – alles wie vorher', d => { d.einstellungen.nico = Object.assign({ bairisch: true, spass: true }, d.einstellungen.nico || {}, { an: b.checked }); if (b.checked && !d.einstellungen.nico.seit) d.einstellungen.nico.seit = heute(); });
   else if (a === 'nico-spass') aendere(null, d => { d.einstellungen.nico.spass = b.checked; });
   else if (a === 'nico-bairisch') aendere(null, d => { d.einstellungen.nico.bairisch = b.checked; });
+  else if (a === 'nico-kalt') aendere(b.checked ? 'Keine kalten Gerichte: mittags und abends nur Warmes' : 'Kalte Gerichte wieder erlaubt', d => { d.einstellungen.nico.keine_kalten = b.checked; });
   else if (a === 'orte-schalter') aendere(b.checked ? 'Orte an' : 'Orte aus', d => { d.einstellungen.orte = Object.assign({ unterkunft: { geraete: [], kuehlschrank: true } }, d.einstellungen.orte || {}, { an: b.checked }); });
   else if (b.dataset && b.dataset.lbKurz) { const v = String(b.value || '').trim().slice(0, 30); aendere(v ? `Name: ${v}` : 'Name zurückgesetzt', d => { const l = arr(d.einstellungen.lieblinge).find(x => x.id === b.dataset.lbKurz); if (l) { if (v) l.kurz = v; else delete l.kurz; } }, { neuZeichnen: false }); }
   else if (b.dataset && b.dataset.lbPortion) { const g = dezimal(b.value); if (!(g > 0)) return; aendere(null, d => { const l = arr(d.einstellungen.lieblinge).find(x => x.id === b.dataset.lbPortion); if (l) l.portion_g = g; }, { neuZeichnen: false }); }

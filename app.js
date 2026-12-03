@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.39.0';
-const APP_BUILD = '202612031659';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.40.0';
+const APP_BUILD = '202612031751';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -1198,6 +1198,11 @@ function importiere(obj) {
     // Plan-Posten verweisen kompakt auf eine Vorlage: { id, datum, mahlzeit, vorlage, f } – die App legt daraus die Einträge an (wie „Woche füllen“)
     const vorlageFuer = id => arr(obj.mahlzeiten).find(m => m && m.id === id) || arr(D.mahlzeiten).find(m => m.id === id);
     const planNeu = arr(obj.plan).filter(x => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(String(x.datum)) && x.vorlage && vorlageFuer(x.vorlage) && !arr(D.tagebuch).some(y => y.plan_id === x.id));
+    // 2.40: Lieblingsliste (Nico-Modus), Modus-Schalter und Unterkunft – nur ergänzen bzw. nur setzen, was auf dem Gerät noch nicht festgelegt ist
+    const lbNeu = arr(e.lieblinge).filter(x => x && x.art && x.ref && !arr(D.einstellungen.lieblinge).some(y => y.art === x.art && y.ref === x.ref));
+    const neAlt = D.einstellungen.nico || {}; const nicoNeu = e.nico && typeof e.nico === 'object' ? Object.entries(e.nico).filter(([k, v]) => neAlt[k] === undefined && v !== undefined) : [];
+    const orteNeu = e.orte && typeof e.orte === 'object' && !(D.einstellungen.orte && D.einstellungen.orte.an) ? e.orte : null;
+    const planWartet = arr(obj.plan).filter(x => x && x.id && x.vorlage && !vorlageFuer(x.vorlage) && !arr(D.tagebuch).some(y => y.plan_id === x.id));
     const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
     const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
     const tageText = l => { const t = [...new Set(l.map(x => x.datum))].sort(); return t.length ? (t.length === 1 ? datumDE(t[0]) : `${datumDE(t[0])} bis ${datumDE(t[t.length - 1])}`) : ''; };
@@ -1213,9 +1218,13 @@ function importiere(obj) {
       planNeu.length ? `Plan: ${planNeu.length} ${planNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} ${tageText(planNeu)} eingeplant (als „geplant“ – zählen erst nach dem Bestätigen)` : '',
       vorratNeu.length ? `Vorrat: ${vorratNeu.map(v => ((typeof Z !== 'undefined' && Z[v.zutat]) ? Z[v.zutat].name : v.zutat) + (v.menge == null || v.menge === '' ? (v.reicht ? ' (genug da)' : ' (Menge prüfen)') : ` (${zahlDE(v.menge)} ${v.einheit || 'g'})`)).join(', ')}` : '',
       vorratDa.length ? `${vorratDa.length} Vorratsposten schon vorhanden (bleiben, wie sie sind)` : '',
+      lbNeu.length ? `Lieblingsliste: ${lbNeu.length} ${lbNeu.length === 1 ? 'Sache' : 'Sachen'} (${lbNeu.slice(0, 8).map(x => x.name).join(', ')}${lbNeu.length > 8 ? ' …' : ''})` : '',
+      nicoNeu.length ? `Nico-Modus: ${nicoNeu.map(([k, v]) => ({ an: v ? 'einschalten' : 'aus', keine_kalten: v ? 'keine kalten Gerichte' : 'kalte Gerichte erlaubt', spass: v ? 'Spaß-Elemente an' : 'Spaß-Elemente aus' }[k] || k)).join(', ')}` : '',
+      orteNeu ? `Orte: Unterkunft mit ${arr((orteNeu.unterkunft || {}).geraete).map(g => (typeof GERAETE !== 'undefined' && GERAETE[g]) || g).join(', ')}${(orteNeu.unterkunft || {}).kuehlschrank === false ? '' : ', Kühlschrank'}` : '',
+      planWartet.length ? `ACHTUNG: ${planWartet.length} geplante ${planWartet.length === 1 ? 'Mahlzeit wartet' : 'Mahlzeiten warten'} auf ${planWartet.length === 1 ? 'ihre Vorlage' : 'ihre Vorlagen'} – erst die Vorlagen-Codes scannen, dann diesen Code noch einmal` : '',
       e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
     const ziel0 = !D.einstellungen.ziele || !D.einstellungen.ziele.modus || D.einstellungen.ziele.modus === 'keine';
-    return { nichtsNeu: !teile.length && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} Vorrat, Tagebuch, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
+    return { nichtsNeu: !teile.length && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} ${planNeu.length || vorratNeu.length ? 'Vorhandene Tagebuch- und Vorratseinträge' : 'Vorrat, Tagebuch'}, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
       if (rgh) d.einstellungen.rezept_geraetehinweise = Object.assign({}, d.einstellungen.rezept_geraetehinweise || {}, rgh);
       // Vorlagen und eigene Lebensmittel nur ergänzen, nie überschreiben (eigene Änderungen bleiben)
       mzNeu.forEach(m => { d.mahlzeiten = d.mahlzeiten || []; if (!d.mahlzeiten.some(x => x.id === m.id)) d.mahlzeiten.push(JSON.parse(JSON.stringify(m))); });
@@ -1228,6 +1237,9 @@ function importiere(obj) {
       abFest.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; d.einstellungen.abneigungen[k] = v; });
       if (mzZahl) { arr(d.tagebuch).forEach(x => { if (!x.mahlzeit && typeof slotVonZeitVier === 'function') { const [h, mi] = String(x.zeit || '12:00').split(':').map(Number); x.mahlzeit = slotVonZeitVier(h * 60 + (mi || 0)); } }); d.einstellungen.mahlzeiten = mzZahl; }
       if (wfNeu) d.einstellungen.wf_regeln = JSON.parse(JSON.stringify(wfNeu));
+      lbNeu.forEach(x => { d.einstellungen.lieblinge = arr(d.einstellungen.lieblinge); if (!d.einstellungen.lieblinge.some(y => y.art === x.art && y.ref === x.ref)) d.einstellungen.lieblinge.push(Object.assign({ id: 'lb-' + Math.random().toString(36).slice(2, 10), seit: heute() }, JSON.parse(JSON.stringify(x)))); });
+      if (nicoNeu.length) { d.einstellungen.nico = Object.assign({}, d.einstellungen.nico || {}); nicoNeu.forEach(([k, v]) => { if (d.einstellungen.nico[k] === undefined) d.einstellungen.nico[k] = v; }); }
+      if (orteNeu && !(d.einstellungen.orte && d.einstellungen.orte.an)) d.einstellungen.orte = Object.assign({}, d.einstellungen.orte || {}, JSON.parse(JSON.stringify(orteNeu)));
       planNeu.forEach(x => { d.tagebuch = d.tagebuch || []; if (d.tagebuch.some(y => y.plan_id === x.id)) return; const m = arr(d.mahlzeiten).find(y => y.id === x.vorlage) || vorlageFuer(x.vorlage); if (!m || typeof vorlageEinplanen !== 'function') return;
         const vorher = d.tagebuch.length; vorlageEinplanen(d, m, x.datum, x.mahlzeit || null, Number(x.f) || 1); d.tagebuch.slice(vorher).forEach(e => { e.plan_id = x.id; e.quelle_plan = 'import'; }); });
       vorratNeu.forEach(x => { d.vorrat = d.vorrat || []; if (d.vorrat.some(y => y.id === x.id || y.zutat === x.zutat)) return; const n = JSON.parse(JSON.stringify(x)); if (!n.lagerort) n.lagerort = lagerortFuer(n.zutat); if (!n.einheit) n.einheit = 'g'; n.erfasst = n.erfasst || heute(); d.vorrat.push(n); });

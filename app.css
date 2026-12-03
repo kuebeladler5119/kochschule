@@ -1241,3 +1241,6 @@ h4 { font-size: .9rem; }
 /* 2.39: Dino-Meter – volle Quelle nur im Kleingedruckten; nächste Mahlzeit mit Vorlagen-Überschrift */
 .dino-meter .dm-quelle { font-size: .75rem; margin: 2px 0 0; }
 .hm-text .hm-zutaten { display: block; margin: 1px 0 2px; }
+/* 2.40: Nico-Modus – „Trinken & Naschen“ als eigene Knopfreihe */
+.nico-naschen .nn-kopf { grid-column: 1 / -1; flex-basis: 100%; font-size: 1rem; margin: 8px 0 0; }
+.nico-naschen .nk .nk-was.leise { font-size: .78rem; }
