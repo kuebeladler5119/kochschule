@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612041023 */
+/* Fitomat-Build 202612041805 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -118,13 +118,45 @@ function sucheVorbereiten(q) { return suchNorm(q).replace(/\bone[\s-]*pot\b|\b(?
   .replace(/[^a-z0-9\s-]+/g, ' ').replace(/(^|\s)-+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim(); }
 function suchePasst(r, q) { const w = sucheVorbereiten(q).split(/\s+/).filter(Boolean); if (!w.length) return true; const t = rezeptSuchtext(r); return w.every(x => suchVarianten(x).some(v => t.includes(v))); }
 const titelTreffer = (r, q) => suchNorm(r.titel).includes(suchNorm(q).trim());
-/* Rangfolge: Titel vor ganzem Wort (z. B. Zutat „Huhn“) vor Wortanfang vor Wortteil (z. B. „Hühnerei“) */
-function suchRang(r, q) {
-  const t = rezeptSuchtext(r), ti = suchNorm([r.titel, ...arr(r.meta.auch_genannt)].join(' | '));
-  return sucheVorbereiten(q).split(/\s+/).filter(Boolean).reduce((s, w0) => s + Math.max(...suchVarianten(w0).map(w => {
-    const wort = new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)'), anfang = new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    return ti.includes(w) ? 8 : wort.test(t) ? 4 : anfang.test(t) ? 2 : t.includes(w) ? 1 : 0;
-  })), 0);
+/* 2.44.1: Relevanzstufen der Rezeptsuche (kleiner = besser; 9 = passt nicht)
+   1 Titel exakt bzw. Titel beginnt mit dem Suchwort · 2 ein Wort im Titel beginnt damit · 3 Titel enthält es bzw. anderer Name (auch_genannt) oder Synonym im Titel
+   4 Speisenart, Küche, Kategorie, Technik · 5 Zutat oder Zutaten-Synonym. Bei mehreren Wörtern zählt die schlechteste Stufe.
+   (Früher hieß das `suchRang` – derselbe Name in nico.js hat es überschrieben, deshalb standen Titeltreffer nicht vorn.) */
+const suchTeileCache = new Map();
+function rezeptSuchTeile(r) {
+  let x = suchTeileCache.get(r.id); if (x) return x;
+  const m = r.meta; const z = [];
+  r.zutaten.forEach(zz => { z.push(zz.text); const k = zz.zutat && Z[zz.zutat]; if (k) z.push(k.name, ...arr(k.aliases)); });
+  x = { ti: suchNorm(r.titel), al: suchNorm(arr(m.auch_genannt).join(' | ')),
+    me: suchNorm([BEREICH_NAME[m.bereich], ...arr(m.bereiche).map(b => BEREICH_NAME[b]), ...rezeptKuechen(r).map(k => KUECHE_NAME[k]), m.kueche, ...arr(m.kategorien), ...arr(m.techniken),
+      ...arr(m.zubereitung).map(v => ({ one_pot: 'onepot', one_pan: 'onepan', blech: 'blechgericht', reiskocher: 'reiskocher' }[v] || ''))].filter(Boolean).join(' | ')),
+    zt: suchNorm(z.filter(Boolean).join(' | ')) };
+  suchTeileCache.set(r.id, x); return x;
+}
+const SUCH_RE = new Map();
+const suchWortRe = w => { let re = SUCH_RE.get(w); if (!re) { re = new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); SUCH_RE.set(w, re); } return re; };
+function rezeptSuchStufe(r, q) {
+  const worte = sucheVorbereiten(q).split(/\s+/).filter(Boolean); if (!worte.length) return 1;
+  const s = rezeptSuchTeile(r); const ganz = worte.join(' ');
+  if (s.ti === ganz || s.ti.startsWith(ganz)) return 1;
+  let schlechteste = 1;
+  for (const w0 of worte) {
+    let st = 9;
+    if (s.ti.startsWith(w0)) st = 1; else if (suchWortRe(w0).test(s.ti)) st = 2; else if (s.ti.includes(w0)) st = 3;
+    else { const v = suchVarianten(w0);
+      if (v.some(w => s.ti.includes(w) || s.al.includes(w))) st = 3;
+      else if (v.some(w => s.me.includes(w))) st = 4;
+      else if (v.some(w => s.zt.includes(w))) st = 5; }
+    if (st > schlechteste) schlechteste = st; if (schlechteste === 9) break;
+  }
+  return schlechteste;
+}
+/* Sortierung der Rezeptsuche: Stufe, dann eigene Favoriten bzw. schon gekocht, dann kürzerer Titel */
+function rezeptSucheSortieren(liste, q, rOf = x => x) {
+  const k = typeof kb === 'function' ? kb() : { favoriten: [] }; const eigen = new Set([...arr(k.favoriten), ...arr(D.kochprotokolle).map(p => p.rezept)]);
+  const st = new Map(liste.map(x => [x, rezeptSuchStufe(rOf(x), q)]));
+  return liste.sort((a, b) => st.get(a) - st.get(b) || (eigen.has(rOf(b).id) ? 1 : 0) - (eigen.has(rOf(a).id) ? 1 : 0) || rOf(a).titel.length - rOf(b).titel.length || rOf(a).titel.localeCompare(rOf(b).titel, 'de'))
+    .map(x => (x._stufe = st.get(x), x));
 }
 
 /* ---------- Zeiten verständlich: Arbeit, Warte-/Garzeit, gesamt, Vortag ---------- */
@@ -254,7 +286,7 @@ function filterKopfHtml(f, treffer, persoenlichAus, geraeteAus) {
   const a = aktiveFilter(f);
   const persoenlich = persoenlichAus + (f.ohneGeraete ? 0 : geraeteAus);
   return `<div class="aktivfilter" role="status" aria-live="polite"><b>${treffer} ${treffer === 1 ? 'Rezept' : 'Rezepte'}</b>${a.length ? ` · ${a.map(([, t, at]) => `<button class="chip entfernen" ${at} aria-label="Filter ${esc(t)} entfernen">${esc(t)} ×</button>`).join('')} <button class="still klein" data-a="filter-reset">Alle zurücksetzen</button>` : ''}
-    ${persoenlich ? `<span class="leise klein">${a.length ? '' : ' · '}${persoenlich} weitere ausgeblendet durch <a href="#/mehr">persönliche Ausschlüsse${geraeteAus && !f.ohneGeraete ? ' oder fehlende Geräte' : ''}</a> – gelten immer zusätzlich.</span>` : ''}</div>`;
+    </div>`;   // 2.44.1: „x weitere ausgeblendet“ steht als eine leise Zeile darunter (kbErgebnisHtml, Aufklapper „warum?“)
 }
 function lockerungenHtml(f, kandidaten) {
   const a = aktiveFilter(f); if (!a.length) return '';
@@ -935,6 +967,12 @@ function persoenlichLeisteHtml(r) {
     ${inS.length ? `<p class="leise klein">In deinen Sammlungen: ${inS.map(s => `<a href="#/meinkochbuch/s-${esc(s.id)}">${esc(s.name)}</a>`).join(', ')}</p>` : ''}`;
 }
 function meinKochbuchZahlen() { const k = kb(); return { fav: k.favoriten.filter(id => R[id]).length, will: k.kochen_wollen.filter(id => R[id]).length, gekocht: new Set(arr(D.kochprotokolle).map(p => p.rezept).filter(id => R[id])).size, samml: k.sammlungen.length, zuletzt: k.zuletzt.filter(x => R[x.id]).length }; }
+// 2.44.1: dieselben Einträge als kompakte Kacheln vorn in der wischbaren Sammlungszeile (Rezeptseite)
+function meinKochbuchKachelnHtml() {
+  const z = meinKochbuchZahlen();
+  const l = [['favoriten', '♥ Favoriten', z.fav], ['kochen', 'Will ich kochen', z.will], ['gekocht', 'Schon gekocht', z.gekocht], ['sammlungen', 'Meine Sammlungen', z.samml], ['zuletzt', 'Zuletzt angesehen', z.zuletzt], ['lernen', 'Kochen lernen', -1]].filter(x => x[2]);
+  return l.map(([t, n, c]) => `<a class="sammlung eigen" href="#/meinkochbuch/${t}"><b>${esc(n)}</b><span>${c > 0 ? `${c} Rezept${c === 1 ? '' : 'e'}` : 'Grundlagen'}</span></a>`).join('');
+}
 function meinKochbuchLinksHtml() {
   const z = meinKochbuchZahlen();
   // „Kochen lernen“ immer sichtbar – auch ohne Kochbuchdaten (Neulinge)

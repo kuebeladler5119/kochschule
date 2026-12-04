@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612041023 */
+/* Fitomat-Build 202612041805 */
 /* Fitomat 2.43 – Trainings-Coach (lokal, regelbasiert, ohne KI):
    – Wochenvolumen je Muskel (bestätigt + noch geplant), Karte „Diese Woche je Muskel“
    – „Noch Zeit?“: Zusatzübung für die größte Lücke, mit Ausschlüssen und kurzer Begründung
@@ -101,6 +101,19 @@ function coachKandidaten(m, ctx, gesperrt, platt) {
   const rang = u => (letzteLeistung(u.id) ? 0 : 10) + (arr(u.geraet).some(g => ['kabel', 'maschine'].includes(g)) ? 0 : arr(u.geraet).includes('kurzhantel') ? 1 : 2) + (arr(u.muskeln_haupt).length > 1 ? 1 : 0);
   return l.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'de'));
 }
+/* 2.44.1: Startwert aus einer ähnlichen Übung im eigenen Verlauf – gleicher Hauptmuskel, gleiches Gerät, gleiches Bewegungsmuster.
+   Vorsichtig: ca. 80 % des schwersten letzten Arbeitssatzes, abgerundet auf den Gewichtsschritt; immer als „bitte prüfen“ gekennzeichnet.
+   Gibt es nichts sauber Vergleichbares, bleibt es bei „Gewicht selbst wählen“. */
+function coachStartwert(u, m) {
+  const ger = arr(u.geraet).filter(g => g !== 'koerpergewicht'); if (!ger.length || istZeit({ uebung: u.id })) return null;
+  const kand = alleUebungen().filter(x => x.id !== u.id && arr(x.muskeln_haupt).includes(m) && arr(x.geraet).some(g => ger.includes(g)) && (x.bewegungsmuster || '') === (u.bewegungsmuster || '') && !!istEinseitig(x) === !!istEinseitig(u))
+    .map(x => ({ x, l: letzteLeistung(x.id) })).filter(o => o.l && o.l.saetze.some(s => Number(s.kg) > 0 && (s.sek == null || s.sek === '')));
+  if (!kand.length) return null;
+  kand.sort((a, b) => String(b.l.datum).localeCompare(String(a.l.datum))); const o = kand[0];
+  const top = Math.max(...o.l.saetze.map(s => Number(s.kg) || 0)); const sw = Number(u.schritt_kg) || (arr(u.geraet).includes('kurzhantel') ? 2 : 2.5);
+  const kg = Math.floor(top * 0.8 / sw) * sw; if (!(kg > 0)) return null;
+  return { kg: Math.round(kg * 100) / 100, quelle: o.x.name, text: leistungKurz(o.l.saetze) };
+}
 // Sätze, die in die Zeit passen: Aufbau 1 Min. + je Satz ca. 45 s + Pause (nach dem letzten Satz keine Pause)
 function coachSaetze(u, min, gefuehl, luecke) {
   const p = pauseStandard({ uebung: u.id }); const passt = Math.floor((min * 60 - 60 + p) / (45 + p));
@@ -116,7 +129,9 @@ function coachVorschlaege(e, min, gefuehl, andere) {
   const morgenText = mo.unbekannt ? '' : mo.frei ? 'morgen frei' : `${mo.flex ? 'als Nächstes' : 'morgen'} ${mo.name}`;
   const warum = r => `${MUSKEL_NAME[r.m]} diese Woche ${volZahl(r.wert)} von ${r.z.von}–${r.z.bis} Sätzen${r.gepl ? ` (davon ${volZahl(r.gepl)} noch geplant)` : ''}; heute ${r.heute ? volZahl(r.heute) + ' direkte Sätze' : 'noch nicht belastet'}${morgenText ? '; ' + morgenText : ''}.`;
   const posten = (r, budget) => { const k = coachKandidaten(r.m, ctx, gesperrt, gefuehl === 'platt'); if (!k.length) return null; const u = k[(andere[r.m] || 0) % k.length]; const s = coachSaetze(u, budget, gefuehl, r.luecke); const l = letzteLeistung(u.id);
-    return { m: r.m, id: u.id, name: u.name, n: s.n, von: 10, bis: 15, pause: s.pause, min: s.min, alternativen: k.length, letzte: l && l.saetze.length ? 'Letztes Mal: ' + leistungKurz(l.saetze) : 'Gewicht selbst wählen, 2–3 Wdh. Reserve', warum: warum(r) }; };
+    const sv = l && l.saetze.length ? null : coachStartwert(u, r.m);
+    return { m: r.m, id: u.id, name: u.name, n: s.n, von: 10, bis: 15, pause: s.pause, min: s.min, alternativen: k.length, start_kg: sv ? sv.kg : null, start_quelle: sv ? sv.quelle : '',
+      letzte: l && l.saetze.length ? 'Letztes Mal: ' + leistungKurz(l.saetze) : sv ? `Startwert ${kgText(sv.kg)}, bitte prüfen – abgeleitet aus „${sv.quelle}“ (${sv.text}, ca. 80 %)` : 'Gewicht selbst wählen, 2–3 Wdh. Reserve', warum: warum(r) }; };
   const karten = [];
   if (gefuehl === 'frisch' && min >= 10 && offen.length >= 2) { const a = posten(offen[0], Math.floor(min / 2)), b = posten(offen[1], Math.ceil(min / 2)); if (a && b) karten.push({ teile: [a, b] }); }
   for (const r of offen) { if (karten.length >= 3) break; if (karten.some(k => k.teile.some(x => x.m === r.m))) continue; /* kein Muskel doppelt, auch nicht neben der Kombination */ const p = posten(r, min); if (p) karten.push({ teile: [p] }); }
@@ -161,7 +176,7 @@ document.addEventListener('click', ev => {
   if (a === 'tr-coach-andere') { const c = coachZ || z(); c.andere = c.andere || {}; c.andere[b.dataset.v] = (c.andere[b.dataset.v] || 0) + 1; route(); return; }
   if (a === 'tr-coach-dazu') { if (!e) return; const c = coachZ || z(); const k = arr(c.liste)[Number(b.dataset.v)]; if (!k) return; const wo = c.ort;
     aendere(`${k.teile.map(x => x.name).join(' und ')} angehängt – ${k.teile.map(x => x.n + ' Sätze').join(' + ')}`, () => { const e2 = trEinheit(); const start = e2.uebungen.length;
-      k.teile.forEach(x => e2.uebungen.push(Object.assign({ uebung: x.id, wdh_von: x.von, wdh_bis: x.bis, pause_s: x.pause, ziel_rir: '1–2', coach: true }, istEinseitig(ueb(x.id)) ? { je_seite: true } : {}, { saetze: trNeueSaetze({ aufwaerm: 0, saetze: x.n }), notiz: '', beschwerde: false })));
+      k.teile.forEach(x => e2.uebungen.push(Object.assign({ uebung: x.id, wdh_von: x.von, wdh_bis: x.bis, pause_s: x.pause, ziel_rir: '1–2', coach: true }, x.start_kg ? { start_kg: x.start_kg, start_quelle: x.start_quelle } : {}, istEinseitig(ueb(x.id)) ? { je_seite: true } : {}, { saetze: trNeueSaetze({ aufwaerm: 0, saetze: x.n }), notiz: '', beschwerde: false })));
       if (e2.fuehrung && wo === 'fuehrung') { e2.fuehrung.ui = start; e2.fuehrung.si = 0; e2.fuehrung.phase = 'satz'; e2.fuehrung.entwurf = null; } }, { neuZeichnen: false });
     coachZ = null; route(); window.scrollTo(0, 0); }
 });
@@ -206,11 +221,15 @@ function planPruefungHtml(p) {
   const t = trDaten(); const { v, liste } = planVerbesserungen(p); if (!Object.keys(v).length) return '';
   const kopie = p.verbessert ? p : planVerbessertVon(t, p); const ang = new Set(arr(kopie && kopie.verbessert_angenommen));
   const zeilen = ZIEL_MUSKELN.map(m => { const o = v[m] || { d: 0, i: 0 }; const z = volZiel(m); const wert = o.d + o.i; return { m, z, best: wert, gepl: 0, wert, luecke: Math.max(0, z.von - wert) }; }).sort((a, b) => b.luecke - a.luecke || a.wert - b.wert);
-  return `<details class="karte"${liste.length ? ' open' : ''}><summary><b>Wochensätze je Muskel</b> <span class="leise klein">${liste.length ? `${liste.length} Verbesserung${liste.length === 1 ? '' : 'en'}` : 'alles im Zielbereich'}</span></summary>
-    <ul class="vol-liste">${zeilen.map(volZeileHtml).join('')}</ul>
-    ${liste.length ? `<h3 style="margin:.8em 0 .3em">Meinen Plan verbessern</h3><ul class="eintraege">${liste.map(s => `<li><span><b>${esc(s.text)}</b><br><span class="klein">Vorschlag: ${esc(s.vorschlag)}${s.min ? ` · ca. +${s.min} Min./Woche` : ''}</span></span><span>${ang.has(s.id) ? '<span class="chip gut">übernommen</span>' : s.knopf && s.aend.length ? `<button class="klein" data-a="tr-pv-ok" data-v="${esc(p.id)}" data-s="${esc(s.id)}">${esc(s.knopf)}</button>` : ''}</span></li>`).join('')}</ul>
-      <p class="leise klein">${p.verbessert ? 'Änderungen gehen direkt in diesen Plan (Kopie des Originals); Rückgängig ist direkt danach möglich.' : `Angenommene Vorschläge landen in einer Kopie „${esc(routineKurz(p.name))} (verbessert)“ – dieser Plan bleibt unverändert.`}${kopie && kopie !== p ? ` <a href="#/training/plan/${esc(kopie.id)}">Kopie ansehen</a>` : ''}</p>` : ''}
-    <p class="leise klein">Direkte Sätze zählen voll, mitbeteiligte halb; Ziel 10–20 je Muskel und Woche ${trQuellenHtml(['schoenfeld-2017', 'pelland-2026'])}.</p></details>`;
+  // 2.44.1: zugeklappt nur die 3 größten Lücken (wie die Übersicht); „Meinen Plan verbessern“ als eigene zugeklappte Karte, je Vorschlag eine Zeile
+  const top = zeilen.filter(z => z.luecke > 0).slice(0, 3);
+  return `<section class="karte vol-karte plan-vol"><div class="zeile" style="justify-content:space-between;align-items:baseline"><b>Wochensätze je Muskel</b><span class="leise klein">${top.length ? 'größte Lücken' : 'alles im Zielbereich'}</span></div>
+    ${top.length ? `<ul class="vol-liste">${top.map(volZeileHtml).join('')}</ul>` : ''}
+    <details class="klein"><summary>Alle ${zeilen.length} Muskeln</summary><ul class="vol-liste">${zeilen.map(volZeileHtml).join('')}</ul>
+      <p class="leise klein">Direkte Sätze zählen voll, mitbeteiligte halb; Ziel 10–20 je Muskel und Woche ${trQuellenHtml(['schoenfeld-2017', 'pelland-2026'])}.</p></details></section>
+    ${liste.length ? `<details class="karte plan-verbessern"><summary><b>Meinen Plan verbessern</b> <span class="leise klein">${liste.length} Vorschl${liste.length === 1 ? 'ag' : 'äge'}</span></summary>
+      <ul class="eintraege pv-zeilen">${liste.map(s => `<li><span><b>${esc(s.text)}</b> <span class="klein leise">${esc(s.vorschlag)}${s.min ? ` · ca. +${s.min} Min./Woche` : ''}</span></span><span>${ang.has(s.id) ? '<span class="chip gut">übernommen</span>' : s.knopf && s.aend.length ? `<button class="klein" data-a="tr-pv-ok" data-v="${esc(p.id)}" data-s="${esc(s.id)}">${esc(s.knopf === 'in Kopie ändern' ? s.knopf : 'übernehmen')}</button>` : ''}</span></li>`).join('')}</ul>
+      <p class="leise klein">${p.verbessert ? 'Änderungen gehen direkt in diesen Plan (Kopie des Originals); Rückgängig ist direkt danach möglich.' : `Übernommene Vorschläge landen in einer Kopie „${esc(routineKurz(p.name))} (verbessert)“ – dieser Plan bleibt unverändert.`}${kopie && kopie !== p ? ` <a href="#/training/plan/${esc(kopie.id)}">Kopie ansehen</a>` : ''}</p></details>` : ''}`;
 }
 function planVerbesserungAnwenden(d, p, s) {
   const t = d.training; let ziel = p.verbessert ? p : planVerbessertVon(t, p); const neu = !ziel;

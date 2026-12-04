@@ -1384,3 +1384,61 @@ body.fz-aktiv .inhalt { padding-bottom: calc(96px + env(safe-area-inset-bottom))
 /* 2.44: Platzhalter-Symbol und Varianten-Verweis */
 .teller small .ico { width: 1.1em; height: 1.1em; vertical-align: -0.2em; opacity: .75; }
 .variante-verweis { margin: .35em 0 0; }
+/* 2.44.1: waagerecht wischbare Zeilen (Schnellfilter, Sammlungen) mit Schatten am Rand, wo noch etwas kommt */
+.scrollzeile { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-padding: 0 16px; }
+.scrollzeile::-webkit-scrollbar { display: none; }
+.scrollzeile > * { flex: 0 0 auto; }
+.scrollzeile.mehr-rechts { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.scrollzeile.mehr-links { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px); mask-image: linear-gradient(to right, transparent, #000 36px); }
+.scrollzeile.mehr-links.mehr-rechts { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.chips-wrap.schnell.scrollzeile { margin: 0 0 10px; padding: 1px 0; }
+.sammlungen.scrollzeile { display: flex; gap: 8px; margin: 0 0 8px; }
+.sammlungen.scrollzeile .sammlung { width: 148px; min-height: 0; padding: 8px 12px; }
+.sammlungen.scrollzeile .sammlung b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.sammlung.eigen { background: var(--flaeche); }
+a.sammlung { text-decoration: none; color: var(--tinte); }
+.aus-gruende > summary { cursor: pointer; list-style: none; margin: -8px 0 10px; }
+.aus-gruende > summary::-webkit-details-marker { display: none; }
+.aus-gruende[open] > summary { margin-bottom: 4px; }
+.kb-trenner { grid-column: 1 / -1; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--linie); }
+.kb-mehr { justify-content: center; margin: 16px 0 8px; }/* 2.44.1: Vorschlagsformular kompakt (Ziel/Erfahrung/Minuten in einer Zeile, Tage Mo–So als eine Zeile, Geräte als Chips) */
+.einr-kompakt fieldset { margin: 8px 0; }
+.einr-kopf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; }
+.tage-legende { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; }
+.min-feld { font-weight: 400; font-size: .85rem; color: var(--leise); display: inline-flex; align-items: center; gap: 6px; }
+.min-feld input { width: 4.2em; min-height: 34px; padding: 2px 6px; }
+.mehr-optionen > summary { display: list-item; }
+.einr-kopf .feld { margin: 0; min-width: 0; } .einr-kopf select, .einr-kopf input { width: 100%; min-width: 0; }
+.tage-zeile { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.tag-chip { position: relative; display: grid; place-items: center; min-height: 40px; border: 1px solid var(--rand); border-radius: 10px; background: var(--flaeche); font-size: .88rem; font-weight: 600; cursor: pointer; }
+.tag-chip input, .kompakt-chips .wahl-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.tag-chip:has(input:checked), .kompakt-chips .wahl-chip:has(input:checked) { background: var(--akzent-hell); border-color: var(--akzent); color: var(--tinte); }
+.tag-chip:has(input:focus-visible), .kompakt-chips .wahl-chip:has(input:focus-visible) { box-shadow: var(--fokus); }
+.kompakt-chips { gap: 5px; } .kompakt-chips .wahl-chip { position: relative; min-height: 34px; padding: 3px 11px; font-size: .84rem; cursor: pointer; }
+.kompakt-chips .wahl-chip:has(input:checked)::before { content: '✓'; font-size: .8em; color: var(--akzent); }
+.ort-wahl { margin-left: 8px; font-weight: 400; padding: 2px 6px; min-height: 32px; }
+.mehr-optionen { margin: 6px 0 10px; } .mehr-optionen > summary { padding: 6px 0; }/* 2.44.1: Körpergewicht auf „Heute“ – auf schmalen Handys (320 px) bricht der Knopf unter das Feld statt über den Kartenrand zu ragen */
+.heute-gewicht .hg-form { flex-wrap: wrap; row-gap: var(--s2); }
+.heute-gewicht .hg-form .feld { flex: 1 1 200px; min-width: 0; }
+.heute-gewicht .hg-form .feld input { min-width: 4.5em; flex: 1 1 auto; }
+.heute-gewicht .hg-form button { margin-left: auto; }
+/* 2.44.1: Planansicht kompakt */
+.pe-leiste { justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.pe-bearb > summary { padding: 8px 0; color: var(--leise); }
+.pe-bearb[open] { flex: 1 1 100%; }
+.plan-verbessern .pv-zeilen li { gap: 8px; }
+.vor-start > summary { cursor: pointer; }
+.vs-karte > summary { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.vs-karte .vs-zeile { font-size: .84rem; color: var(--leise); }
+.vs-erklaerung { margin: -4px 0 10px; }/* 2.44.1: Training-Übersicht während einer Einheit kompakter */
+.tr-heute.tr-laeuft { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 12px; }
+.tr-heute.tr-laeuft .titel { margin: 2px 0 0; font-size: 1.1rem; }
+.tr-heute.tr-laeuft .knopf { flex: 0 0 auto; }
+body[data-bereich="training"] .vol-karte { padding-block: 10px; }
+.vol-karte .vol-liste { margin: 4px 0; }
+.vol-karte details > summary { padding: 4px 0; }.plan-einheiten > li { padding-block: 10px; }
+.plan-einheiten .pe-leiste { justify-content: flex-start; gap: 4px 16px; margin-top: 2px; }
+.plan-einheiten .pe-uebungen[open], .plan-einheiten .pe-bearb[open] { flex: 1 1 100%; }
+.plan-einheiten .pe-leiste > details > summary { padding: 6px 0; }
+.plan-hinweis > summary { cursor: pointer; padding: 2px 0; }
+.plan-mehr > summary { cursor: pointer; }

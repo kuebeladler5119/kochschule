@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.44';
-const APP_BUILD = '202612041023';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.44.1';
+const APP_BUILD = '202612041805';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -532,8 +532,13 @@ function route() {
   ungespeichert = false;
   navZaehler(); zeichneTimer(); updateLeiste();
   const ur = document.querySelector('.unterreiter [aria-current="page"]'); if (ur && ur.parentElement.scrollWidth > ur.parentElement.clientWidth) ur.parentElement.scrollLeft = Math.max(0, ur.offsetLeft - 24);   // 2.33: aktive Seite in der Wischleiste sichtbar
+  scrollzeilenPruefen();
   setTimeout(bilderVorladen, 1500);
 }
+/* 2.44.1: wischbare Zeilen – Randschatten nur dort, wo noch etwas kommt */
+function scrollzeilenPruefen(wurzel = document) { (wurzel.querySelectorAll ? wurzel : document).querySelectorAll('.scrollzeile').forEach(el => { const l = el.scrollLeft > 2, r = el.scrollLeft + el.clientWidth < el.scrollWidth - 2; el.classList.toggle('mehr-links', l); el.classList.toggle('mehr-rechts', r); }); }
+document.addEventListener('scroll', ev => { const el = ev.target; if (el && el.classList && el.classList.contains('scrollzeile')) scrollzeilenPruefen(el.parentNode); }, true);
+window.addEventListener('resize', () => scrollzeilenPruefen());
 /* Fotos der ausgewählten Rezepte vorab in den Bild-Speicher holen (offline beim Kochen verfügbar) */
 const vorgeladen = new Set();
 function bilderVorladen() { if (!navigator.onLine) return; D.auswahl.forEach(a => { const r = R[a.rezept]; const b = r && r.meta.bild; if (b && !vorgeladen.has(b)) { vorgeladen.add(b); fetch('bilder/' + b).catch(() => vorgeladen.delete(b)); } }); }
@@ -558,7 +563,7 @@ function vEntdecken() {
   return `<div class="seitenkopf"><h1>Rezepte</h1><span class="knopfreihe" style="margin:0"><a class="knopf klein" href="#/baukasten">Was hab ich da?</a><a class="knopf haupt klein" href="#/jetzt">Was passt jetzt?</a></span></div>${setup}
   <div class="kb-suche"><label class="such-feld"><span class="sr-only">Rezepte suchen</span>${ico('suche', 'klein')}<input id="kb-suche" type="search" enterkeyhint="search" autocomplete="off" value="${esc(f.suche)}" placeholder="Gericht, Zutat oder Küche – z. B. Hähnchen, Ramen"></label>
     <button class="kb-filterknopf" data-a="filter-panel" aria-expanded="${filterOffen}">${ico('filter', 'klein')} Filter${zusatz ? ` <span class="zaehl">${zusatz}</span>` : ''}</button></div>
-  <div class="chips-wrap schnell" role="group" aria-label="Schnellfilter">${SCHNELLFILTER.map(id => chip('richtung', id, EIGENSCHAFT[id][1], f.richtung.includes(id), EIGENSCHAFT_ERKLAERUNG[id] ? ` title="${esc(EIGENSCHAFT_ERKLAERUNG[id])}"` : '')).join('')}</div>
+  <div class="chips-wrap schnell scrollzeile" role="group" aria-label="Schnellfilter (waagerecht wischen)">${SCHNELLFILTER.map(id => chip('richtung', id, EIGENSCHAFT[id][1], f.richtung.includes(id), EIGENSCHAFT_ERKLAERUNG[id] ? ` title="${esc(EIGENSCHAFT_ERKLAERUNG[id])}"` : '')).join('')}</div>
   ${filterOffen ? `<div class="filterpanel karte" id="kb-filter">
     ${sec('Speisenart', chip('bereich', '', 'alle', !f.bereich) + bereiche.map(([id, n]) => chip('bereich', id, n, f.bereich === id)).join(''))}
     <section class="fsec"><h3>Küche</h3><p class="leise klein">Mehrere gewählt = eine davon genügt.</p>${kuechen}</section>
@@ -567,9 +572,29 @@ function vEntdecken() {
     <section class="fsec"><h3>Geräte</h3><label><input type="checkbox" data-f="ohneGeraete" ${f.ohneGeraete ? 'checked' : ''}> auch Rezepte zeigen, für die laut Einstellungen ein Gerät fehlt</label></section>
     <p class="leise klein">Persönliche Ausschlüsse (Allergien, Ernährungsweise, „esse ich nie“) gelten immer zusätzlich. Proteinreich: ${esc(EIGENSCHAFT_ERKLAERUNG.proteinreich)}. Günstig: ${esc(EIGENSCHAFT_ERKLAERUNG.guenstig)}.</p>
     <div class="knopfreihe"><button class="haupt" data-a="filter-panel">Treffer anzeigen</button><button class="still" data-a="filter-reset">Alles zurücksetzen</button></div></div>` : ''}
-  ${keineFilter ? meinKochbuchLinksHtml() : ''}
-  ${keineFilter ? `<div class="sammlungen" role="group" aria-label="Sammlungen"><a class="sammlung" href="#/date"><b>Date: Menü für zwei</b><span>${K.rezepte.filter(r => r.meta.date_gang).length} Rezepte</span></a>${SAMMLUNGEN.map(([id, n, s]) => { const tmp = Object.assign({ bereich: '', kuechen: [], richtung: [], maxGesamt: '', maxAktiv: '', suche: '' }, s); const zahl = K.rezepte.filter(r0 => { const r = R[r0.id]; return !ausgeschlossen(r).length && filterPasst(r, rezeptInfo(r), tmp); }).length; return zahl ? `<button class="sammlung" data-a="sammlung" data-v="${id}"><b>${esc(n)}</b><span>${zahl} Rezepte</span></button>` : ''; }).join('')}</div>` : ''}
+  ${keineFilter ? `<div class="sammlungen scrollzeile" role="group" aria-label="Mein Kochbuch und Sammlungen (waagerecht wischen)">${meinKochbuchKachelnHtml()}<a class="sammlung" href="#/date"><b>Date: Menü für zwei</b><span>${K.rezepte.filter(r => r.meta.date_gang).length} Rezepte</span></a>${SAMMLUNGEN.map(([id, n, s]) => { const tmp = Object.assign({ bereich: '', kuechen: [], richtung: [], maxGesamt: '', maxAktiv: '', suche: '' }, s); const zahl = K.rezepte.filter(r0 => { const r = R[r0.id]; return !ausgeschlossen(r).length && filterPasst(r, rezeptInfo(r), tmp); }).length; return zahl ? `<button class="sammlung" data-a="sammlung" data-v="${id}"><b>${esc(n)}</b><span>${zahl} Rezepte</span></button>` : ''; }).join('')}</div>` : ''}
   <div id="kb-ergebnis">${kbErgebnisHtml()}</div>`;
+}
+/* 2.44.1: Rezeptliste schrittweise – erst 30 Karten, dann „Mehr anzeigen (n)“ bzw. automatisch beim Scrollen.
+   Gefiltert und sortiert wird auf den Daten; gezeichnet werden nur die sichtbaren Karten. */
+const KB_SCHRITT = 30; let kbListe = [], kbGezeigt = 0, kbBeobachter = null;
+function kbKartenHtml(n) {
+  const von = kbGezeigt, bis = Math.min(kbListe.length, von + n); let h = '';
+  const n5 = kbListe.filter(x => x._stufe === 5).length;
+  for (let i = von; i < bis; i++) { const x = kbListe[i];
+    if (x._stufe === 5 && (i === 0 || kbListe[i - 1]._stufe !== 5)) h += `<p class="kb-trenner leise klein" role="separator">${i === 0 ? 'Mit passender Zutat' : 'Weitere mit passender Zutat'} (${n5})</p>`;
+    h += rezeptKarte(x.r, x.b, x.ger); }
+  kbGezeigt = bis; return h;
+}
+const kbMehrHtml = () => kbGezeigt < kbListe.length ? `<div class="knopfreihe kb-mehr"><button data-a="kb-mehr">Mehr anzeigen (${kbListe.length - kbGezeigt})</button></div>` : '';
+function kbMehr() {
+  const g = $('#kb-karten'); if (!g || kbGezeigt >= kbListe.length) return;
+  g.insertAdjacentHTML('beforeend', kbKartenHtml(KB_SCHRITT)); const m = $('.kb-mehr'); if (m) m.outerHTML = kbMehrHtml(); kbNachladenBeobachten();
+}
+// Nachladen beim Scrollen: sobald der Knopf in die Nähe kommt (Knopf bleibt für Tastatur/Screenreader)
+function kbNachladenBeobachten() {
+  if (kbBeobachter) kbBeobachter.disconnect(); const m = $('.kb-mehr'); if (!m || typeof IntersectionObserver !== 'function') return;
+  kbBeobachter = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) kbMehr(); }, { rootMargin: '600px 0px' }); kbBeobachter.observe(m);
 }
 function kbErgebnisHtml() {
   const f = filterZustand;
@@ -582,16 +607,19 @@ function kbErgebnisHtml() {
   const filterOhnePersoenlich = alle.filter(x => filterPasst(x.r, x.info, f));
   const persoenlichAus = filterOhnePersoenlich.filter(x => x.aus.length).length;
   const geraeteAus = filterOhnePersoenlich.filter(x => !x.aus.length && x.ger && x.ger.length).length;
-  const sortiert = f.suche ? liste.sort((x, y) => suchRang(y.r, f.suche) - suchRang(x.r, f.suche) || y.b.punkte - x.b.punkte)
+  // 2.44.1: Suche nach Relevanzstufen (Titel vor Kategorie vor Zutat), innerhalb der Stufe Favoriten/gekocht, dann kürzerer Titel
+  const sortiert = f.suche ? rezeptSucheSortieren(liste, f.suche, x => x.r)
     : D.vorrat.length || f.richtung.length ? liste.sort((x, y) => y.b.punkte - x.b.punkte) : liste.sort((x, y) => BEREICHE.findIndex(b => b[0] === x.r.meta.bereich) - BEREICHE.findIndex(b => b[0] === y.r.meta.bereich));
   // 2.42.1 (A1): Gründe gruppiert – „12 brauchen einen Mixer [Hab ich]“, „8 enthalten Schwein“
   const ausGruende = (() => { if (!persoenlichAus && (!geraeteAus || f.ohneGeraete)) return ''; const ger = {}, hart = {};
     filterOhnePersoenlich.forEach(x => { if (x.aus.length) { const g = ausschlussGrund(x.r); hart[g] = (hart[g] || 0) + 1; } else if (!f.ohneGeraete && x.ger && x.ger.length) x.ger.forEach(gg => { ger[gg] = (ger[gg] || 0) + 1; }); });
     const zeilen = [...Object.entries(ger).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<li>${n} ${n === 1 ? 'braucht' : 'brauchen'} ${esc(GERAET_ARTIKEL[g] || GERAETE[g] || g)} <button class="klein still" data-a="geraet-hab-ich" data-v="${esc(g)}">Hab ich</button></li>`),
       ...Object.entries(hart).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<li>${n} ${esc(g)}</li>`)];
-    return zeilen.length ? `<details class="aus-gruende klein"><summary>Warum ausgeblendet?</summary><ul>${zeilen.join('')}</ul><p class="leise">Ausschlüsse änderst du unter <a href="#/einstellungen">Mahlzeiten, Nico-Modus, Küche</a>.</p></details>` : ''; })();
+    // 2.44.1: eine leise Zeile statt Satz + Aufklapper; Einzelheiten erst beim Antippen
+    const n = persoenlichAus + (f.ohneGeraete ? 0 : geraeteAus);
+    return zeilen.length ? `<details class="aus-gruende leise klein"><summary>${n} weitere ausgeblendet · warum?</summary><ul>${zeilen.join('')}</ul><p class="leise">Persönliche Ausschlüsse${geraeteAus && !f.ohneGeraete ? ' und fehlende Geräte' : ''} gelten immer zusätzlich zu den Filtern. Ändern unter <a href="#/einstellungen">Mahlzeiten, Nico-Modus, Küche</a>.</p></details>` : ''; })();
   return `${filterKopfHtml(f, sortiert.length, persoenlichAus, geraeteAus)}${ausGruende}${D.vorrat.length && sortiert.length && !f.suche ? '<p class="leise klein">sortiert nach Vorrat und Wunsch</p>' : ''}
-  ${sortiert.length ? `<div class="raster karten">${sortiert.map(({ r, b, ger }) => rezeptKarte(r, b, ger)).join('')}</div>` : (f.suche && aktiveFilter(f).length === 1 ? `<div class="leer">${ico('leer')}<p><b>Kein Rezept zu „${esc(f.suche)}“.</b></p><p class="klein">Andere Schreibweise oder eine Zutat versuchen (z. B. „Huhn“, „Linsen“).</p></div>` : lockerungenHtml(f, kandidaten))}`;
+  ${sortiert.length ? (kbListe = sortiert, kbGezeigt = 0, setTimeout(kbNachladenBeobachten, 0), `<div class="raster karten" id="kb-karten">${kbKartenHtml(KB_SCHRITT)}</div>${kbMehrHtml()}`) : (f.suche && aktiveFilter(f).length === 1 ? `<div class="leer">${ico('leer')}<p><b>Kein Rezept zu „${esc(f.suche)}“.</b></p><p class="klein">Andere Schreibweise oder eine Zutat versuchen (z. B. „Huhn“, „Linsen“).</p></div>` : lockerungenHtml(f, kandidaten))}`;
 }
 function filterMerken() { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
 function rezeptKarte(r, b, ger) {
@@ -1439,6 +1467,7 @@ document.addEventListener('click', ev => {
     case 'stk-weg': aendere('Eigenes Stückgewicht entfernt', d => { if (d.stueckgewichte) delete d.stueckgewichte[v]; }); break;
     case 'update-suchen': updateSuchen(true); break;
     case 'bereich': f.bereich = v; route(); break;
+    case 'kb-mehr': kbMehr(); break;
     case 'filter-panel': filterOffen = !filterOffen; route(); if (!filterOffen) { const k = $('#kb-ergebnis'); if (k) k.scrollIntoView({ block: 'start' }); } break;
     case 'sammlung': { const s = SAMMLUNGEN.find(x => x[0] === v); if (s) { Object.assign(f, { bereich: '', kuechen: [], richtung: [], maxGesamt: '', maxAktiv: '', suche: '' }, JSON.parse(JSON.stringify(s[2]))); route(); } break; }
     case 'richtung': f.richtung = f.richtung.includes(v) ? f.richtung.filter(x => x !== v) : [...f.richtung, v]; route(); break;

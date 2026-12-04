@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612041023 */
+/* Fitomat-Build 202612041805 */
 /* ===================== 2.37 „Nico-Modus“ – für Leute, die sehr wählerisch essen =====================
    Allgemeine Funktion für jeden Nutzer. Hier stehen KEINE persönlichen Daten: keine Liste fest verdrahteter Lieblingsprodukte,
    kein Alter, Gewicht oder Beruf. Die Lieblingsliste entsteht nur auf dem Gerät des Nutzers (D.einstellungen.lieblinge).
@@ -441,10 +441,11 @@ function lbSuchTreffer(q) {
     ...arr(D.lebensmittel).filter(l => t(`${l.marke || ''} ${l.name}`) || l.gtin === n).map(l => ({ art: 'eigen', ref: l.id, name: [l.marke, l.name].filter(Boolean).join(' '), such: [l.name, `${l.marke || ''} ${l.name}`] })),
     ...K.zutaten.filter(z => Object.keys(z.bls || {}).length && (t(z.name) || arr(z.aliases).some(t))).map(z => ({ art: 'zutat', ref: z.id, name: z.name, such: [z.name, ...arr(z.aliases)] }))];
   // A6: Rangfolge exakt → beginnt mit → ganzes Wort → Teilwort; bei Gleichstand kürzerer Name zuerst (einheitlich für alle Arten)
-  return alle.map(x => Object.assign(x, { rang: Math.min(...x.such.map(s => suchRang(s, n))) })).sort((a, b) => a.rang - b.rang || a.name.length - b.name.length).slice(0, 18)
+  return alle.map(x => Object.assign(x, { rang: Math.min(...x.such.map(s => lbSuchRang(s, n))) })).sort((a, b) => a.rang - b.rang || a.name.length - b.name.length).slice(0, 18)
     .map(x => Object.assign(x, { drauf: da.has(x.art + ':' + x.ref) }));
 }
-function suchRang(s, n) { const w = String(s || '').toLowerCase().trim(); if (!w) return 9; if (w === n) return 0; if (w.startsWith(n)) return 1;
+// 2.44.1: eigener Name – hieß früher `suchRang` und überschrieb damit die gleichnamige Rezept-Rangfunktion aus rezepte.js
+function lbSuchRang(s, n) { const w = String(s || '').toLowerCase().trim(); if (!w) return 9; if (w === n) return 0; if (w.startsWith(n)) return 1;
   if (new RegExp(`(^|[^a-zäöüß])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-zäöüß])`).test(w)) return 2; return w.includes(n) ? 3 : 9; }
 function vLieblinge() {
   const l = lieblinge(); const chip = x => `<button class="filterchip" data-a="lb-toggle" data-v="${esc(x.art + ':' + x.ref)}" data-n="${esc(x.name)}" aria-pressed="${x.drauf}">${x.drauf ? '✓ ' : '+ '}${esc(x.name)}</button>`;
