@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612032148 */
+/* Fitomat-Build 202612040829 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -196,17 +196,18 @@ function bildHtml(r, art = 'karte') {
 const EINR_SCHRITTE = ['Ziel', 'Körper', 'Aktivität', 'Essen', 'Küche'];
 /* 2.42 (E): Geräte – Schnellwahl „Normale Küche“ (Grundausstattung vorab angehakt, man nimmt weg, was fehlt), „Kleine Küche / Unterkunft“,
    „Ich wähle selbst“. Seltenes zugeklappt unter „Weitere Geräte“. Eine schon gespeicherte Auswahl bleibt genau so. */
-const GERAETE_GRUND = ['kochfeld', 'backofen', 'backblech', 'auflaufform', 'pfanne', 'topf', 'deckel', 'schuessel', 'sieb', 'kochmesser', 'schneidebrett', 'reibe', 'sparschaeler', 'kuechenwaage', 'schneebesen', 'kochloeffel', 'pfannenwender', 'kelle', 'gabel', 'kartoffelstampfer', 'glaeser', 'backpapier', 'wasserkocher', 'toaster'];
-const GERAETE_KLEIN = ['wasserkocher', 'mikrowelle', 'heissluftfritteuse', 'reiskocher', 'kochmesser', 'schneidebrett', 'schuessel', 'gabel', 'kochloeffel'];
+// 2.42.1: nur echte Geräte sind wählbar; Grundausstattung (Messer, Brett, Schüssel, Sieb, Pfanne, Topf …) gilt immer als vorhanden
+const GERAETE_GRUND = ['kochfeld', 'backofen', 'wasserkocher'];
+const GERAETE_KLEIN = ['wasserkocher', 'mikrowelle', 'heissluftfritteuse', 'reiskocher'];
 function geraeteWahlHtml(e) {
-  const gespeichert = Array.isArray(e.geraete) ? e.geraete : null; const alle = Object.keys(GERAETE);
-  const wahl = gespeichert ? 'eigen' : 'normal'; const an = new Set(gespeichert || GERAETE_GRUND);
-  const weitere = alle.filter(g => !GERAETE_GRUND.includes(g)); const weitereAn = weitere.filter(g => an.has(g)).length;
-  const chip = g => `<label class="filterchip ger-chip"><input type="checkbox" name="ger" value="${esc(g)}" ${an.has(g) ? 'checked' : ''}> ${esc(GERAETE[g] || g)}</label>`;
+  const gespeichert = Array.isArray(e.geraete) ? e.geraete : null; const echte = ECHTE_GERAETE.filter(g => g !== 'puerierstab');
+  const wahl = gespeichert ? 'eigen' : 'normal'; const an = new Set(gespeichert || GERAETE_GRUND); if (an.has('puerierstab')) an.add('mixer');
+  const haupt = ['kochfeld', 'backofen', 'mikrowelle', 'wasserkocher']; const weitere = echte.filter(g => !haupt.includes(g)); const weitereAn = weitere.filter(g => an.has(g)).length;
+  const chip = g => `<label class="filterchip ger-chip"><input type="checkbox" name="ger" value="${esc(g)}" ${an.has(g) ? 'checked' : ''}> ${esc(g === 'mixer' ? 'Mixer/Pürierstab' : GERAETE[g] || g)}</label>`;
   return `<fieldset class="ger-wahl"><legend>Deine Küche</legend>
     <div class="segment klein ger-schnell" role="radiogroup" aria-label="Schnellwahl Küche">${[['normal', 'Normale Küche'], ['klein', 'Kleine Küche / Unterkunft'], ['eigen', 'Ich wähle selbst']].map(([k, n]) => `<label class="${wahl === k ? 'an' : ''}"><input type="radio" name="ger_wahl" value="${k}" ${wahl === k ? 'checked' : ''}> ${n}</label>`).join('')}</div>
-    <p class="leise klein" style="margin:4px 0">Haken weg, was fehlt. Rezepte, die ein fehlendes Gerät brauchen, werden ausgeblendet.</p>
-    <div class="chips-wrap ger-grund">${GERAETE_GRUND.map(chip).join('')}</div>
+    <p class="leise klein" style="margin:4px 0"><b>Grundausstattung (immer da):</b> Messer, Brett, Schüsseln, Sieb, Pfanne, Topf mit Deckel, Backblech, Reibe … Wähle nur die Geräte – Rezepte, die ein fehlendes Gerät brauchen, werden ausgeblendet.</p>
+    <div class="chips-wrap ger-grund">${haupt.map(chip).join('')}</div>
     <details class="ger-weitere"${weitereAn ? ' open' : ''}><summary>Weitere Geräte${weitereAn ? ` (${weitereAn} gewählt)` : ''}</summary><div class="chips-wrap">${weitere.map(chip).join('')}</div></details></fieldset>`;
 }
 document.addEventListener('change', ev => { const r = ev.target; if (r.name !== 'ger_wahl') return; const f = r.form; if (!f) return;
@@ -299,7 +300,7 @@ function einrichtungSpeichern(form, weiter) {
     if (s === 2) { p.alltag = fd.get('alltag') || null; const alt = trainingAngaben(p); p.training_art = fd.get('training_art') || 'keins'; p.training_einheiten = zahl('training_einheiten') ?? (p.training_art === 'keins' ? 0 : alt.n); p.training_minuten = zahl('training_minuten') ?? (alt.min || 60); p.training = p.training_art === 'keins' ? 'keins' : p.training_art === 'leistung' ? 'viel' : (p.training_einheiten >= 4 ? 'regelmaessig' : 'wenig'); p.kraft = p.training_art === 'kraft' || (p.training_art === 'ausdauer' && !!fd.get('kraft')); delete p.kraft_nein; }
     if (s === 3) { const nn = !!fd.get('nico'); if (nn || (e.nico && e.nico.an)) { e.nico = Object.assign({ bairisch: true, spass: true }, e.nico || {}, { an: nn }); if (nn && !e.nico.seit) e.nico.seit = heute(); }
       e.ernaehrungsweise = fd.get('weise') || 'alles'; e.allergien = fd.getAll('allergie'); $$('[data-abneigung]', form).forEach(sel => { const v = Number(sel.value); if (!e.abneigungen) e.abneigungen = {}; if (v) e.abneigungen[sel.dataset.abneigung] = v; else delete e.abneigungen[sel.dataset.abneigung]; }); }
-    if (s === 4) { const g = fd.getAll('ger'); e.geraete = g.length ? g : null; e.budget = fd.get('budget') || null; e.kochzeit = fd.get('kochzeit') || null; }
+    if (s === 4) { const g = fd.getAll('ger'); e.geraete = [...new Set([...g, ...GERAETE_IMMER])]; e.geraete_grund_2421 = true; e.budget = fd.get('budget') || null; e.kochzeit = fd.get('kochzeit') || null; }
     if (weiter && s === EINR_SCHRITTE.length - 1) e.einrichtung = 'erledigt';
   }, { neuZeichnen: false });
   if (s === 3 && typeof dinoAuftritt === 'function') { const nachher = nicoAn(); if (nachher !== nicoVorher && (nachher ? spassAn() : spassVorher)) setTimeout(() => dinoAuftritt(nachher), 120); }
@@ -368,19 +369,26 @@ function vZiele() {
 }
 /* 2.41.1 (A2): Selbst festgelegtes Eiweißziel weicht ≥ 10 % von der Berechnung mit den aktuellen Einstellungen ab (z. B. nach dem Protein-Code)
    → einmaliger Hinweis auf „Heute“. „Behalten“ merkt sich genau diese Kombination; er kommt erst wieder, wenn sich Ziel oder Berechnung ändern. */
+// 2.42.1 (A3): gilt für „selbst festgelegt“ UND „berechnet“ (übernommener Stand). Auslöser: ≥ 10 % oder ≥ 15 g Eiweiß bzw. ≥ 150 kcal.
 function eigenesZielAbweichung() {
-  const z = D.einstellungen.ziele || {}; if (z.modus !== 'manuell') return null; const eig = Number((z.manuell || {}).protein); if (!(eig > 0)) return null;
-  let b; try { b = zielBerechnung(); } catch (e) { return null; } if (!b || !b.ok || !(b.protein > 0)) return null;
-  if (Math.abs(b.protein - eig) / eig < 0.1) return null; const sig = `${eig}|${b.protein}`;
-  if ((D.einstellungen.ziel_hinweis_weg || '') === sig) return null; return { eig, neu: b.protein, sig };
+  const z = D.einstellungen.ziele || {}; if (z.modus !== 'manuell' && z.modus !== 'auto') return null;
+  const alt = z.modus === 'manuell' ? (z.manuell || {}) : (z.festgelegt || {}); const aP = Number(alt.protein) || null, aK = Number(alt.kcal) || null; if (!aP && !aK) return null;
+  let b; try { b = zielBerechnung(); } catch (e) { return null; } if (!b || !b.ok) return null;
+  const abwP = aP && b.protein > 0 && (Math.abs(b.protein - aP) >= 15 || Math.abs(b.protein - aP) / aP >= 0.1);
+  const abwK = z.modus === 'auto' && aK && b.kcal > 0 && (Math.abs(b.kcal - aK) >= 150 || Math.abs(b.kcal - aK) / aK >= 0.1);
+  if (!abwP && !abwK) return null; const sig = `${z.modus}|${aK}|${aP}|${b.kcal}|${b.protein}`;
+  if ((D.einstellungen.ziel_hinweis_weg || '') === sig) return null; return { modus: z.modus, eig: aP, neu: b.protein, kcalAlt: aK, kcalNeu: b.kcal, abwP, abwK, sig };
 }
 function eigenesZielHinweisHtml() {
   const a = eigenesZielAbweichung(); if (!a) return '';
-  return `<section class="karte ziel-hinweis" aria-label="Eiweißziel"><p class="klein" style="margin:0">Dein Eiweißziel ist selbst festgelegt (${zahlDE(a.eig)} g). Mit deinen Einstellungen wären es ${zahlDE(a.neu)} g.</p>
-    <div class="knopfreihe" style="margin:6px 0 0"><button class="klein haupt" data-a="ziel-hinweis-ok" data-v="${a.neu}">Übernehmen</button><button class="klein" data-a="ziel-hinweis-weg" data-v="${esc(a.sig)}">Behalten</button></div></section>`;
+  const teile = [a.abwP ? `Eiweiß ${zahlDE(a.neu)} statt ${zahlDE(a.eig)} g` : '', a.abwK ? `${zahlDE(a.kcalNeu)} statt ${zahlDE(a.kcalAlt)} kcal` : ''].filter(Boolean).join(', ');
+  const text = a.modus === 'manuell' ? `Dein Eiweißziel ist selbst festgelegt (${zahlDE(a.eig)} g). Mit deinen Einstellungen wären es ${zahlDE(a.neu)} g.` : `Neue Berechnung: ${teile}.`;
+  return `<section class="karte ziel-hinweis" aria-label="Ziele"><p class="klein" style="margin:0">${text}</p>
+    <div class="knopfreihe" style="margin:6px 0 0"><button class="klein haupt" data-a="ziel-hinweis-ok" data-v="${a.neu}" data-m="${a.modus}">Übernehmen</button><button class="klein" data-a="ziel-hinweis-weg" data-v="${esc(a.sig)}">Behalten</button></div></section>`;
 }
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="ziel-hinweis-ok"], [data-a="ziel-hinweis-weg"]'); if (!b) return;
-  if (b.dataset.a === 'ziel-hinweis-weg') { aendere('Eigenes Eiweißziel bleibt', d => { d.einstellungen.ziel_hinweis_weg = b.dataset.v; }); return; }
+  if (b.dataset.a === 'ziel-hinweis-weg') { aendere('Bisherige Ziele bleiben', d => { d.einstellungen.ziel_hinweis_weg = b.dataset.v; }); return; }
+  if (b.dataset.m === 'auto') { aendere('Neue Zielwerte übernommen – Rückgängig möglich', d => { const e = d.einstellungen; const bb = zielBerechnung(); if (!bb.ok) return; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10); e.ziele.festgelegt = zielSchnappschuss(bb); }, { mitUndo: true }); return; }
   const neu = Number(b.dataset.v); if (!(neu > 0)) return;
   aendere(`Eiweißziel auf ${zahlDE(neu)} g gesetzt – Rückgängig möglich`, d => { const e = d.einstellungen; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10);
     e.ziele = Object.assign({}, e.ziele, { manuell: Object.assign({}, e.ziele.manuell, { protein: neu }), geaendert_am: heute() }); }, { mitUndo: true }); });
@@ -525,7 +533,8 @@ function mikroWoche(tag) {
 function mikroKarteHtml(tag, kompakt) {
   if (typeof refPerson !== 'function') return ''; const p = refPerson();
   const woche = mikroBlick === 'woche'; const mw = woche ? mikroWoche(tag) : null; const mk = woche ? null : tagMikro(tag); const tw = woche ? null : tagWerte(tag);
-  if (!woche && !(tw && tw.eintraege)) return kompakt ? '' : '';
+  // 2.42.1 (A4): immer sichtbar – ohne gegessene Einträge als eine ruhige Zeile (bei nur Geplantem mit Knopf „Geplantes ansehen“)
+  if (!woche && !(tw && tw.eintraege)) { const plan = tagWerte(tag, 'plan'); return `<section class="karte mikro-karte mk-leer${kompakt ? ' kompakt' : ''}" aria-label="Mikronährstoffe"><p class="klein" style="margin:0"><b>Mikros</b> – erscheinen, sobald du etwas als gegessen markierst.${plan && plan.eintraege ? ` <a class="knopf klein still" href="#/tagebuch/${esc(tag)}">Geplantes ansehen</a>` : ''}</p></section>`; }
   const ziele = aktuelleZiele(tag);
   const zeilen = MIKRO_KARTE.map(k => {
     let w, luecke, ref, einh, name;

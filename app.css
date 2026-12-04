@@ -1336,3 +1336,17 @@ body.sheet-offen { overflow: hidden; }
 .aw-zeitraum .segment { margin-bottom: 6px; }
 .tb-schnell-ein { margin: 6px 0; }
 .tb-schnell-ein summary { cursor: pointer; font-weight: 600; }
+/* 2.42.1 A2: Makros auf „Heute“ ohne Überlauf – Zeile, Balken, „noch …“ */
+.hb-makros-liste { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hb-m { min-width: 0; }
+.hb-m-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: .9rem; min-width: 0; }
+.hb-m-n { font-weight: 600; white-space: nowrap; }
+.hb-m-w { text-align: right; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.hb-m-w b { font-size: 1rem; }
+.hb-m .hb-spur { height: 6px; margin: 2px 0 1px; }
+.hb-m .hb-spur i { background: var(--leise); opacity: .55; }
+.hb-m-protein .hb-spur { height: 8px; }
+.hb-m-protein .hb-spur i { background: var(--salbei); opacity: 1; }
+.hb-m-noch { display: block; font-size: .76rem; color: var(--leise); line-height: 1.2; }
+.heute-bilanz .hb-rechts { min-width: 0; overflow: hidden; }
+@media (max-width: 359px) { .heute-bilanz .hb-oben { gap: 10px; } .hb-m-kopf { font-size: .84rem; } }

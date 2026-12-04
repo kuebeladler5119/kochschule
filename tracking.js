@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612032148 */
+/* Fitomat-Build 202612040829 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -1282,10 +1282,11 @@ function heuteBilanzHtml(s, sp, ziele, o = {}) {
     <div class="hb-mitte"><b>${mind('kcal')}${zahlDE(s.kcal)}</b><span>kcal gegessen</span>${zk ? `<small>von ${zahlDE(zk)}</small>` : ''}</div></div>`;
   const rest = zk ? (s.kcal <= zk ? `noch <b>${zahlDE(zk - s.kcal)} kcal</b>` : `<b>${zahlDE(s.kcal - zk)} kcal</b> über dem Ziel`) : '<span class="leise">kein kcal-Ziel gesetzt</span>';
   // 2.38: Protein/KH/Fett (im Tagebuch + Ballaststoffe) als Zeilen: gegessen / Ziel · noch – Zahlen rechtsbündig mit Einheit
-  const pp = zp ? Math.min(100, Math.round(s.protein / zp * 100)) : 0;
-  const mz = (k, n, nk = 0) => { const z = ziele && Number(ziele[k]) > 0 ? Number(ziele[k]) : null; const w = Number(s[k]) || 0;
-    return `<tr class="hb-m-${k}"><th scope="row">${n}${wissenKnopf(k, n)}</th><td><b>${mind(k)}${zahlDE(w, nk)}</b>${z ? ' / ' + zahlDE(z) : ''} g</td><td class="leise">${z ? (w < z ? 'noch ' + zahlDE(z - w, nk) + ' g' : 'Ziel erreicht') : ''}</td></tr>`; };
-  const prot = `<table class="hb-makros-tab"><tbody>${mz('protein', 'Protein')}${zp ? `<tr class="hb-spur-zeile" aria-hidden="true"><td colspan="3"><span class="hb-spur"><i style="width:${pp}%"></i></span></td></tr>` : ''}${mz('kh', 'KH')}${mz('fett', 'Fett')}${o.tagebuch ? mz('ballaststoffe', 'Ballaststoffe', 1) : ''}</tbody></table>`;
+  // 2.42.1 (A2): je Makro eine Zeile (Name + „26 / 170 g“ rechts), darunter ein Balken über die volle Breite, darunter klein „noch … g“ –
+  // keine dritte Spalte mehr, nichts ragt bei 320–430 px über den Kartenrand; alle Makros mit Balken, Protein farbig hervorgehoben
+  const mz = (k, n, nk = 0) => { const z = ziele && Number(ziele[k]) > 0 ? Number(ziele[k]) : null; const w = Number(s[k]) || 0; const pz = z ? Math.min(100, Math.round(w / z * 100)) : 0;
+    return `<div class="hb-m hb-m-${k}"><div class="hb-m-kopf"><span class="hb-m-n">${n}${wissenKnopf(k, n)}</span><span class="hb-m-w"><b>${mind(k)}${zahlDE(w, nk)}</b>${z ? ' / ' + zahlDE(z) : ''} g</span></div>${z ? `<span class="hb-spur" aria-hidden="true"><i style="width:${pz}%"></i></span><span class="hb-m-noch">${w < z ? 'noch ' + zahlDE(z - w, nk) + ' g' : 'Ziel erreicht'}</span>` : ''}</div>`; };
+  const prot = `<div class="hb-makros-liste">${mz('protein', 'Protein')}${mz('kh', 'KH')}${mz('fett', 'Fett')}${o.tagebuch ? mz('ballaststoffe', 'Ballaststoffe', 1) : ''}</div>`;
   if (o.tagebuch) {   // gleiche Bilanz im Tagebuch
     return `<div class="heute-bilanz tb-bilanz"><div class="hb-oben">${ring}<div class="hb-rechts"><p class="hb-rest">${rest}</p>${prot}</div></div>${!ziele ? '<p class="klein leise hb-makros"><a href="#/ziele">Ziele festlegen (optional)</a></p>' : ''}</div>`;
   }
@@ -1480,16 +1481,36 @@ document.addEventListener('click', ev => { const b = ev.target.closest('[data-a=
 const WISSEN_VIEL_DRIN = ['gesfs', 'zucker', 'salz', 'natrium'];
 const wissenDa = k => typeof NAEHRSTOFF_WISSEN !== 'undefined' && !!NAEHRSTOFF_WISSEN[k];
 const wissenKnopf = (k, name) => wissenDa(k) ? `<button type="button" class="ni" data-a="wissen" data-v="${esc(k)}" aria-label="Wissen: ${esc(name || NAEHRSTOFF_WISSEN[k].name)}">ⓘ</button>` : '';
+// 2.42.1 (A6): sortiert nach Menge je ÜBLICHER PORTION (nicht je 100 g), nur Alltagslebensmittel; Vorrat, eigene Produkte und Lieblinge zuerst
+function wissenPortion(z) {
+  const n = z.name.toLowerCase(), k = z.kategorie;
+  if (/kondens/.test(n)) return null;
+  if (/fett i\. ?tr|käse|gouda|edamer|greyerzer|tilsiter|cheddar|emmentaler|halloumi|feta/.test(n)) return 30;
+  if (/salami|wurst|würst|aufschnitt|schinken|leberkäse|speck|pastete|corned/.test(n)) return 30;
+  if (k === 'fleisch' || k === 'fisch') return /leber|niere|herz/.test(n) ? null : 150;
+  if (k === 'ei') return /eigelb|eiweiß|eiklar/.test(n) ? null : 110;
+  if (k === 'milch') return /käse|gouda|mozzarella|feta|parmesan|emmentaler|camembert/.test(n) ? 30 : /quark|skyr|joghurt/.test(n) ? 250 : /milch|drink|kefir|buttermilch/.test(n) ? 250 : /sahne|butter/.test(n) ? null : 150;
+  if (k === 'huelsenfrucht') return /gekocht|konserve|dose|abgetropft/.test(n) ? 150 : 60;
+  if (k === 'getreide') return /brot|toast|brötchen|semmel|tortilla|wrap/.test(n) ? 60 : /flocken|müsli|granola/.test(n) ? 50 : /gekocht/.test(n) ? 200 : /reis|nudel|pasta|spaghetti|couscous|bulgur|quinoa/.test(n) ? 80 : null;
+  if (k === 'gemuese' || k === 'obst') { if (/knoblauch|chili|peperoni|ingwer|meerrettich|kapern|oliven|zitronenschale/.test(n)) return null;
+    const w = (Object.values(z.bls || {})[0] || {}).werte || {}; if (Number(w.kcal) > 150 || Number(w.protein) > 15) return null;   // Trockenware/Chips: keine 150-g-Portion
+    return 150; }
+  if (k === 'fett') return /nuss|nüsse|mandel|kerne|samen/.test(n) ? 25 : null;
+  return null;   // Gewürze, „sonstiges“: keine Portion → nicht als Quelle
+}
 function wissenLebensmittel(k) {
   if (k === 'kcal') return [];
-  const ab = (D.einstellungen || {}).abneigungen || {}; const eigen = new Set([...arr(D.vorrat).map(v => v.zutat), ...arr(D.lebensmittel).map(l => l.zutat)].filter(Boolean));
-  const l = K.zutaten.map(z => { const w = (Object.values(z.bls || {})[0] || {}).werte || {}; return [z, Number(w[k])]; })
-    .filter(([z, v]) => v > 0 && !/^gewuerz/.test(z.kategorie || '') && !/pulver|getrocknet|extrakt|hefeflocken|würze/i.test(z.name) && !zutatPruefung(z).hart.length && !(Number(ab[z.id]) >= 1));
+  const ab = (D.einstellungen || {}).abneigungen || {};
+  const eigen = new Set([...arr(D.vorrat).map(v => v.zutat), ...arr(D.lebensmittel).map(l => l.zutat), ...arr((D.einstellungen || {}).lieblinge).filter(x => x.art === 'zutat').map(x => x.ref)].filter(Boolean));
+  const l = K.zutaten.map(z => { const w = (Object.values(z.bls || {})[0] || {}).werte || {}; const p = wissenPortion(z); return [z, p ? Number(w[k]) * p / 100 : 0, p]; })
+    .filter(([z, v]) => v > 0 && !(k === 'vit_c' && (z.kategorie === 'fleisch' || z.kategorie === 'fisch')) && !/gelatine|nori|alge|getrocknet|trocken|pulver|extrakt|hefe|würze|schnetzel|textur|granulat|instant|konzentrat/i.test(z.name) && !zutatPruefung(z).hart.length && !(Number(ab[z.id]) >= 1));
   if (!l.length) return [];
   const top = Math.max(...l.map(x => x[1])); const sort = (a, b) => b[1] - a[1];
   const ausEigen = l.filter(([z, v]) => eigen.has(z.id) && v >= top * 0.15).sort(sort).slice(0, 3);
-  const rest = l.filter(x => !ausEigen.includes(x)).sort(sort);
-  return [...ausEigen, ...rest].slice(0, 6).map(([z, v]) => ({ name: z.name, w: v, eigen: eigen.has(z.id) }));
+  // je Lebensmittelart höchstens ein Eintrag (nicht fünfmal Hähnchen in Varianten)
+  const gesehen = new Set(ausEigen.map(([z]) => z.name.split(/[ ,(]/)[0])); const proKat = {}; ausEigen.forEach(([z]) => { proKat[z.kategorie] = (proKat[z.kategorie] || 0) + 1; });
+  const rest = l.filter(x => !ausEigen.includes(x)).sort(sort).filter(([z]) => { const s = z.name.split(/[ ,(]/)[0]; if (gesehen.has(s) || (proKat[z.kategorie] || 0) >= 2) return false; gesehen.add(s); proKat[z.kategorie] = (proKat[z.kategorie] || 0) + 1; return true; });
+  return [...ausEigen, ...rest].slice(0, 6).map(([z, v, p]) => ({ name: z.name, w: v, portion: p, eigen: eigen.has(z.id) }));
 }
 function wissenMengeHtml(k) {
   const n = K.naehrstoffe && K.naehrstoffe[k]; const ziele = typeof aktuelleZiele === 'function' ? aktuelleZiele() : null;
@@ -1500,7 +1521,7 @@ function wissenMengeHtml(k) {
 }
 function wissenInhaltHtml(k, kurz) {
   const w = NAEHRSTOFF_WISSEN[k]; const nico = typeof nicoAn === 'function' && nicoAn(); const lm = wissenLebensmittel(k);
-  const lmHtml = lm.length ? `<h4>${WISSEN_VIEL_DRIN.includes(k) ? 'Steckt viel drin in' : 'Gute Quellen'}</h4><p class="klein">${lm.map(x => `${esc(x.name)}${x.eigen ? ' <span class="chip">hast du</span>' : ''}`).join(' · ')} <span class="leise">(je 100 g)</span></p>` : '';
+  const lmHtml = lm.length ? `<h4>${WISSEN_VIEL_DRIN.includes(k) ? 'Steckt viel drin in' : 'Gute Quellen'}</h4><p class="klein">${lm.map(x => `${esc(x.name)} <span class="leise">(${zahlDE(x.portion)} g)</span>${x.eigen ? ' <span class="chip">hast du</span>' : ''}`).join(' · ')} <span class="leise">– je übliche Portion</span></p>` : '';
   const quellen = `<p class="leise klein">Quellen: ${arr(w.quellen).map(q => `<a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.name)}</a> (gelesen ${esc(datumDE(q.gelesen))})`).join(' · ')}</p>`;
   if (nico) return `<p>${esc(w.nico || w.wofuer)}</p>${lmHtml}${quellen}`;
   return `<p>${esc(w.wofuer)}</p><h4>Warum für dich</h4><p class="klein">${esc(w.relevant)}</p>${lmHtml}
@@ -1577,7 +1598,8 @@ document.addEventListener('click', ev => { const b = ev.target.closest('[data-a=
 /* ===================== 2.42 (C1) „Was hab ich da?“-Baukasten (ohne KI, offline) ===================== */
 // Vorrat ist vorausgewählt; Antippen fügt hinzu bzw. nimmt weg. Gerichte aus BAUKASTEN-Mustern (Basis + Eiweiß + Soße + Gemüse),
 // dazu passende Katalogrezepte („alles da“ vor „1 Zutat fehlt“). Ausschlüsse, Abneigungen (ab „meide ich“) und Tageshöchstmengen gelten.
-let bkPlus = new Set(), bkMinus = new Set(), bkListe = [], bkSlot = null;
+let bkPlus = new Set(), bkMinus = new Set(), bkListe = [], bkSlot = null, bkOffen = true;   // 2.42.1: Zutatenliste bleibt offen, bis du sie zuklappst
+document.addEventListener('toggle', ev => { if (ev.target.classList && ev.target.classList.contains('bk-zutaten')) bkOffen = ev.target.open; }, true);
 const BK_ANTEIL = { fruehstueck: 0.25, vormittag: 0.1, mittag: 0.3, nachmittag: 0.1, abend: 0.3, snack: 0.15 };
 function bkVorrat() { return new Set(arr(D.vorrat).filter(v => !(v.verbrauchsdatum && tageBis(v.verbrauchsdatum) < 0) && (v.menge == null || v.menge === '' || Number(v.menge) > 0)).map(v => v.zutat)); }
 function bkVerfuegbar() { const s = bkVorrat(); bkMinus.forEach(z => s.delete(z)); bkPlus.forEach(z => s.add(z)); return s; }
@@ -1603,23 +1625,37 @@ function bkGerichte(verf, slot) {
       kand.push({ b, e, s, g, fehlt, score: fehlt.length * 10 - (s && da(s) ? 3 : 0) - (g ? 1 : 0) });
     }
   }
+  // 2.42.1 (A5): zwei gewählte Eiweißquellen kombinieren – Fleisch/Fisch + Eier, z. B. „Hähnchen & Ei in Tomatensoße mit Reis“
+  const eiQ = eiw.find(x => x.id === 'ei' && da(x));
+  if (eiQ) for (const k of kand.filter(k => k.e.fleisch && !k.fehlt.length && !k.e.kalt).slice(0, 2)) kand.push(Object.assign({}, k, { e2: eiQ, score: k.score - 2 }));
   kand.sort((x, y) => x.score - y.score);
+  // Menge eines Eiweißteils: ans Ziel anpassen, dann deckeln (Eier ≤ 3 Stück, Fleisch/Fisch ≤ 200 g, Quark/Skyr nur ganze Becher), Tageshöchstmenge
+  const menge = (q, wunsch) => { let g = Math.max(q.g * 0.6, Math.min(q.g * 1.6, wunsch));
+    if (q.becher) g = q.becher.reduce((a, c) => Math.abs(c - g) < Math.abs(a - g) ? c : a, q.becher[0]);
+    else if (q.stueck) g = Math.max(1, Math.round(g / q.stueck)) * q.stueck; else g = Math.round(g / 10) * 10;
+    if (q.max) g = Math.min(g, q.stueck ? Math.floor(q.max / q.stueck) * q.stueck : q.max);
+    let hinweis = ''; if (maxTag[q.zutat] != null) { const rest = Math.max(0, maxTag[q.zutat] - heuteG(q.zutat)); if (g > rest) { g = q.stueck ? Math.floor(rest / q.stueck) * q.stueck : Math.floor(rest / 10) * 10; hinweis = `auf deine Tageshöchstmenge (${zahlDE(maxTag[q.zutat])} g) begrenzt`; } }
+    return { g, hinweis }; };
+  const proP = zid => { const w = bkTeilWerte(zid, 100); return w ? Number(w.naehr.protein) || 0 : 0; };
   const proE = {}; const out = [];
-  for (const k of kand) { if ((proE[k.e.id] || 0) >= 2 || out.length >= 6) continue; proE[k.e.id] = (proE[k.e.id] || 0) + 1;
-    // Eiweißmenge ans Ziel der Mahlzeit anpassen (0,6–1,6 × Standard), Eier in ganzen Stück, Tageshöchstmenge beachten
-    let eg = k.e.g; const ew = bkTeilWerte(k.e.zutat, 100); const pro100 = ew && ew.naehr.protein;
-    if (zielP && pro100 > 0) { const andere = [k.b, k.s, k.g].filter(Boolean).reduce((s, t) => s + ((bkTeilWerte(t.zutat, t.g) || { naehr: {} }).naehr.protein || 0), 0); eg = Math.max(k.e.g * 0.6, Math.min(k.e.g * 1.6, (zielP - andere) / pro100 * 100)); }
-    eg = k.e.stueck ? Math.max(1, Math.round(eg / k.e.stueck)) * k.e.stueck : Math.round(eg / 10) * 10;
-    let maxHinweis = ''; if (maxTag[k.e.zutat] != null) { const rest = Math.max(0, maxTag[k.e.zutat] - heuteG(k.e.zutat)); if (eg > rest) { eg = k.e.stueck ? Math.floor(rest / k.e.stueck) * k.e.stueck : Math.floor(rest / 10) * 10; maxHinweis = `auf deine Tageshöchstmenge (${zahlDE(maxTag[k.e.zutat])} g) begrenzt`; } }
-    if (!(eg > 0)) continue;
-    const pfanne = [k.e, k.g].some(t => t && (B.BAUSTEINE[t.baustein] || {}).pfanne);
-    const teile = [[k.b.zutat, k.b.g], [k.e.zutat, eg], ...(k.s ? [[k.s.zutat, k.s.g], ...arr(k.s.extra)] : []), ...(k.g ? [[k.g.zutat, k.g.g]] : []), ...(pfanne ? [[B.oel.zutat, B.oel.g]] : [])].filter(([z]) => Z[z]);
+  for (const k of kand) { if ((proE[k.e.id + (k.e2 ? '+' : '')] || 0) >= 2 || out.length >= 6) continue; proE[k.e.id + (k.e2 ? '+' : '')] = (proE[k.e.id + (k.e2 ? '+' : '')] || 0) + 1;
+    const andere = [k.b, k.s, k.g].filter(Boolean).reduce((s, t) => s + proP(t.zutat) * t.g / 100, 0);
+    const e2g = k.e2 ? k.e2.stueck * 2 : 0; const e2p = k.e2 ? proP(k.e2.zutat) * e2g / 100 : 0;
+    const m1 = menge(k.e, zielP && proP(k.e.zutat) > 0 ? (zielP - andere - e2p) / proP(k.e.zutat) * 100 : k.e.g); const eg = m1.g; if (!(eg > 0)) continue;
+    const pfanne = [k.e, k.e2, k.g].some(t => t && (B.BAUSTEINE[t.baustein] || {}).pfanne);
+    let teile = [[k.b.zutat, k.b.g], [k.e.zutat, eg], ...(k.e2 ? [[k.e2.zutat, e2g]] : []), ...(k.s ? [[k.s.zutat, k.s.g], ...arr(k.s.extra)] : []), ...(k.g ? [[k.g.zutat, k.g.g]] : []), ...(pfanne ? [[B.oel.zutat, B.oel.g]] : [])].filter(([z]) => Z[z]);
+    const protSumme = l => l.map(([z, g]) => bkTeilWerte(z, g)).filter(Boolean).reduce((s, w) => s + (Number(w.naehr.protein) || 0), 0);
+    // Ziel nicht erreicht → zweite Eiweißquelle als Nachtisch (nur wenn gewählt bzw. im Vorrat), sonst ehrlich die Lücke nennen
+    let zusatz = null, luecke = null;
+    if (zielP && protSumme(teile) < zielP - 5) { const nach = eiw.find(x => x.kalt && da(x) && x.zutat !== k.e.zutat);
+      if (nach) { const ng = (nach.becher || [nach.g])[0]; zusatz = `+ ${zahlDE(ng)} g ${nach.name} als Nachtisch`; teile = [...teile, [nach.zutat, ng]]; }
+      if (protSumme(teile) < zielP - 5) luecke = Math.round(zielP - protSumme(teile)); }
     const werte = teile.map(([z, g]) => bkTeilWerte(z, g)).filter(Boolean); const sum = key => werte.reduce((s, w) => s + (Number(w.naehr[key]) || 0), 0);
     const preise = teile.map(([z, g]) => bkPreis(z, g)); const preis = preise.reduce((s, p) => s + (p || 0), 0); const ohnePreis = preise.filter(p => p == null).length;
-    const name = `${k.e.name}${k.s ? ' ' + k.s.name_in : ''} mit ${k.b.name}${k.g ? ' und ' + k.g.name : ''}`;
-    const bs = [k.b, k.e, k.g, k.s].filter(Boolean).map(t => { const x = B.BAUSTEINE[t.baustein] || {}; return (x.reiskocher && hatGeraet('reiskocher')) ? x.reiskocher : (x.eierkocher && hatGeraet('eierkocher') && !k.s) ? x.eierkocher : x.text; }).filter(Boolean);
+    const name = `${k.e.name}${k.e2 ? ' & Ei' : ''}${k.s ? ' ' + k.s.name_in : ''} mit ${k.b.name}${k.g ? ' und ' + k.g.name : ''}`;
+    const bs = [k.b, k.e, k.e2, k.g, k.s].filter(Boolean).map(t => { const x = B.BAUSTEINE[t.baustein] || {}; return (x.reiskocher && hatGeraet('reiskocher')) ? x.reiskocher : (x.eierkocher && hatGeraet('eierkocher') && !k.s) ? x.eierkocher : x.text; }).filter(Boolean);
     const sicher = [...new Set([k.b, k.e].map(t => (B.BAUSTEINE[t.baustein] || {}).sicher).filter(Boolean))].map(s => B.SICHER[s]);
-    out.push({ name, teile, kcal: sum('kcal'), protein: sum('protein'), preis, ohnePreis, fehlt: k.fehlt.map(t => t.zutat), anleitung: [...new Set(bs)], sicher, maxHinweis });
+    out.push({ name, teile, kcal: sum('kcal'), protein: sum('protein'), preis, ohnePreis, fehlt: k.fehlt.map(t => t.zutat), anleitung: [...new Set(bs)], sicher, maxHinweis: m1.hinweis, zusatz, luecke, zielP });
   }
   return out;
 }
@@ -1638,13 +1674,13 @@ function vBaukasten() {
   bkListe = bkGerichte(verf, slot); const rz = bkRezepte(verf);
   const karte = (g, i) => `<article class="karte bk-karte"><h3 style="margin:0">${esc(g.name)}</h3>
     <p class="klein" style="margin:4px 0">${zahlDE(g.kcal)} kcal · <b>${zahlDE(g.protein)} g Eiweiß</b> · ${g.preis > 0 ? (g.ohnePreis ? 'mind. ' : '') + eur(g.preis) : 'Preis ?'} je Portion${g.fehlt.length ? ` · <span class="chip warn">fehlt: ${esc(g.fehlt.map(z => (Z[z] || {}).name || z).join(', '))}</span>` : ' · <span class="chip gut">alles da</span>'}</p>
-    <p class="leise klein" style="margin:0 0 4px">${g.teile.map(([z, gr]) => `${zahlDE(gr)} g ${esc((Z[z] || {}).name || z)}`).join(' · ')}${g.maxHinweis ? ` · ${esc(g.maxHinweis)}` : ''}</p>
+    <p class="leise klein" style="margin:0 0 4px">${g.teile.map(([z, gr]) => `${zahlDE(gr)} g ${esc((Z[z] || {}).name || z)}`).join(' · ')}${g.maxHinweis ? ` · ${esc(g.maxHinweis)}` : ''}</p>${g.zusatz ? `<p class="klein" style="margin:0 0 4px">${esc(g.zusatz)}</p>` : ''}${g.luecke ? `<p class="klein leise" style="margin:0 0 4px">Eiweiß ${zahlDE(g.protein)} g – ${zahlDE(g.luecke)} g unter deinem Mahlzeitziel (${zahlDE(g.zielP)} g).</p>` : ''}
     <ol class="kurz-liste klein">${g.anleitung.map(t => `<li>${esc(t)}</li>`).join('')}</ol>${g.sicher.length ? `<p class="leise klein">${g.sicher.map(esc).join(' ')}</p>` : ''}
     <div class="knopfreihe"><button class="haupt klein" data-a="bk-einplanen" data-v="${i}">Einplanen (${esc(SLOT_NAME[slot])})</button><button class="klein" data-a="bk-vorlage" data-v="${i}">Als Vorlage speichern</button>${g.fehlt.length ? `<button class="klein still" data-a="bk-fehlend" data-v="${i}">Fehlendes auf die Einkaufsliste</button>` : ''}</div></article>`;
   return `<div class="seitenkopf"><h1>Was hab ich da?</h1><a class="knopf klein still" href="#/vorrat">${ico('zurueck', 'klein')} Vorrat</a></div>
   <p class="leise klein">Dein Vorrat ist vorausgewählt. Tippe an, was du außerdem da hast (oder was gerade nicht). Daraus entstehen einfache Gerichte – ohne KI, mit deinen Ausschlüssen.</p>
   <div class="filterleiste" role="group" aria-label="Für welche Mahlzeit">${slotsAktiv().map(([k, n]) => `<button class="filterchip" data-a="bk-slot" data-v="${k}" aria-pressed="${slot === k}">${n}</button>`).join('')}</div>
-  <details class="karte bk-zutaten"${verf.size ? '' : ' open'}><summary><b>Zutaten</b> <span class="leise klein">– ${verf.size} gewählt</span></summary>${gruppe('Basis', B.basis)}${gruppe('Eiweiß', B.eiweiss)}${gruppe('Soße', B.sosse)}${gruppe('Gemüse', B.gemuese)}</details>
+  <details class="karte bk-zutaten"${bkOffen ? ' open' : ''}><summary><b>Zutaten</b> <span class="leise klein">– ${verf.size} gewählt</span></summary>${gruppe('Basis', B.basis)}${gruppe('Eiweiß', B.eiweiss)}${gruppe('Soße', B.sosse)}${gruppe('Gemüse', B.gemuese)}</details>
   <h2>Gerichte (${bkListe.length})</h2>${bkListe.length ? bkListe.map(karte).join('') : '<p class="leer">Mit dieser Auswahl entsteht noch kein Gericht – mindestens eine Basis (z. B. Reis) oder ein Eiweiß (z. B. Eier) antippen.</p>'}
   ${rz.length ? `<h2>Passende Rezepte</h2><ul class="eintraege">${rz.map(x => `<li><span><a href="#/rezept/${esc(x.r.id)}"><b>${esc(x.r.titel)}</b></a><br><span class="leise klein">${x.fehlt.length ? 'fehlt: ' + esc(x.fehlt.map(z => (Z[z] || {}).name || z).join(', ')) : 'alles da'}${x.r.meta.zeit_gesamt_min ? ' · ' + esc(x.r.meta.zeit_gesamt_min) + ' Min.' : ''}</span></span></li>`).join('')}</ul>` : ''}
   <p class="leise klein">Nährwerte aus dem Katalog (BLS), Preise aus deinen gespeicherten Preisen („mind.“, wenn welche fehlen). Eiweißmenge passend zu deinem Ziel für diese Mahlzeit.</p>`;

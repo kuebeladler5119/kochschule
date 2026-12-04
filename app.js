@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.42.0';
-const APP_BUILD = '202612032148';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.42.1';
+const APP_BUILD = '202612040829';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -45,7 +45,7 @@ const arr = v => Array.isArray(v) ? v : (v == null || v === '' ? [] : [v]);
 const BEREICHE = [['fruehstueck', 'Frühstück'], ['vorspeise', 'Vorspeise & Kleines'], ['suppe', 'Suppe & Eintopf'], ['salat', 'Salat & Bowl'], ['hauptgericht', 'Hauptgericht'], ['beilage', 'Beilage'], ['sauce', 'Sauce, Dip & Dressing'], ['snack', 'Snack'], ['dessert', 'Dessert'], ['backen', 'Backen']];
 const BEREICH_NAME = Object.fromEntries(BEREICHE);
 const RICHTUNGEN = [['schnell', 'schnell (≤ 30 Min.)'], ['wenig', 'wenig Aufwand'], ['fitness', 'fitnessgeeignet'], ['lernen', 'Neues lernen'], ['anspruchsvoll', 'anspruchsvoll']];
-const GERAETE = { kochfeld: 'Kochfeld', backofen: 'Backofen', backblech: 'Backblech', auflaufform: 'Auflaufform', pfanne: 'Pfanne', deckel: 'Deckel (passend)', topf: 'Topf', reiskocher: 'Reiskocher', kochmesser: 'Kochmesser', schneidebrett: 'Schneidebrett', kuechenwaage: 'Küchenwaage', reibe: 'Reibe', sieb: 'Sieb', schneebesen: 'Schneebesen', kartoffelstampfer: 'Kartoffelstampfer/-presse', puerierstab: 'Pürierstab', kernthermometer: 'Kernthermometer', glaeser: 'Gläser/Förmchen', schuessel: 'Rührschüssel', backpapier: 'Backpapier', moerser: 'Mörser', sparschaeler: 'Sparschäler', nudelholz: 'Nudelholz', kelle: 'Schöpfkelle', pfannenwender: 'Pfannenwender', kochloeffel: 'Kochlöffel', gabel: 'Gabel', heissluftfritteuse: 'Heißluftfritteuse', wasserkocher: 'Wasserkocher', mikrowelle: 'Mikrowelle', eierkocher: 'Eierkocher', mixer: 'Standmixer', wok: 'Wok', kuechenmaschine: 'Küchenmaschine', waffeleisen: 'Waffeleisen', dampfgarer: 'Dampfgarer', toaster: 'Toaster' };
+const GERAETE = { kochfeld: 'Kochfeld', backofen: 'Backofen', backblech: 'Backblech', auflaufform: 'Auflaufform', pfanne: 'Pfanne', deckel: 'Deckel (passend)', topf: 'Topf', reiskocher: 'Reiskocher', kochmesser: 'Kochmesser', schneidebrett: 'Schneidebrett', kuechenwaage: 'Küchenwaage', reibe: 'Reibe', sieb: 'Sieb', schneebesen: 'Schneebesen', kartoffelstampfer: 'Kartoffelstampfer/-presse', puerierstab: 'Pürierstab', kernthermometer: 'Kernthermometer', glaeser: 'Gläser/Förmchen', schuessel: 'Rührschüssel', backpapier: 'Backpapier', moerser: 'Mörser', sparschaeler: 'Sparschäler', nudelholz: 'Nudelholz', kelle: 'Schöpfkelle', pfannenwender: 'Pfannenwender', kochloeffel: 'Kochlöffel', gabel: 'Gabel', heissluftfritteuse: 'Heißluftfritteuse', wasserkocher: 'Wasserkocher', mikrowelle: 'Mikrowelle', eierkocher: 'Eierkocher', mixer: 'Standmixer', loeffel: 'Löffel', messbecher: 'Messbecher', dosenoeffner: 'Dosenöffner', wok: 'Wok', kuechenmaschine: 'Küchenmaschine', waffeleisen: 'Waffeleisen', dampfgarer: 'Dampfgarer', toaster: 'Toaster' };
 const LADEN = ['Obst & Gemüse', 'Brot & Backwaren', 'Kühlregal: Milch, Eier, Käse', 'Fleisch & Fisch', 'Tiefkühl', 'Trockenware: Getreide, Nudeln, Hülsenfrüchte', 'Konserven & Gläser', 'Öl, Essig, Würzsaucen', 'Gewürze', 'Backzutaten & Süßes', 'Sonstiges'];
 const LADEN_ID = { 'zut-dosentomaten': 6, 'zut-tomatenmark': 6, 'zut-kidneybohne': 6, 'zut-kapern': 6, 'zut-gemuesebruehe': 6, 'zut-petersilie': 0, 'zut-basilikum': 0, 'zut-himbeeren': 4, 'zut-weissbrot': 1, 'zut-butter': 2, 'zut-sahne': 2, 'zut-joghurt': 2, 'zut-griechischer-joghurt': 2, 'zut-parmesan': 2, 'zut-milch': 2, 'zut-sojasauce': 7, 'zut-apfelessig': 7, 'zut-rapsoel': 7, 'zut-olivenoel': 7, 'zut-honig': 9, 'zut-zucker': 9, 'zut-weizenmehl': 9, 'zut-speisestaerke': 9, 'zut-agar-agar': 9, 'zut-vanille': 9, 'zut-sonnenblumenkerne': 5, 'zut-ingwer': 0, 'zut-knoblauch': 0, 'zut-limette': 0, 'zut-zitrone': 0, 'zut-salz': 8, 'zut-pfeffer': 8 };
 const LADEN_KAT = { gemuese: 0, obst: 0, milch: 2, ei: 2, fleisch: 3, fisch: 3, getreide: 5, huelsenfrucht: 5, fett: 7, gewuerz_kraut: 8, sonstiges: 10 };
@@ -295,9 +295,30 @@ function rezeptInfo(r) {
 }
 /* Harte Filter: Ausschlüsse, Ernährungsweise, Allergien, „esse ich nie“ (Logik in ernaehrung.js) */
 function ausgeschlossen(r) { return rezeptPruefung(r).hart; }
+const GERAET_ARTIKEL = { mixer: 'einen Mixer oder Pürierstab', backofen: 'einen Backofen', kochfeld: 'ein Kochfeld', mikrowelle: 'eine Mikrowelle', reiskocher: 'einen Reiskocher', eierkocher: 'einen Eierkocher', heissluftfritteuse: 'eine Heißluftfritteuse', wasserkocher: 'einen Wasserkocher', wok: 'einen Wok', kuechenmaschine: 'eine Küchenmaschine', waffeleisen: 'ein Waffeleisen', dampfgarer: 'einen Dampfgarer', toaster: 'einen Toaster' };
+// Grund eines Ausschlusses in Worten (erste harte Zutat → Gruppe): „enthalten Schwein“, „enthalten Fisch“ … sonst „passen nicht zu deinen Ausschlüssen“
+function ausschlussGrund(r) {
+  const aus = typeof effektiveAusschluesse === 'function' ? effektiveAusschluesse() : []; const name = { schwein: 'enthalten Schwein', rind: 'enthalten Rind', gefluegel: 'enthalten Geflügel', fisch: 'enthalten Fisch', meeresfruechte: 'enthalten Meeresfrüchte', alkohol: 'enthalten Alkohol', gemischt: 'enthalten Fleisch' };
+  for (const z of r.zutaten) { const zz = Z[z.zutat]; if (!zz) continue; const g = [zz.tier_herkunft, ...arr(zz.ausschluss_gruppen)].find(x => aus.includes(x)); if (g) return name[g] || `enthalten ${g}`; if ((D.einstellungen.abneigungen || {})[zz.id] === 3) return `enthalten etwas, das du nie isst`; }
+  return 'passen nicht zu Allergien bzw. Ernährungsweise';
+}
+/* 2.42.1 (A1): Ausgeblendet wird nur noch wegen echter Geräte. Kleinzeug (Schneidebrett, Schüssel, Sieb, Pfanne, Topf …) zählt immer
+   als vorhanden – wer es wirklich nicht hat, sieht es im Rezept unter „Geräte“. Mixer und Pürierstab ersetzen einander. */
+const ECHTE_GERAETE = ['kochfeld', 'backofen', 'mikrowelle', 'mixer', 'puerierstab', 'reiskocher', 'eierkocher', 'heissluftfritteuse', 'wasserkocher', 'wok', 'kuechenmaschine', 'waffeleisen', 'dampfgarer', 'toaster'];
+const GERAET_ERSATZ = { mixer: ['mixer', 'puerierstab'], puerierstab: ['puerierstab', 'mixer'] };
+// Grundausstattung, die immer als vorhanden gilt (nur zur Anzeige und für die einmalige Ergänzung gespeicherter Listen)
+const GERAETE_IMMER = ['schneidebrett', 'kochmesser', 'schuessel', 'gabel', 'loeffel', 'kochloeffel', 'pfannenwender', 'schneebesen', 'sieb', 'pfanne', 'topf', 'deckel', 'reibe', 'messbecher', 'backpapier', 'dosenoeffner', 'backblech', 'auflaufform', 'kuechenwaage', 'sparschaeler', 'kelle', 'kartoffelstampfer', 'glaeser'];
+function geraeteMigration2421() {
+  const e = D.einstellungen; if (!Array.isArray(e.geraete) || e.geraete_grund_2421) return;
+  const fehlt = GERAETE_IMMER.filter(g => !e.geraete.includes(g));
+  aendere(null, d => { d.einstellungen.geraete = [...d.einstellungen.geraete, ...fehlt]; d.einstellungen.geraete_grund_2421 = true; }, { neuZeichnen: false });
+  if (fehlt.length) setTimeout(() => { toast('Geräteliste aktualisiert – Grundausstattung zählt jetzt immer.'); const t = document.getElementById('toast'); if (t) t.insertAdjacentHTML('beforeend', '<a class="knopf klein still" href="#/einstellungen">Ansehen</a>'); }, 400);
+}
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="geraet-hab-ich"]'); if (!b) return; const g = b.dataset.v;
+  aendere(`${GERAETE[g] || g} ergänzt – Rezepte damit werden wieder gezeigt`, d => { d.einstellungen.geraete = [...new Set([...arr(d.einstellungen.geraete), g])]; }); });
 function geraeteFehlen(r) {
   const g = typeof aktiveGeraete === 'function' ? aktiveGeraete() : D.einstellungen.geraete; if (!g) return null;   // 2.37: Geräte am heutigen Ort
-  return arr(r.meta.geraete_noetig).filter(x => !g.includes(x));
+  return [...new Set(arr(r.meta.geraete_noetig).filter(x => ECHTE_GERAETE.includes(x) && !(GERAET_ERSATZ[x] || [x]).some(y => g.includes(y))).map(x => x === 'puerierstab' ? 'mixer' : x))];
 }
 function vorratMenge(zid) {
   let menge = 0, unbekannt = false, vorhanden = false, reicht = false;
@@ -559,7 +580,13 @@ function kbErgebnisHtml() {
   const geraeteAus = filterOhnePersoenlich.filter(x => !x.aus.length && x.ger && x.ger.length).length;
   const sortiert = f.suche ? liste.sort((x, y) => suchRang(y.r, f.suche) - suchRang(x.r, f.suche) || y.b.punkte - x.b.punkte)
     : D.vorrat.length || f.richtung.length ? liste.sort((x, y) => y.b.punkte - x.b.punkte) : liste.sort((x, y) => BEREICHE.findIndex(b => b[0] === x.r.meta.bereich) - BEREICHE.findIndex(b => b[0] === y.r.meta.bereich));
-  return `${filterKopfHtml(f, sortiert.length, persoenlichAus, geraeteAus)}${D.vorrat.length && sortiert.length && !f.suche ? '<p class="leise klein">sortiert nach Vorrat und Wunsch</p>' : ''}
+  // 2.42.1 (A1): Gründe gruppiert – „12 brauchen einen Mixer [Hab ich]“, „8 enthalten Schwein“
+  const ausGruende = (() => { if (!persoenlichAus && (!geraeteAus || f.ohneGeraete)) return ''; const ger = {}, hart = {};
+    filterOhnePersoenlich.forEach(x => { if (x.aus.length) { const g = ausschlussGrund(x.r); hart[g] = (hart[g] || 0) + 1; } else if (!f.ohneGeraete && x.ger && x.ger.length) x.ger.forEach(gg => { ger[gg] = (ger[gg] || 0) + 1; }); });
+    const zeilen = [...Object.entries(ger).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<li>${n} ${n === 1 ? 'braucht' : 'brauchen'} ${esc(GERAET_ARTIKEL[g] || GERAETE[g] || g)} <button class="klein still" data-a="geraet-hab-ich" data-v="${esc(g)}">Hab ich</button></li>`),
+      ...Object.entries(hart).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<li>${n} ${esc(g)}</li>`)];
+    return zeilen.length ? `<details class="aus-gruende klein"><summary>Warum ausgeblendet?</summary><ul>${zeilen.join('')}</ul><p class="leise">Ausschlüsse änderst du unter <a href="#/einstellungen">Mahlzeiten, Nico-Modus, Küche</a>.</p></details>` : ''; })();
+  return `${filterKopfHtml(f, sortiert.length, persoenlichAus, geraeteAus)}${ausGruende}${D.vorrat.length && sortiert.length && !f.suche ? '<p class="leise klein">sortiert nach Vorrat und Wunsch</p>' : ''}
   ${sortiert.length ? `<div class="raster karten">${sortiert.map(({ r, b, ger }) => rezeptKarte(r, b, ger)).join('')}</div>` : (f.suche && aktiveFilter(f).length === 1 ? `<div class="leer">${ico('leer')}<p><b>Kein Rezept zu „${esc(f.suche)}“.</b></p><p class="klein">Andere Schreibweise oder eine Zutat versuchen (z. B. „Huhn“, „Linsen“).</p></div>` : lockerungenHtml(f, kandidaten))}`;
 }
 function filterMerken() { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
@@ -1172,7 +1199,8 @@ function vEinstellungen() {
   <div class="karte"><h2 style="margin-top:0">Ausschlüsse</h2><p class="leise klein">${e.ausschluesse == null ? 'Noch nicht festgelegt.' : 'Rezepte mit diesen Zutaten werden ausgeblendet; unklare Produkte werden als „prüfen“ markiert.'}</p>
     ${gruppen.map(g => `<label style="display:flex"><input type="checkbox" name="aus" value="${esc(g)}" ${(e.ausschluesse || []).includes(g) ? 'checked' : ''}> ${esc(gName[g] || g)}</label>`).join('')}</div>
   <div class="karte"><h2 style="margin-top:0">Geräte</h2><p class="leise klein">${e.geraete == null ? 'Noch nicht erfasst – Rezepte werden nicht nach Geräten gefiltert.' : 'Rezepte, die ein fehlendes Gerät brauchen, werden ausgeblendet.'}</p>
-    ${geraete.map(g => `<label style="display:flex"><input type="checkbox" name="ger" value="${esc(g)}" ${(e.geraete || []).includes(g) ? 'checked' : ''}> ${esc(GERAETE[g] || g)}</label>`).join('')}
+    <p class="klein"><b>Grundausstattung (immer da):</b> ${esc(GERAETE_IMMER.map(g => GERAETE[g] || g).join(', '))}</p>
+    ${ECHTE_GERAETE.filter(g => g !== 'puerierstab' || !ECHTE_GERAETE.includes('mixer')).map(g => `<label style="display:flex"><input type="checkbox" name="ger" value="${esc(g)}" ${(e.geraete || []).includes(g) || (g === 'mixer' && (e.geraete || []).includes('puerierstab')) ? 'checked' : ''}> ${esc(g === 'mixer' ? 'Mixer oder Pürierstab' : GERAETE[g] || g)}</label>`).join('')}
     <label style="display:flex;margin-top:8px"><input type="checkbox" name="ger_erfasst" ${e.geraete != null ? 'checked' : ''}> Geräteliste ist vollständig (Filter aktiv)</label>
     <h3>Hinweise zu deinen Geräten</h3><p class="leise klein">Werden in Rezepten und im Kochmodus angezeigt, z. B. welche Herdstufe zu „mittel“ passt oder welches Programm dein Reiskocher hat. Bleiben nur auf diesem Gerät.</p>
     ${['kochfeld', 'pfanne', 'backofen', 'reiskocher', 'kernthermometer'].map(g => `<label class="feld"><span>${esc(GERAETE[g] || g)}</span><textarea name="hinweis_${g}" rows="2">${esc((e.geraete_hinweise || {})[g] || '')}</textarea></label>`).join('')}</div>
@@ -1187,7 +1215,7 @@ function vEinstellungen() {
 }
 vEinstellungen.danach = () => { const f = $('#einst-form'); f.addEventListener('submit', ev => { ev.preventDefault();
   const werte = n => $$(`input[name="${n}"]:checked`, f).map(x => x.value);
-  aendere('Einstellungen gespeichert', d => { const e = d.einstellungen; e.ausschluesse = werte('aus'); e.geraete = f.ger_erfasst.checked ? werte('ger') : null; e.grundvorrat = f.gv_erfasst.checked ? werte('gv') : null;
+  aendere('Einstellungen gespeichert', d => { const e = d.einstellungen; e.ausschluesse = werte('aus'); e.geraete = f.ger_erfasst.checked ? [...new Set([...werte('ger'), ...GERAETE_IMMER, ...arr(e.geraete).filter(g => !ECHTE_GERAETE.includes(g))])] : null; e.grundvorrat = f.gv_erfasst.checked ? werte('gv') : null;
     const gh = Object.assign({}, e.geraete_hinweise || {}); ['kochfeld', 'pfanne', 'backofen', 'reiskocher', 'kernthermometer'].forEach(g => { const v = f['hinweis_' + g].value.trim(); if (v) gh[g] = v; else delete gh[g]; }); e.geraete_hinweise = gh;
     e.portionen = Number(f.portionen.value) || 2; e.hilfen_offen = f.hilfen.checked; }); }); };
 
@@ -1566,6 +1594,7 @@ try { const standalone = (window.matchMedia && matchMedia('(display-mode: standa
   sessionStorage.setItem('fitomat-start', '1'); } catch (e) { /* privates Fenster */ }
 try { if (typeof kraftMigration === 'function') kraftMigration(); } catch (e) { console.error('kraftMigration', e); }
 try { if (typeof slotMigration === 'function') slotMigration(); } catch (e) { console.error('slotMigration', e); }
+try { geraeteMigration2421(); } catch (e) { console.error('geraeteMigration2421', e); }
 if (!profilImportAusAdresse()) route();
 // Sobald persönliche Daten vorhanden sind, einmalig dauerhaften Speicher anfragen (der Browser entscheidet; kein Versprechen)
 try { if (!istNeu && navigator.storage && navigator.storage.persisted && navigator.storage.persist) navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist().catch(() => {}); }).catch(() => {}); } catch (e) { /* */ }
