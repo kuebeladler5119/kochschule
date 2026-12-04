@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612041805 */
+/* Fitomat-Build 202612041912 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -1274,8 +1274,9 @@ function trPlanHtml(id) {
       <button class="haupt klein" data-a="tr-start" data-v="${esc(pe.routine)}" data-plan="${esc(p.id)}" data-pe="${i}" ${t.aktiv ? 'disabled' : ''}>▶ Starten</button></div>
       <div class="zeile pe-leiste">
       ${(() => { const r = t.routinen.find(x => x.id === pe.routine); return r && r.uebungen.length ? `<details class="klein pe-uebungen"><summary>Übungen (${r.uebungen.length})</summary><p style="margin:.3em 0"><a href="#/training/routine/${esc(pe.routine)}">Übungen und Startwerte bearbeiten</a></p><ul class="anl-liste">${r.uebungen.map(x => `<li><span>${esc(ueb(x.uebung).name)}${x.variante ? ` <span class="leise">· ${esc(x.variante)}</span>` : ''}</span>${anleitungsKnopf('tr', x.uebung, x.variante, true)}</li>`).join('')}</ul></details>` : `<a class="klein" href="#/training/routine/${esc(pe.routine)}">Übungen und Startwerte</a>`; })()}
-      <details class="klein pe-bearb"><summary>${pe.tag ? esc((WOCHENTAGE.find(w => w[0] === pe.tag) || [, ''])[1]) : 'flexibel'} · Tag, Reihenfolge</summary>
-      <label class="feld"><span>Wochentag (optional)</span><select data-tr-pe-tag="${i}"><option value="">flexibel</option>${WOCHENTAGE.map(([k, n]) => `<option value="${k}" ${pe.tag === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <details class="klein pe-bearb"><summary>${pe.tag ? esc((WOCHENTAGE.find(w => w[0] === pe.tag) || [, ''])[1]) : 'flexibel'}${pe.uhrzeit ? ' ' + esc(pe.uhrzeit) : ''} · Tag, Reihenfolge</summary>
+      <div class="zeile"><label class="feld"><span>Wochentag (optional)</span><select data-tr-pe-tag="${i}"><option value="">flexibel</option>${WOCHENTAGE.map(([k, n]) => `<option value="${k}" ${pe.tag === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="feld"><span>Uhrzeit (optional)</span><input type="time" data-tr-pe-zeit="${i}" value="${esc(pe.uhrzeit || '')}"></label></div>
       <div class="reihen-knoepfe"><button class="still" data-a="tr-pe-hoch" data-v="${i}" ${i ? '' : 'disabled'} aria-label="Einheit nach oben">▲ nach oben</button><button class="still" data-a="tr-pe-weg" data-v="${i}">✕ entfernen</button></div></details></div></li>`).join('')}</ol>` : '<p class="leise">Noch keine Einheit im Plan.</p>'}
   <div class="knopfreihe">${p.aktiv ? `<button data-a="tr-plan-inaktiv" data-v="${esc(p.id)}">Deaktivieren</button>` : `<button class="haupt" data-a="tr-plan-aktiv" data-v="${esc(p.id)}">Als aktiven Plan verwenden</button>`}</div>
   <details class="karte plan-mehr"${!p.einheiten.length || (trQrAnzeige && trQrAnzeige.id === p.id) ? ' open' : ''}><summary><b>Plan bearbeiten</b> <span class="leise klein">Einheit hinzufügen, duplizieren, übertragen, archivieren</span></summary>
@@ -1911,7 +1912,7 @@ function naechsterSatzText(e, ui, si) {
 }
 function planKopie(d, p) {
   const map = {}; const t = d.training;
-  const neu = { id: uid('plan'), name: p.name.replace(/ – historische Vorlage$/, '') + ' (meine Variante)', art: 'eigen', aktiv: false, erstellt: heute(), kopie_von: p.id, einheiten: p.einheiten.map(pe => { const r = t.routinen.find(x => x.id === pe.routine); if (!r) return null; const nr = JSON.parse(JSON.stringify(r)); nr.id = uid('rou'); delete nr.historisch; nr.name = r.name; t.routinen.push(nr); map[r.id] = nr.id; return { routine: nr.id, tag: pe.tag || '' }; }).filter(Boolean) };
+  const neu = { id: uid('plan'), name: p.name.replace(/ – historische Vorlage$/, '') + ' (meine Variante)', art: 'eigen', aktiv: false, erstellt: heute(), kopie_von: p.id, einheiten: p.einheiten.map(pe => { const r = t.routinen.find(x => x.id === pe.routine); if (!r) return null; const nr = JSON.parse(JSON.stringify(r)); nr.id = uid('rou'); delete nr.historisch; nr.name = r.name; t.routinen.push(nr); map[r.id] = nr.id; return Object.assign({ routine: nr.id, tag: pe.tag || '' }, pe.uhrzeit ? { uhrzeit: pe.uhrzeit } : {}); }).filter(Boolean) };
   t.plaene.push(neu); return neu;
 }
 document.addEventListener('click', ev => {
@@ -2067,6 +2068,7 @@ document.addEventListener('change', ev => {
   if (d.trRCheck === 'zeit') { const rid = location.hash.split('/')[3]; aendere(null, () => { const x = trDaten().routinen.find(r => r.id === rid).uebungen[Number(d.i)]; x.messung = el.checked ? 'zeit' : 'wdh'; }); return; }
   if (d.trRCheck) { const rid = location.hash.split('/')[3]; trSpeichernStill(() => { trDaten().routinen.find(r => r.id === rid).uebungen[Number(d.i)][d.trRCheck] = el.checked; }); return; }
   if (d.trPeTag != null) { const pid = location.hash.split('/')[3]; trSpeichernStill(() => { trDaten().plaene.find(x => x.id === pid).einheiten[Number(d.trPeTag)].tag = el.value; }); return; }
+  if (d.trPeZeit != null) { const pid = location.hash.split('/')[3]; const v = /^\d{2}:\d{2}$/.test(el.value) ? el.value : ''; trSpeichernStill(() => { const pe = trDaten().plaene.find(x => x.id === pid).einheiten[Number(d.trPeZeit)]; if (v) pe.uhrzeit = v; else delete pe.uhrzeit; }); return; }
   if (d.trEinst) { trSpeichernStill(() => { trDaten().einstellungen[d.trEinst] = el.checked; }); return; }
   if (d.trCheck) { aendere(null, () => { const e = trEinheit(); e.check = Object.assign({}, e.check || {}, { [d.trCheck]: el.value }); }); return; }
   if (d.trUQual != null) { trSpeichernStill(() => { trEinheit().uebungen[Number(d.trUQual)].qualitaet = el.value; }); return; }

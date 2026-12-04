@@ -1442,3 +1442,29 @@ body[data-bereich="training"] .vol-karte { padding-block: 10px; }
 .plan-einheiten .pe-leiste > details > summary { padding: 6px 0; }
 .plan-hinweis > summary { cursor: pointer; padding: 2px 0; }
 .plan-mehr > summary { cursor: pointer; }
+
+/* 2.45 Tagesbegleiter */
+.bg-jetzt { border-left: 3px solid var(--akzent, #2f7d4f); }
+.bg-jetzt-kopf { margin: 0 0 4px; font-weight: 600; }
+.bg-jetzt-titel { margin: 0; font-weight: 600; }
+.bg-jetzt .knopfreihe { margin-top: 8px; }
+.bg-jetzt-klein { margin: 6px 0 0; }
+.bg-jetzt .hg-form { margin: 0; }
+.bg-pm { font-weight: 400; }
+.bg-gewicht-zeile b { font-weight: 600; }
+.bg-kurve { width: 100%; height: auto; display: block; margin: 6px 0 2px; }
+.bg-kurve .bg-raster { stroke: currentColor; stroke-opacity: .15; stroke-width: 1; }
+.bg-kurve .bg-punkt { fill: currentColor; fill-opacity: .35; }
+.bg-kurve .bg-linie { fill: none; stroke: var(--akzent, #2f7d4f); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.bg-abend summary, .bg-phase > summary, .heute-mikros > summary, details.heute-gewicht > summary { cursor: pointer; }
+.bg-check p { margin: 6px 0; }
+.bg-check .filterchip { margin: 2px 2px 2px 0; }
+.bg-check .filterchip[aria-pressed="true"] { background: var(--akzent, #2f7d4f); color: #fff; border-color: transparent; }
+.heute-mikros > .mikro-karte { border: 0; box-shadow: none; padding: 0; margin: 8px 0 0; background: none; }
+.bg-rueckblick .bg-block { border-bottom: 1px solid var(--linie, rgba(127,127,127,.2)); padding: 6px 0; }
+.bg-rueckblick .bg-block:last-child { border-bottom: 0; }
+.bg-rueckblick .bg-block > summary { cursor: pointer; }
+.bg-empf-liste .bg-empf { display: block; padding: 10px 0; }
+.bg-wochen { padding-left: 1.1em; }
+.bg-phase .bg-tempo select { max-width: 100%; }
+.bg-woche-karte { border-left: 3px solid var(--akzent, #2f7d4f); }

@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.44.1';
-const APP_BUILD = '202612041805';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.45';
+const APP_BUILD = '202612041912';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -514,7 +514,7 @@ function route() {
   if (route.letzte && location.hash !== route.letzte) { scrollPos[route.letzte] = window.scrollY; if (typeof tbEdit !== 'undefined') tbEdit = null; if (typeof anpassDialog !== 'undefined' && anpassDialog && !location.hash.includes(anpassDialog.rid)) anpassDialog = null; }
   if (seite === 'entdecken') { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
   const app = $('#app');
-  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, planen: typeof vPlanen === 'function' ? vPlanen : vTagebuch2, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken, baukasten: typeof vBaukasten === 'function' ? vBaukasten : vEntdecken, wissen: typeof vWissen === 'function' ? vWissen : vMehr };
+  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, planen: typeof vPlanen === 'function' ? vPlanen : vTagebuch2, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, begleiter: typeof vBegleiter === 'function' ? vBegleiter : vMehr, woche: typeof vWoche === 'function' ? vWoche : vMehr, abend: typeof vAbend === 'function' ? vAbend : vMehr, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken, baukasten: typeof vBaukasten === 'function' ? vBaukasten : vEntdecken, wissen: typeof vWissen === 'function' ? vWissen : vMehr };
   if (typeof nicoKopfAnwenden === 'function') nicoKopfAnwenden();
   // 2.37: im Nico-Modus ersetzt „Deine Gerichte“ das Kochbuch; das ganze Kochbuch bleibt über #/entdecken/alle erreichbar
   const fn = seite === 'entdecken' && a !== 'alle' && typeof nicoAn === 'function' && nicoAn() ? vDeineGerichte : (views[seite] || vEntdecken);
@@ -1167,6 +1167,7 @@ function vMehr() {
   <h2 class="einst-gruppe">Ich</h2>
   <ul class="eintraege">
     ${eintrag('#/ziele', 'Ziele', z ? `${z.herkunft}: ${z.kcal ? zahlDE(z.kcal) + ' kcal' : ''}${z.protein ? ' · ' + zahlDE(z.protein) + ' g Protein' : ''}` : 'keine Ziele – optional')}
+    ${typeof vBegleiter === 'function' ? eintrag('#/begleiter', 'Tagesbegleiter', `${(() => { const ph = typeof bgPhase === 'function' ? bgPhase() : null; return ph ? esc(ph.name) + ' · ' : ''; })()}Gewichtstrend, Wochenrückblick, Tag abschließen, Kalender-Erinnerungen`) : ''}
     ${eintrag('#/einrichtung/0', 'Persönliche Angaben', `${p.ziel ? ZIELE[p.ziel][0] : 'nicht eingerichtet'} · Ernährungsweise: ${esc((WEISEN.find(w => w[0] === (D.einstellungen.ernaehrungsweise || 'alles')) || [])[1] || 'Alles')}${(D.einstellungen.allergien || []).length ? ' · Allergien: ' + D.einstellungen.allergien.length : ''}`)}
   </ul>
   <h2 class="einst-gruppe">Essen und Küche</h2>
@@ -1296,7 +1297,8 @@ function importiere(obj) {
   if (obj.art === 'kochschule-privat-import') { const e = obj.einstellungen || {}; const pe = obj.person || null; const alt = D.einstellungen.person || {};
     // Person: Alter, Geschlecht, Größe, Alltag, Training und Ziel werden übernommen; das Gewicht nur, wenn noch keins eingetragen ist (es ist eine frühere Angabe, kein neuer Messwert)
     // 2.41: Code nur mit Protein-Angaben (ohne Alter usw.) → kein „undefined“ in der Vorschau
-    const personText = pe && pe.alter != null ? ` Person: ${pe.alter} J., ${pe.geschlecht === 'm' ? 'männlich' : pe.geschlecht === 'w' ? 'weiblich' : '–'}, ${pe.groesse} cm, Alltag ${pe.alltag}, ${pe.training_einheiten} × ${pe.training_minuten} Min. ${pe.training_art === 'kraft' ? 'Krafttraining' : pe.training_art}, Ziel ${pe.ziel}${pe.defizit_kcal ? ' −' + pe.defizit_kcal + ' kcal' : ''}. Gewicht: ${alt.gewicht ? `bleibt bei deinem eingetragenen Wert (${alt.gewicht} kg)` : `${pe.gewicht} kg (${pe.gewicht_hinweis || 'frühere Angabe'})`}.` : '';
+    const zielText = pe ? `${({ aufbau: 'Aufbau', abbau: 'Fettabbau (Diät)', rekomposition: 'Rekomposition', halten: 'Halten' })[pe.ziel] || pe.ziel || '–'}${pe.ziel === 'abbau' && pe.defizit_kcal ? ' −' + pe.defizit_kcal + ' kcal' : ''}${pe.ziel === 'rekomposition' && pe.rekomp_kcal != null ? (Number(pe.rekomp_kcal) ? ' −' + pe.rekomp_kcal + ' kcal' : ' ±0 kcal') : ''}${pe.tempo_pct != null && pe.tempo_pct !== '' ? ', Tempo ' + String(pe.tempo_pct).replace('.', ',') + ' % pro Woche' : ''}` : '';
+    const personText = pe && pe.alter == null && pe.ziel ? ` Ziel: ${zielText} (übrige Angaben bleiben).` : pe && pe.alter != null ? ` Person: ${pe.alter} J., ${pe.geschlecht === 'm' ? 'männlich' : pe.geschlecht === 'w' ? 'weiblich' : '–'}, ${pe.groesse} cm, Alltag ${pe.alltag}, ${pe.training_einheiten} × ${pe.training_minuten} Min. ${pe.training_art === 'kraft' ? 'Krafttraining' : pe.training_art}, Ziel ${zielText}. Gewicht: ${alt.gewicht ? `bleibt bei deinem eingetragenen Wert (${alt.gewicht} kg)` : `${pe.gewicht} kg (${pe.gewicht_hinweis || 'frühere Angabe'})`}.` : '';
     const rgh = e.rezept_geraetehinweise || null;
     const mzNeu = arr(obj.mahlzeiten).filter(m => m && m.id && !arr(D.mahlzeiten).some(x => x.id === m.id)); const lmNeu = arr(obj.lebensmittel).filter(l => l && l.id && !arr(D.lebensmittel).some(x => x.id === l.id));
     // Neuere Fassung derselben Vorlage/desselben Produkts (höhere Versionsnummer) ersetzt die alte – gebuchte Einträge bleiben unverändert, eigene Preise am Produkt bleiben erhalten
@@ -1327,7 +1329,7 @@ function importiere(obj) {
     const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
     const tageText = l => { const t = [...new Set(l.map(x => x.datum))].sort(); return t.length ? (t.length === 1 ? datumDE(t[0]) : `${datumDE(t[0])} bis ${datumDE(t[t.length - 1])}`) : ''; };
     // Personenangaben nur melden, wenn sie sich von den gespeicherten unterscheiden (Doppelscan → „nichts Neues“)
-    const P_FELDER = ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'protein_gkg', 'protein_bezug'];
+    const P_FELDER = ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'rekomp_kcal', 'tempo_pct', 'protein_gkg', 'protein_bezug'];
     const personNeu = !!pe && (P_FELDER.some(k => pe[k] != null && pe[k] !== '' && JSON.stringify(pe[k]) !== JSON.stringify(alt[k])) || (!alt.gewicht && !!pe.gewicht));
     const teile = [mzNeu.length ? `${mzNeu.length} Mahlzeit-${mzNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} (${mzNeu.map(m => m.name).join(', ')})` : '', lmNeu.length ? `${lmNeu.length} eigene${lmNeu.length === 1 ? 's Lebensmittel' : ' Lebensmittel'} (${lmNeu.map(l => l.name).join(', ')})` : '',
       mzUpd.length ? `${mzUpd.length} ${mzUpd.length === 1 ? 'Vorlage' : 'Vorlagen'} aktualisiert (${mzUpd.map(m => m.name).join(', ')}; schon gebuchte Einträge bleiben)` : '', lmUpd.length ? `${lmUpd.length} ${lmUpd.length === 1 ? 'Produkt' : 'Produkte'} aktualisiert (${lmUpd.map(l => l.name).join(', ')}; deine Preise daran bleiben)` : '', abNeu.length ? `Abneigungen: ${abNeu.map(([k, v]) => ((typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k) + ' – ' + ((typeof ABNEIGUNG !== 'undefined' && ABNEIGUNG[v]) || v)).join(', ')} (nur, wo du noch nichts gewählt hast)` : '',
@@ -1369,7 +1371,7 @@ function importiere(obj) {
       // Standardprofil: Einrichtung nicht erneut erzwingen; berechnete Ziele nur einschalten, wenn noch keine Ziele gewählt waren
       if (d.einstellungen.einrichtung == null) d.einstellungen.einrichtung = 'importiert';
       if (pe && pe.ziel && pe.ziel !== 'keins' && (!d.einstellungen.ziele || !d.einstellungen.ziele.modus || d.einstellungen.ziele.modus === 'keine')) d.einstellungen.ziele = { modus: 'auto' };
-      if (pe) { const p = d.einstellungen.person = Object.assign({}, d.einstellungen.person || {}); ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'protein_gkg', 'protein_bezug'].forEach(k => { if (pe[k] != null && pe[k] !== '') p[k] = pe[k]; }); if (!p.gewicht && pe.gewicht) p.gewicht = pe.gewicht; } } }; }
+      if (pe) { const p = d.einstellungen.person = Object.assign({}, d.einstellungen.person || {}); ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'rekomp_kcal', 'tempo_pct', 'protein_gkg', 'protein_bezug'].forEach(k => { if (pe[k] != null && pe[k] !== '') p[k] = pe[k]; }); if (!p.gewicht && pe.gewicht) p.gewicht = pe.gewicht; } } }; }
   if (obj.art === 'fitomat-trainingsplan') return trainingsplanImport(obj);
   if (obj.art !== 'kochschule-export' || !obj.daten || typeof obj.daten.schema !== 'number') throw new Error('Unbekanntes Format (erwartet: kochschule-export).');
   if (obj.daten.schema > SCHEMA) throw new Error('Die Datei stammt von einer neueren App-Version – bitte zuerst die App aktualisieren (Mehr).');

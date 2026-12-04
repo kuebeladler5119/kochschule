@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612041805 */
+/* Fitomat-Build 202612041912 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -42,7 +42,7 @@ function eintraegeHtml(ein, tag) {
     const kcal = liste.reduce((s, e) => s + (e.naehr && e.naehr.kcal != null ? e.naehr.kcal : 0), 0); const unbek = liste.some(e => !e.naehr || e.naehr.kcal == null);
     const prot = liste.reduce((s, e) => s + (e.naehr && e.naehr.protein != null ? e.naehr.protein : 0), 0); const geplant = liste.filter(e => e.geplant).length;
     // 2.33: kompakter Kopf – Summe rechts, alle Mahlzeit-Aktionen hinter „…“
-    return `<section class="mahlzeit${geplant === liste.length ? ' nur-plan' : ''}"><div class="mahlzeit-kopf"><h3>${n}</h3><span class="mk-summe">${unbek ? 'mind. ' : ''}${zahlDE(kcal)} kcal · ${zahlDE(prot)} g P</span>${slotMenue(k, geplant, tag)}</div>
+    return `<section class="mahlzeit${geplant === liste.length ? ' nur-plan' : ''}"><div class="mahlzeit-kopf"><h3>${n}</h3><span class="mk-summe">${unbek ? 'mind. ' : ''}${zahlDE(kcal)} kcal · ${zahlDE(prot)} g P${typeof bgEiweissMarke === 'function' ? bgEiweissMarke(k, prot, false) : ''}</span>${slotMenue(k, geplant, tag)}</div>
       <ul class="eintraege kompakt">${liste.map(eintragZeile).join('')}</ul></section>`;
   }).join('');
 }
@@ -1006,7 +1006,7 @@ function wasFehltHtml(tag, s, sp, ziele) {
   const restK = Math.round(Number(ziele.kcal) - s.kcal - sp.kcal), restP = Math.round(Number(ziele.protein) - s.protein - sp.protein);
   if (restP <= 0 && restK <= 50) return `<p class="was-fehlt klein"><b>Ziele mit ${sp.eintraege ? 'Plan' : 'Gegessenem'} erreicht.</b></p>`;
   if (restP <= 0 && restK < 200) return `<p class="was-fehlt klein"><b>Ziele mit ${sp.eintraege ? 'Plan' : 'Gegessenem'} fast erreicht</b> – Protein geschafft, noch ca. ${zahlDE(Math.round(restK / 10) * 10)} kcal Spielraum.</p>`;
-  const l = wasFehltKandidaten(restK, restP);
+  const l = wasFehltKandidaten(restK, restP); if (!l.length) return '';   // 2.45: ohne echten Vorschlag keine leere Zeile „–“
   return `<div class="was-fehlt"><p class="klein" style="margin:0"><b>Noch ${restP > 0 ? zahlDE(restP) + ' g Protein' : 'kein Protein'} · ${restK > 0 ? zahlDE(restK) + ' kcal' : 'keine kcal'}</b> <span class="leise">(gegessen + geplant)</span></p>
     <div class="was-fehlt-knoepfe">${l.map(c => `<button class="klein" ${c.art === 'mz' ? `data-a="tb-mz-buchen" data-v="${esc(c.id)}"` : `data-a="tb-teil" data-v="${esc(c.id)}" data-i="${c.i}"`}><b>${esc(c.name)}</b> <span class="leise">+${zahlDE(c.protein)} g P · ${zahlDE(c.kcal)} kcal · ${kostenText(c.kosten)}</span></button>`).join('')}</div></div>`;
 }
@@ -1333,29 +1333,38 @@ function gesternOffenHtml() {
 function vHeute() {
   tbDatum = heute(); if (typeof tbTagStand !== 'undefined') tbTagStand = heute();
   const tag = heute(), s = tagWerte(tag), sp = tagWerte(tag, 'plan'), ziele = aktuelleZiele(tag);
-  const st = new Date().getHours(); const gruss = st < 11 ? 'Guten Morgen' : st < 18 ? 'Guten Tag' : 'Guten Abend';
+  const jetzt = typeof bgJetzt === 'function' ? bgJetzt() : new Date();
+  const st = jetzt.getHours(); const gruss = st < 11 ? 'Guten Morgen' : st < 18 ? 'Guten Tag' : 'Guten Abend';
   const datum = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   const tr = typeof heuteTrainingInfo === 'function' ? heuteTrainingInfo() : { oben: '', unten: '' };
   const nico = typeof nicoAn === 'function' && nicoAn();
   const wf = nico ? '' : wasFehltHtml(tag, s, sp, ziele);   // 2.37: im Nico-Modus nur Sachen von der Lieblingsliste – das übernehmen die Ein-Tipp-Knöpfe
   const t = typeof trDaten === 'function' ? trDaten() : { koerpergewicht: [] };
   const kgHeute = arr(t.koerpergewicht).some(x => x.datum === tag); const kgLetzt = [...arr(t.koerpergewicht)].sort((a, b) => b.datum.localeCompare(a.datum))[0];
-  const gewicht = kgHeute ? '' : `<section class="karte heute-gewicht" aria-label="Körpergewicht"><form id="tr-kg" class="hg-form"><input type="hidden" name="datum" value="${tag}"><label class="feld"><span>Gewicht heute (kg)</span><input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="${kgLetzt ? esc(String(kgLetzt.kg).replace('.', ',')) : 'z. B. 82,4'}" required></label><button type="submit">Speichern</button></form>${kgLetzt ? `<p class="klein leise" style="margin:2px 0 0">Zuletzt ${zahlDE(kgLetzt.kg, 1)} kg am ${esc(datumDE(kgLetzt.datum))}</p>` : ''}</section>`;
-  // 2.38: Reihenfolge Bilanz → nächste Mahlzeit → Training heute → alles Weitere (Nico: Dino-Meter über der Bilanz, Knöpfe danach)
+  // 2.45: „Jetzt“-Karte (Tagesbegleiter) – was sie zeigt, entfällt weiter unten
+  let j = null; try { j = typeof bgJetztKarte === 'function' ? bgJetztKarte(tag, jetzt) : null; } catch (e) { console.warn('Jetzt-Karte', e); j = null; }
+  j = j || {};
+  const kgForm = `<form id="tr-kg" class="hg-form"><input type="hidden" name="datum" value="${tag}"><label class="feld"><span>Gewicht heute (kg)</span><input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="${kgLetzt ? esc(String(kgLetzt.kg).replace('.', ',')) : 'z. B. 82,4'}" required></label><button type="submit">Speichern</button></form>`;
+  const gewicht = j.gewicht ? '' : nico || typeof bgGewichtKarteHtml !== 'function' ? (kgHeute ? '' : `<section class="karte heute-gewicht" aria-label="Körpergewicht">${kgForm}${kgLetzt ? `<p class="klein leise" style="margin:2px 0 0">Zuletzt ${zahlDE(kgLetzt.kg, 1)} kg am ${esc(datumDE(kgLetzt.datum))}</p>` : ''}</section>`)
+    : kgHeute || st < 11 ? bgGewichtKarteHtml(tag) : `<details class="karte heute-gewicht" aria-label="Körpergewicht"><summary><b>Gewicht</b> <span class="leise klein">heute noch nicht eingetragen</span></summary>${kgForm}${bgGewichtZeile()}</details>`;
+  // 2.38/2.45: Reihenfolge Bilanz → Jetzt → nächste Mahlzeit → Training (wenn nicht in Jetzt) → alles Weitere → Mikros (zugeklappt) → Gewicht
   const nh = nico ? nicoHeuteHtml(tag, s, sp, ziele, { teile: true }) : null;
+  const mikro = !nico && typeof mikroKarteHtml === 'function' ? mikroKarteHtml(tag, true) : '';
   return `<div class="heute-kopf"><p class="leise klein">${esc(datum)}</p><h1>${nico ? esc(nicoGruss()) : gruss}</h1></div>
   ${nico ? nh.oben : heuteBilanzHtml(s, sp, ziele)}
-  ${naechsteMahlzeitHtml(tag)}
+  ${j.html || ''}
+  ${!nico && typeof bgWocheKarteHtml === 'function' ? bgWocheKarteHtml(jetzt) : ''}
+  ${j.mahlzeit ? '' : naechsteMahlzeitHtml(tag)}
   ${wasserHtml(tag)}
-  ${tr.oben}
+  ${j.training ? '' : tr.oben}
   ${nico ? nh.unten : ''}
   ${gesternOffenHtml()}
   ${D.einstellungen.hinweis_protein ? (() => { const h = D.einstellungen.hinweis_protein; return `<section class="karte heute-gestern" aria-label="Proteinziel korrigiert"><p class="klein" style="margin:0"><b>Proteinziel korrigiert${h.alt ? `: ${zahlDE(h.alt)} g → ${zahlDE(h.neu)} g` : ` auf ${zahlDE(h.neu)} g`}.</b> Bis Version 2.35 wurde „überwiegend Krafttraining“ beim Proteinbedarf nicht berücksichtigt. Rechenweg unter <a href="#/ziele">Profil › Ziele</a>.</p><div class="knopfreihe" style="margin:6px 0 0"><button class="klein" data-a="hinweis-protein-ok">Verstanden</button></div></section>`; })() : ''}
   ${!nico && typeof eigenesZielHinweisHtml === 'function' ? eigenesZielHinweisHtml() : ''}
   ${wf ? `<details class="karte heute-fehlt" aria-label="Was fehlt heute noch?"><summary><b>Was fehlt heute noch?</b> <span class="leise klein">– Vorschläge</span></summary>${wf}</details>` : ''}
-  ${gewicht}
   ${tr.unten}
-  ${!nico && typeof mikroKarteHtml === 'function' ? mikroKarteHtml(tag, true) : ''}
+  ${mikro ? (/mk-leer/.test(mikro) ? mikro : `<details class="karte heute-mikros"><summary><b>Mikros</b> <span class="leise klein">Vitamine und Mineralstoffe – aufklappen</span></summary>${mikro}</details>`) : ''}
+  ${gewicht}
   ${startHinweiseHtml()}`;
 }
 

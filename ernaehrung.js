@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612041805 */
+/* Fitomat-Build 202612041912 */
 /* Kochschule – Modul „Ernährung & Profil“ (ab v2.0)
    Profile auf einem Gerät, Ersteinrichtung, nachvollziehbare Ziele, Tagebuch, eigene Lebensmittel, Bilder.
    Wird VOR app.js geladen; nutzt deren Funktionen (D, aendere, esc, md …) erst zur Laufzeit. Keine Server, keine KI. */
@@ -138,7 +138,9 @@ function trainingAngaben(p) {
 /* Wirksame Ziele: berechnet, manuell oder keine */
 /* 2.28: Berechnete Ziele werden beim Übernehmen festgehalten (Erhaltung, Alltag, Training, Ziel, Makros, Gewicht, Datum).
    Ändern sich Gewicht, Angaben oder Formel, zeigt „Ziele“ eine Vorschau – überschrieben wird nur nach Bestätigung. */
-function zielSchnappschuss(b) { return { datum: heute(), kcal: b.kcal, protein: b.protein, fett: b.fett, kh: b.kh, ballaststoffe: b.ballaststoffe, erhaltung: Math.round(b.gesamt), alltag: Math.round(b.alltagKcal), training: Math.round(b.trKcal), ruhe: Math.round(b.ree), gewicht: b.gewicht, gewicht_quelle: b.gewichtQuelle }; }
+function zielSchnappschuss(b, alt) { const s = { datum: heute(), kcal: b.kcal, protein: b.protein, fett: b.fett, kh: b.kh, ballaststoffe: b.ballaststoffe, erhaltung: Math.round(b.gesamt), alltag: Math.round(b.alltagKcal), training: Math.round(b.trKcal), ruhe: Math.round(b.ree), gewicht: b.gewicht, gewicht_quelle: b.gewichtQuelle };
+  // 2.45: übernommene Nachsteuerung aus dem Wochenrückblick bleibt bei einer Neuberechnung erhalten (geht in die Kohlenhydrate)
+  const n = alt && Number(alt.nachgesteuert) || 0; if (n) Object.assign(s, { kcal: s.kcal + n, kh: Math.max(0, s.kh + Math.round(n / 4)), nachgesteuert: n, nachgesteuert_am: alt.nachgesteuert_am }); return s; }
 /* 2.41 (A): „Verteilung anpassen“ – kcal berechnet oder eigen, Protein g/kg (Bezug wählbar) oder Gramm, Fett % oder Gramm, KH = Rest.
    Optional Trainings-/Ruhetag: an gewählten Wochentagen +kcal, sonst −kcal; die Differenz geht in die Kohlenhydrate. */
 const VERTEILUNG_STANDARD = { kcal_art: 'berechnet', kcal: null, protein_art: 'gkg', gkg: 2.0, bezug: 'aktuell', protein_g: null, fett_art: 'prozent', fett_prozent: 30, fett_g: null, ballaststoffe: 30, trainingstag: { an: false, plus: 200, minus: 200, tage: [1, 2, 4, 5] } };
@@ -169,7 +171,8 @@ function aktuelleZiele(tag) {
 // Abweichung der heutigen Berechnung vom übernommenen Stand (für die Vorschau)
 function zielAbweichung() { const z = D.einstellungen.ziele || {}; if (z.modus !== 'auto' || !z.festgelegt) return null; const b = zielBerechnung(); if (!b.ok) return null; const f = z.festgelegt;
   if (f.verworfen_kcal === b.kcal) return null;   // genau diese neue Berechnung wurde schon abgelehnt
-  return Math.abs(b.kcal - f.kcal) >= 50 || Math.abs(b.protein - f.protein) >= 5 ? { b, f } : null; }
+  const fk = f.kcal - (Number(f.nachgesteuert) || 0);   // 2.45: Nachsteuerung aus dem Wochenrückblick ist keine Abweichung
+  return Math.abs(b.kcal - fk) >= 50 || Math.abs(b.protein - f.protein) >= 5 ? { b, f } : null; }
 // Gewicht für Berechnungen: neuester ausdrücklich erfasster Wert (Training › Körpergewicht) vor der früheren Profilangabe
 function gewichtAktuell(p) { const kg = arr((D.training || {}).koerpergewicht).filter(x => Number(x.kg) > 30).sort((a, b) => b.datum.localeCompare(a.datum))[0];
   if (kg && (!p.gewicht_datum || kg.datum >= p.gewicht_datum)) return { kg: Number(kg.kg), quelle: `zuletzt erfasst am ${datumDE(kg.datum)}` };
@@ -284,7 +287,7 @@ function kraftMigration() {
   const p = D.einstellungen && D.einstellungen.person; if (!p || p.training_art !== 'kraft' || p.kraft === true || p.kraft_nein === true) return;
   const z = D.einstellungen.ziele || {}; const altP = z.modus === 'auto' && z.festgelegt ? z.festgelegt.protein : null;
   aendere(null, d => { const pp = d.einstellungen.person; pp.kraft = true; const zz = d.einstellungen.ziele || {};
-    if (zz.modus === 'auto' && zz.festgelegt) { const b = zielBerechnung(); if (b.ok) { zz.festgelegt = zielSchnappschuss(b); d.einstellungen.hinweis_protein = { alt: altP, neu: b.protein, datum: heute() }; } } }, { neuZeichnen: false });
+    if (zz.modus === 'auto' && zz.festgelegt) { const b = zielBerechnung(); if (b.ok) { zz.festgelegt = zielSchnappschuss(b, zz.festgelegt); d.einstellungen.hinweis_protein = { alt: altP, neu: b.protein, datum: heute() }; } } }, { neuZeichnen: false });
 }
 function abneigungZeile(zid, st) {
   const z = Z[zid]; if (!z) return '';
@@ -357,7 +360,8 @@ function vZiele() {
       ${b.ok ? `<details class="klein"><summary>Rechenweg</summary><ol>${b.schritte.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="leise">Formeln schätzen Durchschnitte – entscheidend ist langfristig der Verlauf deines Körpergewichts (DGE).</p></details>` : ''}
       <details class="klein"><summary>Deine Angaben</summary>${eingabenHtml(p, b)}</details></div>`;
   return `<div class="seitenkopf"><h1>Ziele</h1><a class="knopf klein" href="#/einrichtung/0">Angaben ändern</a></div>
-  <section class="karte zv-wirksam" aria-label="Wirksame Ziele"><p class="klein" style="margin:0 0 6px"><b>Gerade wirksam</b>${wirk ? ` · ${esc(wegName[wirk.herkunft] || wirk.herkunft)}${wirk.tagArt ? ` · heute ${esc(wirk.tagArt)}` : ''}` : ' · keine Ziele'}</p>${wirk ? `<div class="naehr">${zahlen(wirk)}</div>` : ''}</section>
+  <section class="karte zv-wirksam" aria-label="Wirksame Ziele"><p class="klein" style="margin:0 0 6px"><b>Gerade wirksam</b>${wirk ? ` · ${esc(wegName[wirk.herkunft] || wirk.herkunft)}${wirk.tagArt ? ` · heute ${esc(wirk.tagArt)}` : ''}` : ' · keine Ziele'}</p>${wirk ? `<div class="naehr">${zahlen(wirk)}</div>` : ''}${z.modus === 'auto' && z.festgelegt && Number(z.festgelegt.nachgesteuert) ? `<p class="klein leise" style="margin:6px 0 0">Enthält ${Number(z.festgelegt.nachgesteuert) > 0 ? '+' : '−'}${zahlDE(Math.abs(Number(z.festgelegt.nachgesteuert)))} kcal Nachsteuerung aus dem Wochenrückblick${z.festgelegt.nachgesteuert_am ? ` (${esc(datumDE(z.festgelegt.nachgesteuert_am))})` : ''}. <button class="klein still" data-a="bg-nachsteuerung-weg">entfernen</button></p>` : ''}</section>
+  ${typeof bgPhaseFormHtml === 'function' ? bgPhaseFormHtml() : ''}
   ${trainingRueckfrageHtml(false)}
   ${(() => { const f = (z.modus === 'auto' && z.festgelegt) || null; const ab = f ? zielAbweichung() : null; if (!ab) return '';
     return `<div class="hinweis warn klein"><b>Neue Berechnung:</b> ${zahlDE(ab.b.kcal)} kcal statt ${zahlDE(ab.f.kcal)} kcal, Protein ${ab.b.protein} statt ${ab.f.protein} g${ab.b.gewicht !== ab.f.gewicht ? ` – Gewicht jetzt ${zahlDE(ab.b.gewicht, 1)} kg statt ${zahlDE(ab.f.gewicht, 1)} kg` : ''}.
@@ -374,7 +378,7 @@ function vZiele() {
 // 2.42.1 (A3): gilt für „selbst festgelegt“ UND „berechnet“ (übernommener Stand). Auslöser: ≥ 10 % oder ≥ 15 g Eiweiß bzw. ≥ 150 kcal.
 function eigenesZielAbweichung() {
   const z = D.einstellungen.ziele || {}; if (z.modus !== 'manuell' && z.modus !== 'auto') return null;
-  const alt = z.modus === 'manuell' ? (z.manuell || {}) : (z.festgelegt || {}); const aP = Number(alt.protein) || null, aK = Number(alt.kcal) || null; if (!aP && !aK) return null;
+  const alt = z.modus === 'manuell' ? (z.manuell || {}) : (z.festgelegt || {}); const aP = Number(alt.protein) || null, aK = (Number(alt.kcal) - (z.modus === 'auto' ? Number(alt.nachgesteuert) || 0 : 0)) || null; if (!aP && !aK) return null;
   let b; try { b = zielBerechnung(); } catch (e) { return null; } if (!b || !b.ok) return null;
   const abwP = aP && b.protein > 0 && (Math.abs(b.protein - aP) >= 15 || Math.abs(b.protein - aP) / aP >= 0.1);
   const abwK = z.modus === 'auto' && aK && b.kcal > 0 && (Math.abs(b.kcal - aK) >= 150 || Math.abs(b.kcal - aK) / aK >= 0.1);
@@ -390,7 +394,7 @@ function eigenesZielHinweisHtml() {
 }
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="ziel-hinweis-ok"], [data-a="ziel-hinweis-weg"]'); if (!b) return;
   if (b.dataset.a === 'ziel-hinweis-weg') { aendere('Bisherige Ziele bleiben', d => { d.einstellungen.ziel_hinweis_weg = b.dataset.v; }); return; }
-  if (b.dataset.m === 'auto') { aendere('Neue Zielwerte übernommen – Rückgängig möglich', d => { const e = d.einstellungen; const bb = zielBerechnung(); if (!bb.ok) return; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10); e.ziele.festgelegt = zielSchnappschuss(bb); }, { mitUndo: true }); return; }
+  if (b.dataset.m === 'auto') { aendere('Neue Zielwerte übernommen – Rückgängig möglich', d => { const e = d.einstellungen; const bb = zielBerechnung(); if (!bb.ok) return; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10); e.ziele.festgelegt = zielSchnappschuss(bb, e.ziele.festgelegt); }, { mitUndo: true }); return; }
   const neu = Number(b.dataset.v); if (!(neu > 0)) return;
   aendere(`Eiweißziel auf ${zahlDE(neu)} g gesetzt – Rückgängig möglich`, d => { const e = d.einstellungen; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10);
     e.ziele = Object.assign({}, e.ziele, { manuell: Object.assign({}, e.ziele.manuell, { protein: neu }), geaendert_am: heute() }); }, { mitUndo: true }); });
@@ -422,9 +426,9 @@ vZiele.danach = () => { const f = $('#ziel-form'); if (!f) return; zielFormSicht
     if (fd.has('rekomp')) e.person = Object.assign({}, e.person, { rekomp_kcal: Number(fd.get('rekomp')) || 0 });
     const df = fd.get('defizit'); if (df) { const pp = Object.assign({}, e.person); if (df.startsWith('k')) { pp.defizit_kcal = Number(df.slice(1)); } else { pp.defizit = Number(df); delete pp.defizit_kcal; } e.person = pp; }
     // Speichern mit „Berechnen“ = die heutige Berechnung bewusst übernehmen
-    if (modus === 'auto') { const b = zielBerechnung(e.person || {}); if (b.ok) e.ziele.festgelegt = zielSchnappschuss(b); } }, { mitUndo: true }); zielWeg = null; }); };
+    if (modus === 'auto') { const b = zielBerechnung(e.person || {}); if (b.ok) e.ziele.festgelegt = zielSchnappschuss(b, alt.festgelegt); } }, { mitUndo: true }); zielWeg = null; }); };
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="ziel-neu-ok"], [data-a="ziel-neu-nein"]'); if (!b) return;
-  if (b.dataset.a === 'ziel-neu-ok') aendere('Neue Zielwerte übernommen – Rückgängig möglich', d => { const e = d.einstellungen; const bb = zielBerechnung(); if (!bb.ok) return; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10); e.ziele.festgelegt = zielSchnappschuss(bb); });
+  if (b.dataset.a === 'ziel-neu-ok') aendere('Neue Zielwerte übernommen – Rückgängig möglich', d => { const e = d.einstellungen; const bb = zielBerechnung(); if (!bb.ok) return; e.ziele_verlauf = [...arr(e.ziele_verlauf), { zeit: new Date().toISOString(), ziele: JSON.parse(JSON.stringify(e.ziele || {})) }].slice(-10); e.ziele.festgelegt = zielSchnappschuss(bb, e.ziele.festgelegt); });
   else aendere('Bisherige Ziele bleiben – die Vorschau erscheint wieder, wenn sich etwas ändert', d => { const z = d.einstellungen.ziele; const bb = zielBerechnung(); if (bb.ok) z.festgelegt = Object.assign({}, z.festgelegt, { verworfen_kcal: bb.kcal }); }); });
 /* Ältere Profile ohne Trainingsart (vor 2.19.0 still als Ausdauer gerechnet): sichtbar nachfragen, nichts ohne Bestätigung ändern */
 function trainingRueckfrageHtml(kurz) {
@@ -773,7 +777,8 @@ function vPlanen() {
   <section class="karte planen-kochen" aria-label="Kochen für mehrere Tage"><h2 class="karte-titel">Kochen für mehrere Tage</h2>
     <a class="ek-weiter" href="#/auswahl"><span><b>Gerichte</b>${nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}<br><span class="leise klein">Rezepte für „jetzt“ und „vorkochen“ – landen in der Einkaufsliste</span></span>${ico('weiter', 'klein')}</a>
     <a class="ek-weiter" href="#/planung"><span><b>Mehrere Tage planen</b><br><span class="leise klein">Gerichte, Kochtermine und Portionen vorschlagen lassen</span></span>${ico('weiter', 'klein')}</a></section>
-  <details class="flaeche planen-auswertung"><summary><b>Auswertung</b> <span class="leise klein">– letzte 7 Tage, mehrere Tage, Mikronährstoffe</span></summary>
+  <details class="flaeche planen-auswertung"${typeof bgKurveTage !== 'undefined' && planenAuswertungOffen ? ' open' : ''}><summary><b>Auswertung</b> <span class="leise klein">– Gewicht, Wochenrückblick, letzte 7 Tage, Mikronährstoffe</span></summary>
+    ${typeof bgGewichtVerlaufHtml === 'function' ? `${bgGewichtVerlaufHtml()}<p class="klein"><a class="knopf klein" href="#/woche/${bgKW(plusTage(heute(), new Date().getDay() === 0 ? 0 : -7)).key}">Wochenrückblick</a> <a class="knopf klein still" href="#/begleiter">Tagesbegleiter</a></p>` : ''}
     <h3>Woche / Monat</h3>${typeof auswertungZeitraumHtml === 'function' ? auswertungZeitraumHtml(tag) : ''}
     ${letzte7Html(tag)}
     <h3>Auswertung über mehrere Tage</h3>${auswertungHtml(tag)}
