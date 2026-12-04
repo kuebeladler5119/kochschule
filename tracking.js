@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612040925 */
+/* Fitomat-Build 202612041023 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -1664,7 +1664,9 @@ function bkRezepte(verf) {
   return K.rezepte.map(r0 => R[r0.id] || r0).filter(r => !arr(typeof ausgeschlossen === 'function' ? ausgeschlossen(r) : []).length).map(r => {
     const noetig = [...new Set(r.zutaten.filter(z => z.zutat && z.bedarf !== 'optional' && z.bedarf !== 'grundvorrat' && !grund.has(z.zutat)).map(z => z.zutat))];
     const fehlt = noetig.filter(z => !verf.has(z)); return { r, fehlt, treffer: noetig.length - fehlt.length };
-  }).filter(x => x.fehlt.length <= 1 && x.treffer >= 2).sort((a, b) => a.fehlt.length - b.fehlt.length || (arr(b.r.meta.kategorien).includes('schnell_einfach') ? 1 : 0) - (arr(a.r.meta.kategorien).includes('schnell_einfach') ? 1 : 0) || b.treffer - a.treffer || (Number(a.r.meta.zeit_gesamt_min) || 99) - (Number(b.r.meta.zeit_gesamt_min) || 99)).slice(0, 6);
+  // 2.44: Rezeptfeld `baukasten` (reis, nudeln, kartoffeln …) – passt die Basis zum Vorrat, kommt das Rezept bei Gleichstand zuerst
+  }).filter(x => x.fehlt.length <= 1 && x.treffer >= 2).map(x => { const b = arr(typeof BAUKASTEN === 'object' ? BAUKASTEN.basis : []).find(y => y.id === x.r.meta.baukasten); x.basisDa = b && verf.has(b.zutat) ? 1 : 0; return x; })
+    .sort((a, b) => a.fehlt.length - b.fehlt.length || b.basisDa - a.basisDa || (arr(b.r.meta.kategorien).includes('schnell_einfach') ? 1 : 0) - (arr(a.r.meta.kategorien).includes('schnell_einfach') ? 1 : 0) || b.treffer - a.treffer || (Number(a.r.meta.zeit_gesamt_min) || 99) - (Number(b.r.meta.zeit_gesamt_min) || 99)).slice(0, 6);
 }
 function vBaukasten() {
   const verf = bkVerfuegbar(); const vorrat = bkVorrat(); const slot = bkSlot || neuerEintragSlot();

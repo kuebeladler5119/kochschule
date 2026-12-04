@@ -1381,3 +1381,6 @@ body.fz-aktiv .inhalt { padding-bottom: calc(96px + env(safe-area-inset-bottom))
 .unerw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .unerw-treffer { list-style: none; margin: 4px 0; padding: 0; }
 .unerw-treffer li { margin: 2px 0; }.fz-var-inline { font-family: inherit; font-size: .95rem; font-weight: 400; color: var(--leise); }
+/* 2.44: Platzhalter-Symbol und Varianten-Verweis */
+.teller small .ico { width: 1.1em; height: 1.1em; vertical-align: -0.2em; opacity: .75; }
+.variante-verweis { margin: .35em 0 0; }

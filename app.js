@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.43';
-const APP_BUILD = '202612040925';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.44';
+const APP_BUILD = '202612041023';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -31,6 +31,8 @@ const zahlDE = (n, st = 0) => n == null || isNaN(n) ? '–' : Number(n).toLocale
 const KATALOG_PROBLEM = (() => { const t = window.KATALOG_TEILE || {}; const p = [];
   if (!window.KATALOG) p.push('Grunddaten'); if (!K.rezepte || !K.rezepte.length) p.push('Rezepte'); if (!K.zutaten || !K.zutaten.length) p.push('Zutaten');
   ['rezepte', 'zutaten'].forEach(k => { if (t[k] && K.version && t[k] !== K.version && !p.includes(k === 'rezepte' ? 'Rezepte' : 'Zutaten')) p.push((k === 'rezepte' ? 'Rezepte' : 'Zutaten') + ' (anderer Stand)'); });
+  // 2.44: Rezepte liegen in zwei Dateien (je < 10 MB zum Hochladen); fehlt Teil 2 oder ist er von einem anderen Stand, wird das gemeldet
+  if (t.rezepte && !p.includes('Rezepte') && !p.includes('Rezepte (anderer Stand)') && t.rezepte2 !== t.rezepte) p.push(t.rezepte2 ? 'Rezepte (anderer Stand)' : 'Rezepte (Teil 2 fehlt)');
   return p.length ? p : null; })();
 if (!K.rezepte) K.rezepte = []; if (!K.zutaten) K.zutaten = [];
 /* ---------- Katalog-Indizes ---------- */
@@ -379,6 +381,8 @@ function passtRichtung(r, info, rt) { return EIGENSCHAFT[rt] ? EIGENSCHAFT[rt][2
 const filterZustand = { bereich: '', kuechen: [], richtung: [], maxGesamt: '', maxAktiv: '', suche: '', ohneGeraete: false };
 const FILTER_SPEICHER = 'kochschule.filter.v1' + (PROFIL ? '.' + PROFIL : '');
 try { Object.assign(filterZustand, JSON.parse(localStorage.getItem(FILTER_SPEICHER)) || {}); } catch (e) { /* gemerkte Filter sind nur Komfort */ }
+// 2.44: Merkmal „zum Mitnehmen“ heißt jetzt `arbeit` (gemerkte Filter umstellen, unbekannte Schlüssel verwerfen)
+if (Array.isArray(filterZustand.richtung)) filterZustand.richtung = [...new Set(filterZustand.richtung.map(x => x === 'mitnehmen' ? 'arbeit' : x))].filter(x => typeof EIGENSCHAFT === 'undefined' || EIGENSCHAFT[x]);
 const scrollPos = {};
 /* Bereich der App (für Akzentfarbe): Kochen warm, Ernährung ruhig, Training konzentriert */
 const BEREICH_VON_SEITE = { tagebuch: 'ernaehrung', ziele: 'ernaehrung', produkte: 'ernaehrung', training: 'training' };
@@ -695,6 +699,13 @@ function kurzAnleitungHtml(r) {
 }
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-a="anl-modus"]'); if (!b) return; try { localStorage.setItem(ANL_SCHLUESSEL, b.dataset.v); } catch (e) { /* ohne Speicher: nur für diese Ansicht */ anlModusFluechtig = b.dataset.v; } route(); });
 let anlModusFluechtig = null;
+/* 2.44 (B1): Varianten als eigene Rezepte – Verweis in beide Richtungen (Feld `variante_von` im Rezept) */
+function variantenVerweisHtml(r) {
+  const vonId = r.meta.variante_von, von = vonId && R[vonId];
+  const kinder = K.rezepte.filter(x => x.meta && x.meta.variante_von === r.id && R[x.id]);
+  const a = x => `<a href="#/rezept/${esc(x.id)}">${esc(x.titel)}</a>`;
+  return (von ? `<p class="klein variante-verweis">Variante von ${a(von)}</p>` : '') + (kinder.length ? `<p class="klein variante-verweis">${kinder.length === 1 ? 'Variante' : 'Varianten'} als eigenes Rezept: ${kinder.map(a).join(' · ')}</p>` : '');
+}
 function vRezept(id) {
   const r = R[id]; if (!r) return '<p class="leer">Rezept nicht gefunden.</p>';
   zuletztMerken(r.id);
@@ -716,6 +727,7 @@ function vRezept(id) {
   <div class="eckdaten">${zeitDetailHtml(r)}${info.schwierigkeit ? `<span>${ico('flamme', 'klein')} Schwierigkeit ${info.schwierigkeit} von 5</span>` : ''}</div>
   <div class="chips">${info.veg ? (() => { const vg = istVegan(r); const ohne = vg ? info.veganOhne : info.vegOhne; return `<span class="chip gut" title="${esc(ohne.length ? 'Nur ohne die optionalen Zutaten: ' + ohne.join(', ') : 'abgeleitet aus den notwendigen Zutaten')}">${vg ? 'vegan' : 'vegetarisch'}${ohne.length ? ' ohne ' + esc(ohne.join(', ')) : ''}</span>${info.vegUnklar.length ? `<span class="chip warn" title="Bei diesen Zutaten hängt es vom Produkt ab (z. B. tierisches Lab) – Etikett prüfen">${esc(info.vegUnklar.join(', '))}: Etikett prüfen</span>` : ''}`; })() : ''}${istProteinreich(r) ? `<span class="chip gut" title="${esc(EIGENSCHAFT_ERKLAERUNG.proteinreich)}">proteinreich</span>` : ''}${m.kosten_klasse ? `<span class="chip" title="${esc(EIGENSCHAFT_ERKLAERUNG.guenstig)}">Kosten: ${esc({ guenstig: 'eher günstig', mittel: 'mittel', hoeher: 'eher höher' }[m.kosten_klasse] || m.kosten_klasse)} (Schätzung)</span>` : ''}${info.pruefen.length ? `<span class="chip warn">prüfen: ${esc(info.pruefen.map(z => z.name).join(', '))}</span>` : ''}${arr(m.zubereitung).map(z => ZUB_NAME[z] ? `<span class="chip info">${ZUB_NAME[z]}</span>` : '').join('')}</div>
   ${m.zubereitung_hinweis ? `<p class="leise klein" style="margin:.3em 0 0">${esc(m.zubereitung_hinweis)}</p>` : ''}
+  ${variantenVerweisHtml(r)}
   <details class="herkunft-kurz"><summary><span class="chip">${pruefText(m.pruefstand)}</span> Herkunft und offene Punkte</summary>
     ${herkunftHtml(r)}<p class="klein">${m.herkunft === 'eigene_kombination' ? esc(m.herkunft_notiz || 'Eigene Kombination, Nährwerte aus BLS/Etikett berechnet') : esc({ original_benannter_koch: 'Original eines benannten Kochs, angepasst', angepasste_variante: 'angepasste Variante', restaurantstil: 'Restaurantstil', eigener_entwurf: 'eigener quellenbasierter Entwurf' }[m.herkunftstyp] || '')}${m.koch ? ' · ' + esc(m.koch) : ''}${quelle ? '<br>' + quelle : ''}</p>
     ${ein.herkunft.map(t => md(t)).join('')}

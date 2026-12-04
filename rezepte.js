@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612040925 */
+/* Fitomat-Build 202612041023 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -21,6 +21,7 @@ function kuechenErweitert(auswahl) { const s = new Set(); auswahl.forEach(k => {
 /* ---------- Eigenschaften (UND-verknüpft) ---------- */
 function istProteinreich(r) { const p = r.naehrwerte.pro_portion; return p.kcal > 0 && p.protein != null && p.protein * 4 / p.kcal >= 0.2; }
 // Vegan: alle notwendigen Zutaten vegan; optionale nicht-vegane Zutaten werden im Hinweis genannt (rezeptInfo.veganOhne)
+function istZumMitnehmen(r, i) { const k = i ? i.kat : arr(r.meta.kategorien); return k.includes('arbeit') || (k.includes('mitnehmen') && (k.includes('kalt') || r.meta.vorkochen_kuehlschrank === 'ja')); }
 function istVegan(r) { const zs = r.zutaten.filter(z => z.zutat && z.bedarf !== 'optional'); return zs.length > 0 && zs.every(z => Z[z.zutat] && Z[z.zutat].vegan === true); }
 const EIGENSCHAFTEN = [
   ['schnell', 'schnell (≤ 30 Min.)', (r, i) => i.gesamt != null && i.gesamt <= 30],
@@ -44,7 +45,9 @@ const EIGENSCHAFTEN = [
   ['date', 'Date-geeignet', (r, i) => i.kat.includes('date')],
   // 2.36: Mini-Mahlzeiten (2–10 Min., ≥ 25 g Protein) und ihre Alltagsmerkmale aus dem Rezeptfeld `kategorien`
   ['mini', 'Mini-Mahlzeit (≥ 25 g Protein)', (r, i) => i.kat.includes('mini_protein')],
-  ['mitnehmen', 'zum Mitnehmen', (r, i) => i.kat.includes('mitnehmen')],
+  // 2.44 (B3): „Zum Mitnehmen“ (Tag `arbeit`): vorkochbar, transportierbar, kalt oder in der Mikrowelle aufwärmbar.
+  // Ältere Rezepte mit `mitnehmen` zählen mit, wenn sie kalt essbar oder im Kühlschrank vorkochbar sind. Alter Filterschlüssel „mitnehmen“ wird beim Laden umgestellt.
+  ['arbeit', 'Zum Mitnehmen', (r, i) => istZumMitnehmen(r, i)],
   ['kalt', 'kalt essbar', (r, i) => i.kat.includes('kalt')],
   // 2.37: Küche deutsch (inkl. bayerisch) / international
   // 2.42 (B2): Rubriken „Schnell & einfach“, „Nachspeisen“, „Snacks“ – aus `kategorien`, vorhandene Rezepte über Bereich (Dessert/Snack) bzw. Zeit, Aufwand und Zutatenzahl
@@ -67,7 +70,8 @@ const EIGENSCHAFT_ERKLAERUNG = {
   'ein-blech': 'laut „Geräte nötig“ genau ein Garbehälter: ein Backblech',
   'wenig-abwasch': 'höchstens ein Topf/Pfanne/Blech/Auflaufform und insgesamt höchstens 5 nötige Geräte',
   'wenige-zutaten': 'höchstens 7 Zutaten ohne Grundvorrat (Salz, Öl …) und ohne optionale',
-  'mehrere-portionen': 'Grundrezept für mindestens 4 Portionen und laut Rezept im Kühlschrank vorkochbar'
+  'mehrere-portionen': 'Grundrezept für mindestens 4 Portionen und laut Rezept im Kühlschrank vorkochbar',
+  arbeit: 'gut vorzukochen und zu transportieren: kalt essbar oder in der Mikrowelle aufwärmbar'
 };
 
 /* Prüft die gewählten Filter (ohne persönliche Ausschlüsse). ohne = Filterschlüssel, der für Lockerungsvorschläge weggelassen wird. */
@@ -86,7 +90,8 @@ const suchNorm = s => String(s || '').toLowerCase().replace(/ı/g, 'i').replace(
 const suchIndex = new Map();
 function rezeptSuchtext(r) {
   if (suchIndex.has(r.id)) return suchIndex.get(r.id);
-  const m = r.meta; const teile = [r.titel, BEREICH_NAME[m.bereich], ...arr(m.bereiche).map(b => BEREICH_NAME[b]), ...rezeptKuechen(r).map(k => KUECHE_NAME[k]), m.kueche, ...arr(m.kategorien), ...arr(m.techniken),
+  // 2.44 (B1): `auch_genannt` – andere Namen desselben Gerichts (z. B. aus der Rezeptliste 2.42) sind wie der Titel suchbar
+  const m = r.meta; const teile = [r.titel, ...arr(m.auch_genannt), BEREICH_NAME[m.bereich], ...arr(m.bereiche).map(b => BEREICH_NAME[b]), ...rezeptKuechen(r).map(k => KUECHE_NAME[k]), m.kueche, ...arr(m.kategorien), ...arr(m.techniken),
     // Zubereitungsart als eindeutige Suchwörter (siehe sucheVorbereiten); Reis nur als Beilage im Reiskocher bewusst NICHT als „reiskocher“
     ...arr(m.zubereitung).map(z => ({ one_pot: 'onepot', one_pan: 'onepan', blech: 'blechgericht', reiskocher: 'reiskocher' }[z] || ''))];
   r.zutaten.forEach(z => { teile.push(z.text); const zz = z.zutat && Z[z.zutat]; if (zz) teile.push(zz.name, ...arr(zz.aliases)); });
@@ -101,17 +106,21 @@ const SUCH_SYNONYME = [['honey', 'honig'], ['chicken', 'hahnchen', 'huhn', 'huhn
   ['cheese', 'kase'], ['mushroom', 'mushrooms', 'pilz', 'pilze', 'champignon', 'champignons'], ['onion', 'zwiebel', 'zwiebeln'], ['bean', 'beans', 'bohne', 'bohnen'], ['chickpea', 'chickpeas', 'kichererbse', 'kichererbsen'], ['lentil', 'lentils', 'linse', 'linsen'],
   ['sesame', 'sesam'], ['soy', 'soja'], ['peanut', 'peanuts', 'erdnuss', 'erdnusse'], ['coconut', 'kokos'], ['oat', 'oats', 'hafer', 'haferflocken', 'porridge'], ['chocolate', 'schokolade', 'schoko'], ['vegetable', 'vegetables', 'veggie', 'gemuse'],
   ['spinach', 'spinat'], ['broccoli', 'brokkoli'], ['curd', 'quark'], ['yogurt', 'yoghurt', 'joghurt'], ['stew', 'eintopf'], ['sauce', 'sosse', 'sose'], ['fried', 'gebraten', 'braten'], ['baked', 'gebacken', 'ofen'], ['grilled', 'gegrillt', 'grill'],
-  ['spicy', 'scharf'], ['sweet', 'suss'], ['sour', 'sauer'], ['quick', 'schnell'], ['easy', 'einfach'], ['breakfast', 'fruhstuck'], ['dessert', 'nachtisch', 'nachspeise'], ['protein', 'eiweiss'], ['meal prep', 'mealprep', 'vorkochen']];
+  ['spicy', 'scharf'], ['sweet', 'suss'], ['sour', 'sauer'], ['quick', 'schnell'], ['easy', 'einfach'], ['breakfast', 'fruhstuck'], ['dessert', 'nachtisch', 'nachspeise'], ['protein', 'eiweiss'], ['meal prep', 'mealprep', 'vorkochen'],
+  // 2.44: „Blech“ im Namen (z. B. „Hähnchen-Kartoffel-Blech“) trifft auch ohne Zubereitungsfeld `blech`
+  ['blechgericht', 'blech']];
 const SYN_MAP = new Map(); SUCH_SYNONYME.forEach(g => g.forEach(w => { if (!w.includes(' ')) SYN_MAP.set(w, g.filter(x => !x.includes(' '))); }));
 const suchVarianten = w => SYN_MAP.get(w) || [w];
 /* Schreibweisen der Zubereitungsarten zusammenführen: „One Pot“, „One-Pot“, „onepot“, „ein Topf“, „in einem Topf“ → onepot usw.
    Bewusst NICHT „Eintopf“ (eine Gerichtsart) – das bleibt ein normales Suchwort. */
-function sucheVorbereiten(q) { return suchNorm(q).replace(/\bone[\s-]*pot\b|\b(?:in\s+)?(?:einem|ein)\s+topf\b/g, ' onepot ').replace(/\bone[\s-]*pan\b|\b(?:in\s+)?(?:einer|eine)\s+pfanne\b/g, ' onepan ').replace(/\bsheet[\s-]*pan\b|\btray[\s-]*bake\b|\bblech(?:gerichte?|essen)?\b|\bvom\s+blech\b/g, ' blechgericht ').replace(/\brice[\s-]*cooker\b|\breiskocher(?:[\s-]*gerichte?|[\s-]*rezepte?)?\b/g, ' reiskocher ').replace(/\s+/g, ' ').trim(); }
+function sucheVorbereiten(q) { return suchNorm(q).replace(/\bone[\s-]*pot\b|\b(?:in\s+)?(?:einem|ein)\s+topf\b/g, ' onepot ').replace(/\bone[\s-]*pan\b|\b(?:in\s+)?(?:einer|eine)\s+pfanne\b/g, ' onepan ').replace(/\bsheet[\s-]*pan\b|\btray[\s-]*bake\b|\bblech(?:gerichte?|essen)?\b|\bvom\s+blech\b/g, ' blechgericht ').replace(/\brice[\s-]*cooker\b|\breiskocher(?:[\s-]*gerichte?|[\s-]*rezepte?)?\b/g, ' reiskocher ')
+  // 2.44: Satzzeichen („&“, „+“, Klammern, Komma) sind keine Suchwörter – „Chili mit Hack, Kidneybohnen & Mais (+ Reis)“ findet das Gericht
+  .replace(/[^a-z0-9\s-]+/g, ' ').replace(/(^|\s)-+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim(); }
 function suchePasst(r, q) { const w = sucheVorbereiten(q).split(/\s+/).filter(Boolean); if (!w.length) return true; const t = rezeptSuchtext(r); return w.every(x => suchVarianten(x).some(v => t.includes(v))); }
 const titelTreffer = (r, q) => suchNorm(r.titel).includes(suchNorm(q).trim());
 /* Rangfolge: Titel vor ganzem Wort (z. B. Zutat „Huhn“) vor Wortanfang vor Wortteil (z. B. „Hühnerei“) */
 function suchRang(r, q) {
-  const t = rezeptSuchtext(r), ti = suchNorm(r.titel);
+  const t = rezeptSuchtext(r), ti = suchNorm([r.titel, ...arr(r.meta.auch_genannt)].join(' | '));
   return sucheVorbereiten(q).split(/\s+/).filter(Boolean).reduce((s, w0) => s + Math.max(...suchVarianten(w0).map(w => {
     const wort = new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)'), anfang = new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return ti.includes(w) ? 8 : wort.test(t) ? 4 : anfang.test(t) ? 2 : t.includes(w) ? 1 : 0;
@@ -230,7 +239,7 @@ const SAMMLUNGEN = [
   ['one-pot', 'One-Pot', { richtung: ['ein-topf'] }],
   ['reiskocher', 'Aus dem Reiskocher', { richtung: ['reiskocher'] }]
 ];
-const SCHNELLFILTER = ['schnell_einfach', 'nachspeise', 'snack', 'schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
+const SCHNELLFILTER = ['schnell_einfach', 'nachspeise', 'snack', 'arbeit', 'schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
 function aktiveFilter(f) {
   const a = [];
   if (f.bereich) a.push(['bereich', BEREICH_NAME[f.bereich] || f.bereich, `data-a="bereich" data-v=""`]);
