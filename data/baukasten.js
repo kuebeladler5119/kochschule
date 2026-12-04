@@ -2,6 +2,7 @@
    Gerichtsmuster: Basis + Eiweiß + Soße (optional) + Gemüse (optional). Mengen = Standardportion (Gramm, roh bzw. wie eingekauft);
    die App passt die Eiweißmenge an das Ziel der Mahlzeit an und beachtet Ausschlüsse, Abneigungen und Tageshöchstmengen aus dem Profil.
    Garbausteine: kurze Anleitung je Komponente, gleiche Formulierungen wie in den Kurzanleitungen der Rezepte (Olivenöl als Bratöl).
+   Obergrenzen (2.42.1): max g je Gericht, stueck (Eier, ganze Stück), echer (Quark/Skyr nur in ganzen Bechern).
    Erweitern: neue Einträge in den Listen bzw. in BAUSTEINE ergänzen – ohne Codeänderung. Ein Eintrag passt nur zu den Basen in `passt`
    (fehlt `passt`, passt er zu allen). `kalt: true` = ohne Kochen. Nährwerte und Preise rechnet die App aus Katalog und eigenen Preisen. */
 const BAUKASTEN = {
@@ -14,14 +15,14 @@ const BAUKASTEN = {
     { id: 'couscous', zutat: 'zut-couscous-trocken', name: 'Couscous', g: 70, baustein: 'couscous' }
   ],
   eiweiss: [
-    { id: 'haehnchen', zutat: 'zut-haehnchenbrust-roh', name: 'Hähnchen', g: 150, baustein: 'haehnchen' },
-    { id: 'hack', zutat: 'zut-rinderhack-fettreduziert', name: 'Rinderhack', g: 125, baustein: 'hack' },
-    { id: 'ei', zutat: 'zut-ei', name: 'Eier', g: 165, stueck: 55, baustein: 'eier' },
-    { id: 'fisch', zutat: 'zut-alaska-seelachs', name: 'Seelachs', g: 150, baustein: 'fisch', passt: ['reis', 'kartoffeln', 'nudeln', 'couscous'] },
-    { id: 'linsen', zutat: 'zut-rote-linsen', name: 'Rote Linsen', g: 60, baustein: 'linsen', passt: ['reis', 'nudeln', 'brot'] },
-    { id: 'bohnen', zutat: 'zut-kidneybohnen-gekocht', name: 'Kidneybohnen', g: 150, baustein: 'bohnen', passt: ['reis', 'wrap', 'brot'] },
-    { id: 'quark', zutat: 'zut-magerquark', name: 'Magerquark', g: 250, baustein: 'quark', kalt: true, passt: ['kartoffeln', 'brot', 'wrap'] },
-    { id: 'skyr', zutat: 'zut-skyr', name: 'Skyr', g: 200, baustein: 'quark', kalt: true, passt: ['kartoffeln', 'brot', 'wrap'] }
+    { id: 'haehnchen', zutat: 'zut-haehnchenbrust-roh', name: 'Hähnchen', g: 150, max: 200, baustein: 'haehnchen', fleisch: true },
+    { id: 'hack', zutat: 'zut-rinderhack-fettreduziert', name: 'Rinderhack', g: 125, max: 200, baustein: 'hack', fleisch: true },
+    { id: 'ei', zutat: 'zut-ei', name: 'Eier', g: 165, stueck: 55, max: 165, baustein: 'eier' },
+    { id: 'fisch', zutat: 'zut-alaska-seelachs', name: 'Seelachs', g: 150, max: 200, baustein: 'fisch', fleisch: true, passt: ['reis', 'kartoffeln', 'nudeln', 'couscous'] },
+    { id: 'linsen', zutat: 'zut-rote-linsen', name: 'Rote Linsen', g: 60, max: 100, baustein: 'linsen', passt: ['reis', 'nudeln', 'brot'] },
+    { id: 'bohnen', zutat: 'zut-kidneybohnen-gekocht', name: 'Kidneybohnen', g: 150, max: 255, baustein: 'bohnen', passt: ['reis', 'wrap', 'brot'] },
+    { id: 'quark', zutat: 'zut-magerquark', name: 'Magerquark', g: 250, becher: [250, 500], baustein: 'quark', kalt: true, passt: ['kartoffeln', 'brot', 'wrap'] },
+    { id: 'skyr', zutat: 'zut-skyr', name: 'Skyr', g: 150, becher: [150, 450], baustein: 'quark', kalt: true, passt: ['kartoffeln', 'brot', 'wrap'] }
   ],
   sosse: [
     { id: 'tomate', zutat: 'zut-passierte-tomaten', name: 'Tomatensoße', g: 200, extra: [['zut-knoblauch', 5]], baustein: 'tomatensosse', name_in: 'in Tomatensoße', passt: ['reis', 'nudeln', 'brot', 'couscous', 'kartoffeln'] },
