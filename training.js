@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612040829 */
+/* Fitomat-Build 202612040925 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -39,7 +39,10 @@ function planNaechste(p) {
 }
 function aufwaermText(x) { return arr(x.aufwaerm_schema).map(w => `${w.pct} % × ${w.wdh}`).join(' · '); }
 function alleUebungen() { const t = trDaten(); return [...(K.uebungen || []).map(u => Object.assign({ quelle: 'bibliothek' }, u)), ...t.uebungen.map(u => Object.assign({ quelle: 'eigen' }, u))]; }
-function ueb(id) { return alleUebungen().find(u => u.id === id) || { id, name: 'Unbekannte Übung' }; }
+// 2.43: Index statt Kopie der ganzen Liste je Aufruf (Planvorschläge rufen ueb() zehntausendfach); Bibliothek hat wie bisher Vorrang vor eigenen Übungen
+let uebIdx = null, uebIdxQuelle = null;
+function ueb(id) { const L = K.uebungen || []; if (uebIdxQuelle !== L) { uebIdx = new Map(); L.forEach(u => { if (!uebIdx.has(u.id)) uebIdx.set(u.id, u); }); uebIdxQuelle = L; }
+  const b = uebIdx.get(id); if (b) return Object.assign({ quelle: 'bibliothek' }, b); const e = trDaten().uebungen.find(u => u.id === id); return e ? Object.assign({ quelle: 'eigen' }, e) : { id, name: 'Unbekannte Übung' }; }
 const RIR_TEXT = 'RIR = „Wiederholungen in Reserve“: wie viele saubere Wiederholungen du am Ende des Satzes noch geschafft hättest (0 = keine mehr, 2 = noch zwei). Optional – eine grobe Selbsteinschätzung reicht.';
 const kgText = v => v == null || v === '' ? '–' : zahlDE(Number(v), 2) + ' kg';
 
@@ -52,6 +55,9 @@ function letzteLeistung(uebungId, ausser, variante) {
   return { datum: tagVon(e.start), saetze: u.saetze.filter(s => s.art === 'arbeit' && s.erledigt && !s.nur_seite) };
 }
 const satzTeil = (w, kg) => `${w || '?'} × ${kgText(kg)}`;
+// Kurzform einer Einheit: „3 × 10 × 50 kg“ bei gleichen Sätzen, sonst „10×50, 9×50 kg“
+function leistungKurz(l) { const z = l.filter(s => s.sek == null || s.sek === ''); if (!z.length) return l.map(s => sekTeil(s)).join(', ');
+  const gleich = z.every(s => String(s.wdh) === String(z[0].wdh) && String(s.kg) === String(z[0].kg)); return gleich ? `${z.length} × ${z[0].wdh || '?'} × ${kgText(z[0].kg)}` : z.map(s => `${s.wdh || '?'}×${s.kg !== '' && s.kg != null ? zahlDE(Number(s.kg), 2) : '–'}`).join(', ') + ' kg'; }
 // Zeitübungen: Haltezeit in Sekunden (s.sek), Zusatzgewicht optional
 const sekTeil = s => `${s.sek} s${s.kg !== '' && s.kg != null && Number(s.kg) ? ' + ' + kgText(s.kg) : ''}`;
 // Einseitige Übungen: beide Seiten bilden EINEN Satz; s.kg/s.wdh enthalten die schwächere Seite (Grundlage für Vorschläge)
@@ -88,7 +94,7 @@ function seitenText(s) {
   if (sd.gleich) return `${seiteTeil(sd.l, zeit)} je Seite (L = R)`;
   return `L ${seiteTeil(sd.l, zeit)} / R ${seiteTeil(sd.r, zeit)}`;
 }
-const satzTextBasis = s => s.seiten && s.seiten.l ? seitenText(s) : (s.sek != null && s.sek !== '' ? sekTeil(s) : satzTeil(s.wdh, s.kg)) + (s.rir !== '' && s.rir != null ? ' · RIR ' + s.rir : '') + (s.seiten_gemeinsam ? ' je Seite (gemeinsam erfasst)' : '');
+const satzTextBasis = s => s.seiten && s.seiten.l ? seitenText(s) : (s.sek != null && s.sek !== '' ? sekTeil(s) : satzTeil(s.wdh, s.kg)) + (s.rir !== '' && s.rir != null ? ' · RIR ' + s.rir + (s.rir_bestaetigt === false ? '?' : '') : '') + (s.seiten_gemeinsam ? ' je Seite (gemeinsam erfasst)' : '');
 
 /* ---------- Muskelgruppen, Gewichtsangabe, Auswahl ---------- */
 const MUSKEL_GRUPPEN = [['brust', 'Brust', ['brust']], ['ruecken', 'Rücken', ['latissimus', 'oberer_ruecken', 'rueckenstrecker']], ['schultern', 'Schultern', ['vordere_schulter', 'seitliche_schulter', 'hintere_schulter']], ['arme', 'Arme', ['bizeps', 'trizeps']], ['beine', 'Beine', ['quadrizeps', 'beinbeuger', 'waden']], ['gesaess', 'Gesäß', ['gesaess']], ['rumpf', 'Rumpf', ['rumpf']]];
@@ -157,16 +163,17 @@ function vTraining(teil, id) {
   ${t.hinweis_seitenlogik ? `<div class="hinweis klein"><b>Seitenlogik korrigiert:</b> ${esc(t.hinweis_seitenlogik.join(', '))} werden in deinen Routinen wieder beidseitig erfasst (das „je Seite“ stammte aus dem Namen einer einseitigen Variante). Bereits gespeicherte Einheiten sind unverändert. <button class="klein still" data-a="tr-hinweis-ok">Verstanden</button></div>` : ''}
   ${heuteKarte}
   ${trWochenKachelnHtml(t, kg)}
+  ${wochenVolumenKarteHtml()}
   ${ap ? `<div class="abschnitt-kopf"><h2 title="${esc(ap.name)}">${esc(planTitel(ap))}</h2><a href="#/training/plan/${esc(ap.id)}">Bearbeiten</a></div><p class="leise klein" style="margin:0 0 6px">${esc(planArt(ap))} · aktiv</p>
-    <ul class="plan-zeilen">${ap.einheiten.map((pe, i) => { const r = t.routinen.find(x => x.id === pe.routine); return `<li><span class="tag ${pe.tag && pe.tag === heuteTag() ? 'heute' : ''}">${pe.tag ? esc((WOCHENTAGE.find(w => w[0] === pe.tag) || [])[1] || '') : i + 1}</span><a href="#/training/routine/${esc(pe.routine)}">${esc(rn(pe.routine))}<span class="unter">${r ? `${r.uebungen.length} Übungen · ${esc(routineDauerText(r))}` : ''}</span></a>${startKnopf(i, false)}</li>`; }).join('')}</ul>
-    <p class="leise klein">Verpasste Einheiten zählen nicht als erledigt – starte einfach die passende als Nächstes.</p>` : ''}
+    <ul class="plan-zeilen">${ap.einheiten.map((pe, i) => { const r = t.routinen.find(x => x.id === pe.routine); return `<li><span class="tag ${pe.tag && pe.tag === heuteTag() ? 'heute' : ''}">${pe.tag ? esc((WOCHENTAGE.find(w => w[0] === pe.tag) || [])[1] || '') : i + 1}</span><a href="#/training/routine/${esc(pe.routine)}" title="${esc(rn(pe.routine))}">${esc(pe.tag ? routineKurz(rn(pe.routine)) : rn(pe.routine))}<span class="unter">${r ? `${r.uebungen.length} Übungen · ${esc(routineDauerText(r).replace(/\s*\(\+[^)]*\)/, ''))}` : ''}</span></a>${startKnopf(i, false)}</li>`; }).join('')}</ul>
+    <p class="leise klein">Verpasst? Einfach die passende als Nächstes starten.</p>` : ''}
   ${weitere.length ? `<div class="abschnitt-kopf"><h2>Weitere Pläne</h2><a href="#/training/plaene">Alle Pläne</a></div><ul class="eintraege">${weitere.map(p => `<li><span><a href="#/training/plan/${esc(p.id)}"><b>${esc(planTitel(p))}</b></a><br><span class="leise klein">${esc(planArt(p))} · ${p.einheiten.length} Einheiten</span></span><span><button class="klein" data-a="tr-plan-aktiv" data-v="${esc(p.id)}">Aktivieren</button></span></li>`).join('')}</ul>` : ''}
   ${andere.length ? `<details class="karte"><summary><b>Weitere Routinen (${andere.length})</b></summary><ul class="eintraege">${andere.map(r => `<li><span><a href="#/training/routine/${esc(r.id)}"><b>${esc(r.name)}</b></a><br><span class="leise klein">${r.uebungen.length} Übungen · ${esc(routineDauerText(r))}</span></span><span><button class="klein" data-a="tr-start" data-v="${esc(r.id)}" ${akt ? 'disabled' : ''} aria-label="${esc(r.name)} starten">▶</button></span></li>`).join('')}</ul></details>` : ''}
   <div class="knopfreihe"><button data-a="tr-routine-neu">${ico('plus', 'klein')} Neue Routine</button><button class="still" data-a="tr-start" data-v="" ${akt ? 'disabled' : ''}>Freie Einheit</button>${!t.routinen.length && (K.uebungen || []).length ? `<button class="still" data-a="tr-beispiele">Beispielroutinen</button>` : ''}</div>
   <div class="abschnitt-kopf"><h2>Letzte Einheiten</h2><a href="#/training/verlauf">Verlauf</a></div>
   ${fertig.length ? `<ul class="eintraege">${fertig.slice(0, 5).map(e => { const n = e.uebungen.reduce((s, u) => s + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0); const beschw = e.uebungen.filter(u => u.beschwerde).length;
     return `<li><span><a href="#/training/zusammenfassung/${esc(e.id)}"><b>${esc(e.name)}</b></a><br><span class="leise klein">${esc(datumDE(tagVon(e.start)))} · ${n} Arbeitssätze · ${Math.round((new Date(e.ende) - new Date(e.start)) / 60000)} Min.${beschw ? ` · <span class="chip warn">Beschwerden notiert</span>` : ''}</span></span></li>`; }).join('')}</ul>` : '<p class="leise">Noch keine abgeschlossene Einheit.</p>'}
-  <p class="klein">Körpergewicht: ${kg ? `${esc(zahlDE(kg.kg, 1))} kg (${esc(datumDE(kg.datum))})` : 'noch nicht erfasst'} · <a href="#/training/gewicht">eintragen</a> <span class="leise">– getrennt von Trainingsgewichten gespeichert.</span></p>
+  <p class="klein">Körpergewicht: ${kg ? `${esc(zahlDE(kg.kg, 1))} kg (${esc(datumDE(kg.datum))})` : 'noch nicht erfasst'} · <a href="#/training/gewicht" title="getrennt von Trainingsgewichten gespeichert">eintragen</a></p>
   <details class="karte klein"><summary><b>Einstellungen: Pausentimer und Vorschläge</b></summary>
     <label><input type="checkbox" data-tr-einst="auto_pause" ${t.einstellungen.auto_pause !== false ? 'checked' : ''}> Tabellenansicht: Pause nach jedem abgeschlossenen Arbeitssatz automatisch starten</label>
     <label><input type="checkbox" data-tr-einst="auto_weiter" ${t.einstellungen.auto_weiter !== false ? 'checked' : ''}> Geführt: nach Ablauf der Pause automatisch zur Ansicht des nächsten Satzes wechseln (sonst mit Bestätigung)</label>
@@ -219,7 +226,7 @@ function trRoutineHtml(id) {
 }
 
 /* ---------- Progressionsvorschläge (regelbasiert, ohne KI; Regeln: 60 Training/Trainingswissenschaft – Grundlagen, „Regeln für Fitomat“) ----------
-   Grundsätze: nur eine Größe ändern; Steigerung erst nach 2 vergleichbaren Einheiten (gleiche Übung + Variante) mit erreichtem Ziel;
+   Grundsätze: nur eine Größe ändern; Steigerung nach 1 Einheit mit Obergrenze bei RIR ≥ 1, bei unbekannter RIR nach 2 vergleichbaren Einheiten (2.43);
    nie bei Beschwerden oder unsauberer Ausführung; fehlende RIR = unbekannt; Referenzgewichte sind keine Leistung; nichts automatisch übernehmen. */
 const tageZwischen = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 function vergleichbareEinheiten(uebungId, variante, ausser) {
@@ -259,16 +266,20 @@ function progressionsVorschlag(u, eId) {
   if (!von) return { art: 'manuell', titel: 'Kein Wiederholungsbereich hinterlegt', begruendung: 'In der Routine „Wdh. von/bis“ eintragen, dann gibt es Vorschläge.', daten: sitzungText(l), unsicherheit: '' };
   const rirUnbekannt = l.saetze.every(s => !rirBestaetigt(s)); const nurZiel = l.saetze.some(s => s.rir_bestaetigt === false);
   const unsicher = (rirUnbekannt ? 'RIR nicht bestätigt – die Anstrengung ist unbekannt; der Vorschlag stützt sich nur auf Gewicht und Wiederholungen.' : 'RIR ist eine grobe Selbsteinschätzung (im Mittel etwa ±1 Wiederholung).') + (nurZiel ? ' Sätze ohne angetippte RIR (nur Zielwert vorbelegt) zählen als unbekannt.' : '');
-  if (hist.length >= 2 && zielErreicht(hist[0], bis) && zielErreicht(hist[1], bis) && hist[0].top === hist[1].top && hist[0].top > 0) {
+  // 2.43 doppelte Progression: EINE Einheit reicht, wenn alle Arbeitssätze die Obergrenze mit eingetragener Reserve (RIR ≥ 1) erreichen
+  // (ohne RIR-Angabe dort erst bei Obergrenze + 2). Ist die RIR unbekannt („?“), braucht es zwei Einheiten in Folge mit voller Obergrenze.
+  const voll = h => h.top > 0 && h.saetze.length && h.saetze.length >= h.geplant && h.saetze.every(s => Number(s.wdh) >= bis && (Number(s.kg) || 0) === h.top);
+  const amLimit0 = h => h.saetze.some(s => rirBestaetigt(s) && String(s.rir) === '0');
+  const bereit1 = l.top > 0 && zielErreicht(l, bis); const bereit2 = !bereit1 && hist.length >= 2 && voll(hist[0]) && voll(hist[1]) && hist[0].top === hist[1].top && !amLimit0(hist[0]);
+  if (bereit1 || bereit2) { const basisH = bereit1 ? [l] : hist.slice(0, 2);
     const neu = schritt ? hist[0].top + schritt : null;
     // Großer Gewichtssprung (> ca. 10 %): erst Wiederholungen über die Obergrenze hinaus aufbauen (Trainingswissenschaft 14.5)
-    if (schritt && schritt / hist[0].top > 0.1 && bis < 20) return { art: 'aufbauen', titel: `Erst Wiederholungen bis ${Math.min(20, bis + 3)} aufbauen`, begruendung: `Der nächste Gewichtsschritt (${zahlDE(schritt, 2)} kg) wäre mehr als 10 % von ${kgText(hist[0].top)}. Statt eines großen Sprungs zuerst die Wiederholungen etwas über ${bis} steigern; danach steigern.`, daten: hist.slice(0, 2).map(sitzungText).join(' · '), unsicherheit: 'Schwellenwert ist eine Produktregel, keine Studienvorgabe. Kleinere Gewichtsschritte an deinem Gerät in der Routine eintragen.' };
-    return { art: 'steigern', kg: neu, titel: neu ? `Gewicht auf ${kgText(neu)} erhöhen` : 'Kleinste verfügbare Gewichtsstufe erhöhen', begruendung: `In den letzten 2 vergleichbaren Einheiten alle Arbeitssätze mit ${bis} Wdh. bei ${kgText(hist[0].top)} geschafft. Danach wieder Wiederholungen aufbauen; Sätze und Anstrengung bleiben gleich.`, daten: hist.slice(0, 2).map(sitzungText).join(' · '), unsicherheit: unsicher + (eigenerSchritt ? '' : schritt ? ` Schritt ${zahlDE(schritt, 2)} kg ist ein allgemeiner Vorschlag aus der Übungsbibliothek – an deinem Gerät kann er anders sein (Routine: „Gewichtsschritt“).` : ' Kleinster Gewichtsschritt nicht hinterlegt (Routine: „Gewichtsschritt“).') + (hist[0].vorschlag && hist[0].vorschlag.art === 'steigern' && hist[0].vorschlag.entscheidung === 'beibehalten' ? ' Beim letzten Mal hast du „Beibehalten“ gewählt.' : '') };
+    if (schritt && schritt / hist[0].top > 0.1 && bis < 20) return { art: 'aufbauen', titel: `Erst Wiederholungen bis ${Math.min(20, bis + 3)} aufbauen`, begruendung: `Der nächste Gewichtsschritt (${zahlDE(schritt, 2)} kg) wäre mehr als 10 % von ${kgText(hist[0].top)}. Statt eines großen Sprungs zuerst die Wiederholungen etwas über ${bis} steigern; danach steigern.`, daten: basisH.map(sitzungText).join(' · '), unsicherheit: 'Schwellenwert ist eine Produktregel, keine Studienvorgabe. Kleinere Gewichtsschritte an deinem Gerät in der Routine eintragen.' };
+    return { art: 'steigern', kg: neu, titel: neu ? `Steigern: +${zahlDE(schritt, 2)} kg auf ${kgText(neu)}` : 'Kleinste verfügbare Gewichtsstufe erhöhen', begruendung: bereit1 ? `Zuletzt alle Arbeitssätze mit ${bis} Wdh. bei ${kgText(hist[0].top)} und noch Reserve (RIR ≥ 1) – eine solche Einheit reicht. Danach wieder Wiederholungen aufbauen; Sätze und Anstrengung bleiben gleich.` : `In den letzten 2 Einheiten alle Arbeitssätze mit ${bis} Wdh. bei ${kgText(hist[0].top)} – die Reserve war nicht eingetragen, deshalb erst nach zwei Einheiten. Danach wieder Wiederholungen aufbauen.`, daten: basisH.map(sitzungText).join(' · '), unsicherheit: unsicher + (eigenerSchritt ? '' : schritt ? ` Schritt ${zahlDE(schritt, 2)} kg ist ein allgemeiner Vorschlag aus der Übungsbibliothek – an deinem Gerät kann er anders sein (Routine: „Gewichtsschritt“).` : ' Kleinster Gewichtsschritt nicht hinterlegt (Routine: „Gewichtsschritt“).') + (hist[0].vorschlag && hist[0].vorschlag.art === 'steigern' && hist[0].vorschlag.entscheidung === 'beibehalten' ? ' Beim letzten Mal hast du „Beibehalten“ gewählt.' : '') };
   }
   const wdhErreicht = l.saetze.length >= l.geplant && l.saetze.length && l.saetze.every(s => Number(s.wdh) >= bis && (Number(s.kg) || 0) === l.top);
   if (wdhErreicht && !zielErreicht(l, bis)) { const amLimit = l.saetze.some(s => rirBestaetigt(s) && String(s.rir) === '0');
-    return { art: 'halten', titel: 'Gewicht halten', begruendung: amLimit ? `Alle Sätze mit ${bis} Wdh., aber mindestens einer mit RIR 0 (am Limit). Weniger RIR ist kein Ziel an sich – erst wenn das Ziel mit etwas Reserve gelingt, steigern.` : `Alle Sätze mit ${bis} Wdh., aber nicht in jedem Satz ist die RIR eingetragen – die Reserve ist dort unbekannt. Ohne RIR gilt das Ziel erst bei mindestens ${bis + 2} Wdh. als sicher erreicht; mit RIR-Angabe (≥ 1) schon bei ${bis}.`, daten: sitzungText(l), unsicherheit: unsicher }; }
-  if (zielErreicht(l, bis)) return { art: 'halten', titel: 'Gewicht halten, Ziel bestätigen', begruendung: `Zuletzt alle Sätze mit ${bis} Wdh. – gelingt das ein zweites Mal, kommt der Vorschlag zur nächsten Stufe.`, daten: sitzungText(l), unsicherheit: unsicher };
+    return { art: 'halten', titel: 'Gewicht halten', begruendung: amLimit ? `Alle Sätze mit ${bis} Wdh., aber mindestens einer mit RIR 0 (am Limit). Weniger RIR ist kein Ziel an sich – erst wenn das Ziel mit etwas Reserve gelingt, steigern.` : `Alle Sätze mit ${bis} Wdh., aber bei mindestens einem stand „?“ (Reserve unbekannt). Gelingt das beim nächsten Mal wieder, wird gesteigert – mit eingetragener Reserve (RIR ≥ 1) schon nach einer Einheit.`, daten: sitzungText(l), unsicherheit: unsicher }; }
   const unter = h => h.saetze.length && h.saetze.some(s => Number(s.wdh) < von);
   if (hist.length >= 2 && unter(hist[0]) && unter(hist[1]) && hist[0].top === hist[1].top) {
     if ((Number(u.pause_s) || 0) < 120) return { art: 'pause', pause_s: 150, titel: 'Pause auf etwa 2–3 Min. verlängern', begruendung: `Zweimal Sätze unter ${von} Wdh. bei gleichem Gewicht. Vor einer Lastsenkung zuerst etwas längere Pausen probieren.`, daten: hist.slice(0, 2).map(sitzungText).join(' · '), unsicherheit: unsicher };
@@ -324,7 +335,7 @@ function zeitStart(id) { const zb = zeitBereich(id); return zb ? { von: zb.von, 
 // Neuer Routineneintrag mit passender Messart (Wiederholungen oder Sekunden aus der Bibliothek); einseitige Übungen je Seite
 function neuerEintrag(id, extra) {
   const u = ueb(id); const zb = zeitBereich(id); const zeit = ZEIT_UEBUNGEN.includes(id) || !!zb; const von = String(u.wdh_bereich_vorschlag || '').match(/(\d+)\D+(\d+)/); const zs = zeitStart(id);
-  return Object.assign({ uebung: id, aufwaerm: zeit ? 0 : 1, saetze: 3 }, zeit ? { messung: 'zeit', sek_von: zs.von, sek_bis: zs.bis, wdh_von: null, wdh_bis: null } : { wdh_von: von ? Number(von[1]) : 8, wdh_bis: von ? Number(von[2]) : 12 }, { pause_s: 120 }, istEinseitig(u, extra && extra.variante) ? { je_seite: true } : {}, extra || {});
+  return Object.assign({ uebung: id, aufwaerm: zeit ? 0 : 1, saetze: 3 }, zeit ? { messung: 'zeit', sek_von: zs.von, sek_bis: zs.bis, wdh_von: null, wdh_bis: null } : { wdh_von: von ? Number(von[1]) : 8, wdh_bis: von ? Number(von[2]) : 12 }, { pause_s: pauseStandard({ uebung: id }) }, istEinseitig(u, extra && extra.variante) ? { je_seite: true } : {}, extra || {});
 }
 // Sekundenziel: eigene Angabe, sonst die Spanne aus der Bibliothek (z. B. „20–45 s“), sonst offen
 function sekZiel(x) { if (x.sek_von || x.sek_bis) return { von: x.sek_von, bis: x.sek_bis }; const z = zeitBereich(x.uebung); return z || { von: null, bis: null }; }
@@ -412,7 +423,8 @@ function slotUebung(slot, ger, nein, schon, versatz, ohneTechnik) {
 function uebEintrag(u, basis, erste, prio) {
   const iso = u.bewegungsmuster === 'isolation' || u.bewegungsmuster === 'rumpf'; const nurKg = arr(u.geraet).every(g => g === 'koerpergewicht' || g === 'bank');
   const zb = zeitBereich(u.id); const zeit = ZEIT_UEBUNGEN.includes(u.id) || !!zb; const von = String(u.wdh_bereich_vorschlag || '').match(/(\d+)\D+(\d+)/);
-  const x = { uebung: u.id, aufwaerm: erste ? 2 : 0, saetze: basis, wdh_von: zeit ? null : (von ? Number(von[1]) : 8), wdh_bis: zeit ? null : (von ? Number(von[2]) : nurKg ? 15 : 12), pause_s: iso ? 90 : nurKg ? 120 : 150, ziel_rir: zeit ? null : '1–3', _iso: iso, _fokus: uebGruppen(u).some(g => prio.includes(g)), _bonus: 0 };
+  // 2.43: immer Bereiche – Mehrgelenk 6–10 Wdh. / 150 s, Isolation und Rumpf 10–15 Wdh. / 90 s; reine Körpergewichtsübungen nach Bibliothek (sonst 8–15) / 120 s
+  const x = { uebung: u.id, aufwaerm: erste ? 2 : 0, saetze: basis, wdh_von: zeit ? null : iso ? 10 : nurKg ? (von ? Number(von[1]) : 8) : 6, wdh_bis: zeit ? null : iso ? 15 : nurKg ? (von ? Number(von[2]) : 15) : 10, pause_s: iso ? 90 : nurKg ? 120 : 150, ziel_rir: zeit ? null : '1–3', _iso: iso, _fokus: uebGruppen(u).some(g => prio.includes(g)), _bonus: 0 };
   if (zeit) { const zs = zeitStart(u.id); x.messung = 'zeit'; x.sek_von = zs.von; x.sek_bis = zs.bis; x.aufwaerm = 0; }
   if (istEinseitig(u)) x.je_seite = true;
   return x;
@@ -426,11 +438,12 @@ const einheitSek = ue => ue.reduce((s, x) => s + planDauer(x), 0) + 300;
 const VOL_ORIENT = { einsteiger: 10, fortgeschritten: 16, erfahren: 20, '': 16 };
 const volOrient = erf => VOL_ORIENT[erf || ''] || 16;
 const GRUPPE_MUSKELN = g => (MUSKEL_GRUPPEN.find(x => x[0] === g) || [, , []])[2];
+// 2.43: EINE Zählweise für Plan, Wochenstand und Coach – Beitrag einer Übung mit n Sätzen: Hauptmuskel n, mitbeteiligt n × 0,5
+function volBeitrag(id, n) { const u = ueb(id); const h = arr(u.muskeln_haupt); return [...h.map(m => ({ m, d: n, i: 0 })), ...arr(u.muskeln_neben).filter(m => !h.includes(m)).map(m => ({ m, d: 0, i: n * 0.5 }))]; }
 function planVolumen(einheiten) {
   const v = {}; const neu = m => v[m] || (v[m] = { d: 0, i: 0, q: {} });
-  einheiten.forEach(e => e.uebungen.forEach(x => { const u = ueb(x.uebung); const s = Number(x.saetze) || 0; if (!s) return;
-    arr(u.muskeln_haupt).forEach(m => { const o = neu(m); o.d += s; o.q[u.name] = (o.q[u.name] || 0) + s; });
-    arr(u.muskeln_neben).forEach(m => { neu(m).i += s * 0.5; }); }));
+  einheiten.forEach(e => e.uebungen.forEach(x => { const s = Number(x.saetze) || 0; if (!s) return; const name = ueb(x.uebung).name;
+    volBeitrag(x.uebung, s).forEach(b => { const o = neu(b.m); o.d += b.d; o.i += b.i; if (b.d) o.q[name] = (o.q[name] || 0) + b.d; }); }));
   return v;
 }
 // Direkte Wochensätze einer Gruppe = Maximum über ihre Muskeln (sonst würden z. B. Bizeps und Trizeps zu „Arme“ addiert)
@@ -478,23 +491,30 @@ function planVorschlag(cfg, splitKey, m) {
   // Isolationsübungen kürzen, wenn ein Muskel (ohne Schwerpunkt) deutlich über dem Orientierungswert liegt – nie unter 2 Sätze
   let gestrichen = 0; for (let runde = 0; runde < 3; runde++) { const v = planVolumen(einheiten); const hoch = Object.keys(v).filter(m => v[m].d > orient + 4 && !prio.some(g => GRUPPE_MUSKELN(g).includes(m))); if (!hoch.length) break;
     einheiten.forEach(e => e.uebungen.forEach(x => { const u = ueb(x.uebung); if (x._iso && x.saetze > 2 && arr(u.muskeln_haupt).some(m => hoch.includes(m))) { x.saetze--; gestrichen++; } })); }
+  // 2.43: Wochenziele je Muskel ausgleichen (Zielbereich, ≥ 2×/Woche, ≤ ca. 9 direkte Sätze je Einheit) – siehe coach.js
+  const ausgleich = planAusgleichen(einheiten, { ger, nein, ohneTechnik, ziel, prio, erfahrung: cfg.erfahrung });
   const vol = planVolumen(einheiten); Object.keys(MUSKEL_NAME).forEach(m => { if (vol[m]) zaehl[m] = vol[m].d; });
   const bonusSaetze = einheiten.reduce((s, e) => s + e.uebungen.reduce((a, x) => a + (x._bonus || 0), 0), 0); const extra = einheiten.reduce((s, e) => s + e.uebungen.filter(x => x._extra).length, 0);
-  einheiten.forEach(e => { e.minuten = Math.round(einheitSek(e.uebungen) / 60); e.uebungen.forEach(x => { delete x._bonus; delete x._iso; delete x._fokus; delete x._fuell; delete x._extra; }); });
+  einheiten.forEach(e => { e.minuten = Math.round(einheitSek(e.uebungen) / 60); e.zuLang = ziel > 0 && einheitSek(e.uebungen) > ziel + 120; e.uebungen.forEach(x => { delete x._bonus; delete x._iso; delete x._fokus; delete x._fuell; delete x._extra; }); });
   // Ehrlich prüfen: leere oder zu dünne Einheiten machen den Vorschlag unbrauchbar; Erholung zwischen gleichen Einheiten
   const fehler = []; const hinweise = [];
   einheiten.forEach(e => { const f = !e.uebungen.length ? `${e.name}: keine einzige passende Übung` : e.uebungen.length < 3 ? `${e.name}: nur ${e.uebungen.length} Übung${e.uebungen.length === 1 ? '' : 'en'}` : ''; if (f && !fehler.includes(f)) fehler.push(f); });
   const tagIdx = k => WOCHENTAGE.findIndex(w => w[0] === k);
   for (let i = 0; i < einheiten.length; i++) { const a = einheiten[i], b = einheiten[(i + 1) % einheiten.length]; if (einheiten.length < 2 || !a.tag || !b.tag) continue; const gap = (tagIdx(b.tag) - tagIdx(a.tag) + 7) % 7;
     if (gap === 1 && (splitKey === 'gk' || tagTyp(a.name) === tagTyp(b.name))) { hinweise.push(`${a.name} und ${b.name} liegen direkt hintereinander und belasten dieselben Muskeln – besser mit einem Tag Abstand oder den zweiten Tag leichter.`); break; } }
+  hinweise.push(...ausgleich.hinweise);
   if (einheiten.some(e => e.zuLang)) hinweise.push(`Mindestens eine Einheit braucht trotz Kürzungen länger als ${cfg.minuten} Min. – im Entwurf kannst du Übungen entfernen.`);
   const haeufig = {}; einheiten.forEach(e => { const gs = new Set(); e.uebungen.forEach(x => uebGruppen(ueb(x.uebung)).forEach(g => gs.add(g))); gs.forEach(g => { haeufig[g] = (haeufig[g] || 0) + 1; }); });
   const rest = verf.length - m;
   return { key: splitKey, m, tage: tagKeys, name: `${sp.name} an ${m} Tag${m === 1 ? '' : 'en'}`, untertitel: rest > 0 ? `${m} Krafttage von ${verf.length} verfügbaren; ${rest} Tag${rest === 1 ? '' : 'e'} frei für Erholung oder Mobility` : `alle ${m} verfügbaren Tage`,
     // Beschreibung muss zum tatsächlichen Plan passen: fehlende Gruppen benennen statt „jeder Muskel“ zu behaupten
-    plus: (() => { const gn = k => (MUSKEL_GRUPPEN.find(g => g[0] === k) || [])[1]; const fehlt = MUSKEL_GRUPPEN.map(g => g[0]).filter(k => !haeufig[k]); const selten = splitKey === 'gk' ? MUSKEL_GRUPPEN.map(g => g[0]).filter(k => haeufig[k] && haeufig[k] < m) : [];
-      if (splitKey === 'gk') return fehlt.length || selten.length ? `Mehrere Muskelgruppen an jedem Trainingstag; ein ausgefallener Tag fällt weniger ins Gewicht.${fehlt.length ? ` Mit deiner Ausstattung nicht trainiert: ${fehlt.map(gn).join(', ')}.` : ''}${selten.length ? ` Nicht an jedem Tag: ${selten.map(gn).join(', ')}.` : ''}` : sp.plus;
-      return sp.plus + (fehlt.length ? ` Nicht trainiert mit deiner Ausstattung: ${fehlt.map(gn).join(', ')}.` : ''); })(),
+    // 2.43: „mit deiner Ausstattung nicht trainierbar“ nur, wenn es wirklich keine passende Übung gibt; sonst ehrlich „nicht eingeplant“
+    plus: (() => { const gn = k => (MUSKEL_GRUPPEN.find(g => g[0] === k) || [])[1]; const fehltAlle = MUSKEL_GRUPPEN.map(g => g[0]).filter(k => !haeufig[k]); const selten = splitKey === 'gk' ? MUSKEL_GRUPPEN.map(g => g[0]).filter(k => haeufig[k] && haeufig[k] < m) : [];
+      const machbar = k => (K.uebungen || []).some(u => !nein.includes(u.id) && uebVerfuegbar(u, ger) && arr(u.muskeln_haupt).some(x => GRUPPE_MUSKELN(k).includes(x)));
+      const unmoeglich = fehltAlle.filter(k => !machbar(k)), fehlt = fehltAlle.filter(k => machbar(k));
+      const t1 = (unmoeglich.length ? ` Mit deiner Ausstattung nicht trainierbar: ${unmoeglich.map(gn).join(', ')}.` : '') + (fehlt.length ? ` Nicht eingeplant (passt nicht in die Zeit): ${fehlt.map(gn).join(', ')}.` : '');
+      if (splitKey === 'gk') return t1 || selten.length ? `Mehrere Muskelgruppen an jedem Trainingstag; ein ausgefallener Tag fällt weniger ins Gewicht.${t1}${selten.length ? ` Nicht an jedem Tag: ${selten.map(gn).join(', ')}.` : ''}` : sp.plus;
+      return sp.plus + t1; })(),
     minus: sp.minus, einheiten, wochensaetze: zaehl, vol, orient, gestrichen, haeufigkeit: haeufig, luecken: [...luecken], fehler, hinweise, bonusSaetze, extra, gekappt, bonusWeg: einheiten.reduce((s, e) => s + e.bonusWeg, 0) };
 }
 const PLATZ_NAME = { kniebeuge: 'Kniebeuge/Ausfallschritt', hueftbeuge: 'Hüftstreckung (Gesäß/Beinbeuger)', horizontal_druecken: 'Drücken horizontal (Brust)', vertikal_druecken: 'Drücken über Kopf (Schulter)', horizontal_ziehen: 'Rudern', vertikal_ziehen: 'Ziehen von oben (Latissimus)', rumpf: 'Rumpf', 'iso:arme': 'Arme (Isolation)', 'iso:bizeps': 'Bizeps', 'iso:trizeps': 'Trizeps', 'iso:schultern': 'Schultern (Isolation)', 'iso:hintere': 'hintere Schulter', 'iso:gesaess': 'Gesäß (Isolation)' };
@@ -625,16 +645,17 @@ function trEinrichtungHtml() {
       <label class="feld"><span>Minuten pro Einheit</span><input name="minuten" type="number" min="20" max="180" step="5" inputmode="numeric" value="${esc(c.minuten || '')}" style="width:6em"></label></div>
     <fieldset><legend>Trainingstage</legend><div class="chips-wrap">${WOCHENTAGE.map(([k, n2]) => chk('tage', k, tage.includes(k), n2)).join('')}</div></fieldset>
     <fieldset><legend>Ort und Geräte</legend><div class="zeile"><label class="feld"><span>Ort</span><select name="ort">${[['', '–'], ['studio', 'Studio'], ['zuhause', 'Zuhause'], ['beides', 'beides']].map(([v, t2]) => `<option value="${v}" ${c.ort === v ? 'selected' : ''}>${t2}</option>`).join('')}</select></label></div>
-      <div class="chips-wrap">${TR_GERAETE.map(([k, n2]) => chk('geraete', k, arr(c.geraete).includes(k), n2)).join('')}</div>
+      <div class="chips-wrap">${TR_GERAETE.map(([k, n2]) => chk('geraete', k, arr(c.geraete).includes(k), n2)).join('')}</div></fieldset>
+    <fieldset><legend>Schwerpunkte <span class="leise klein">(optional: etwas mehr Volumen)</span></legend><div class="chips-wrap">${MUSKEL_GRUPPEN.map(([k, n2]) => chk('schwerpunkte', k, arr(c.schwerpunkte).includes(k), n2)).join('')}</div></fieldset>
+    ${unerwuenschtFeldHtml(arr(c.unerwuenscht))}
+    <details class="klein"><summary>Weitere Angaben <span class="leise">(Hilfsmittel zuhause, Cardio, Beschwerden)</span></summary>
       <p class="klein" style="margin:.6em 0 .2em"><b>Außerdem vorhanden?</b> <span class="leise">Manche Körpergewichtsübungen brauchen etwas Sicheres zum Abstützen oder Fixieren.</span></p>
       <div class="chips-wrap">${TR_VORAUS.map(([k, n2]) => chk('geraete', k, arr(c.geraete).includes(k), n2)).join('')}</div>
       ${(() => { const ger = arr(c.geraete); if (!ger.length) return ''; const fehlt = {}; (K.uebungen || []).forEach(u => arr(u.voraussetzung).forEach(req => { if (!vorausErfuellt(req, ger)) (fehlt[req] = fehlt[req] || []).push(u.name); }));
-        const z = Object.entries(fehlt).map(([req, l]) => `${vorausName(req)}: ${l.join(', ')}`); return z.length ? `<p class="leise klein">Damit kämen dazu – ${esc(z.join(' · '))}.</p>` : ''; })()}</fieldset>
-    <fieldset><legend>Schwerpunkte (optisch/Vorliebe)</legend><div class="chips-wrap">${MUSKEL_GRUPPEN.map(([k, n2]) => chk('schwerpunkte', k, arr(c.schwerpunkte).includes(k), n2)).join('')}</div>
-      <p class="leise klein">Ein Schwerpunkt bedeutet etwas mehr Volumen für diese Gruppe – das ist etwas anderes als stagnierende Leistung oder Beschwerden.</p></fieldset>
-    <label class="feld"><span>Unerwünschte Übungen</span><select name="unerwuenscht" multiple size="4">${(K.uebungen || []).map(u => `<option value="${esc(u.id)}" ${arr(c.unerwuenscht).includes(u.id) ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
-    <fieldset><legend>Cardio</legend><div class="zeile"><label class="feld"><span>Interesse</span><select name="cardio">${[['', '–'], ['nein', 'nein'], ['ja', 'ja']].map(([v, t2]) => `<option value="${v}" ${(c.cardio || '') === v ? 'selected' : ''}>${t2}</option>`).join('')}</select></label><label class="feld"><span>Art</span><input name="cardio_art" value="${esc(c.cardio_art || '')}" placeholder="z. B. Rad, Laufen"></label><label class="feld"><span>Min./Woche</span><input name="cardio_min" type="number" min="0" step="10" value="${esc(c.cardio_min || '')}" style="width:6em"></label></div></fieldset>
-    <label class="feld"><span>Einschränkungen oder Beschwerden (nur als Notiz)</span><input name="einschraenkungen" value="${esc(c.einschraenkungen || '')}"></label>
+        const z = Object.entries(fehlt).map(([req, l]) => `${vorausName(req)}: ${l.join(', ')}`); return z.length ? `<p class="leise klein">Damit kämen dazu – ${esc(z.join(' · '))}.</p>` : ''; })()}
+      <p class="leise klein">Ein Schwerpunkt bedeutet etwas mehr Volumen für diese Gruppe – das ist etwas anderes als stagnierende Leistung oder Beschwerden.</p>
+      <fieldset><legend>Cardio</legend><div class="zeile"><label class="feld"><span>Interesse</span><select name="cardio">${[['', '–'], ['nein', 'nein'], ['ja', 'ja']].map(([v, t2]) => `<option value="${v}" ${(c.cardio || '') === v ? 'selected' : ''}>${t2}</option>`).join('')}</select></label><label class="feld"><span>Art</span><input name="cardio_art" value="${esc(c.cardio_art || '')}" placeholder="z. B. Rad, Laufen"></label><label class="feld"><span>Min./Woche</span><input name="cardio_min" type="number" min="0" step="10" value="${esc(c.cardio_min || '')}" style="width:6em"></label></div></fieldset>
+      <label class="feld"><span>Einschränkungen oder Beschwerden (nur als Notiz)</span><input name="einschraenkungen" value="${esc(c.einschraenkungen || '')}"></label></details>
     <button class="haupt" type="submit">Speichern und Vorschläge zeigen</button></form>
   ${t.plaene.some(p => p.art === 'historisch') ? '' : `<p class="hinweis klein">Du hast schon einen eigenen Plan als Datei? <a href="#/training/plaene">Training → Pläne → „Eigenen Plan importieren“</a> – danach erscheint er hier als „Deinen gespeicherten Plan verwenden“.</p>`}
   ${t.plaene.filter(p => p.art === 'historisch').map(p => `<section class="karte"><h3 style="margin-top:0">Deinen gespeicherten Plan verwenden: ${esc(p.name)}</h3>
@@ -1240,8 +1261,9 @@ function trPlanHtml(id) {
   return `<p class="klein"><a class="knopf still klein" href="#/training">${ico('zurueck', 'klein')} Training</a></p>
   <label class="feld"><span>Name des Plans</span><input data-tr-plan-name="${esc(p.id)}" value="${esc(p.name)}"></label>
   <p class="leise klein">${esc(PLAN_ART[p.art] || '')}${p.aktiv ? ' · aktiv' : ''}${p.hinweis ? ' · ' + esc(p.hinweis) : ''}</p>
+  ${planPruefungHtml(p)}
   <h2>Einheiten</h2>
-  ${(() => { const rs = p.einheiten.map(pe => t.routinen.find(r => r.id === pe.routine)).filter(Boolean); const ohne = rs.flatMap(r => r.uebungen).filter(x => (x.referenz_kg || x.start_kg) && !vergleichbareEinheiten(x.uebung, x.variante, null).length).length; const offen = rs.flatMap(r => r.uebungen.filter(x => x.saetze_offen && !(Number(x.saetze) > 0)).map(x => r.name + ': ' + ueb(x.uebung).name)); const unklar = rs.flatMap(r => r.uebungen.filter(x => x.gewicht_hinweis).map(x => r.name.split(' – ')[0] + ': ' + ueb(x.uebung).name));
+  ${(() => { const rs = p.einheiten.map(pe => t.routinen.find(r => r.id === pe.routine)).filter(Boolean); const ohne = rs.flatMap(r => r.uebungen).filter(x => (x.referenz_kg || x.start_kg) && !vergleichbareEinheiten(x.uebung, x.variante, null).length).length; const offen = rs.flatMap(r => r.uebungen.filter(x => x.saetze_offen && !(Number(x.saetze) > 0)).map(x => r.name + ': ' + ueb(x.uebung).name)); const unklar = rs.flatMap(r => r.uebungen.filter(x => x.gewicht_hinweis && !vergleichbareEinheiten(x.uebung, x.variante, null).length).map(x => r.name.split(' – ')[0] + ': ' + ueb(x.uebung).name));
     return ohne || offen.length || unklar.length ? `<div class="hinweis klein"><b>Vor dem ersten Training prüfen</b><ul>${ohne ? `<li>${ohne} Startgewichte sind ${p.art === 'historisch' ? 'historische Angaben' : 'Startwerte'}: vorausgefüllt, jederzeit änderbar, nicht als Leistung gespeichert. Gesteigert wird erst nach deinen eigenen bestätigten Einheiten.</li>` : ''}${offen.length ? `<li>Satzanzahl offen: ${esc(offen.join(', '))} – wird vor der Übung abgefragt.</li>` : ''}${unklar.length ? `<li>Gewichtsangabe unklar (gesamt oder je Seite, Kabelübersetzung): ${esc(unklar.join(', '))}.</li>` : ''}</ul></div>` : ''; })()}
   ${p.einheiten.length ? `<p class="leise klein">Dauer: Schätzung aus Sätzen, Pausen, Aufwärmsätzen, Seitenwechsel und ca. 2 Min. Gerätewechsel je Übung, plus 5 Min. allgemeines Aufwärmen – keine Messung.</p><ol class="tr-liste">${p.einheiten.map((pe, i) => `<li class="karte"><div class="zeile" style="justify-content:space-between;align-items:center"><b><a href="#/training/routine/${esc(pe.routine)}">${esc(rn(pe.routine))}</a>${(() => { const r0 = t.routinen.find(r => r.id === pe.routine); return r0 ? `<br><span class="leise klein" style="font-weight:400">${esc(routineDauerText(r0))}</span>` : ''; })()}</b>
       <button class="haupt klein" data-a="tr-start" data-v="${esc(pe.routine)}" data-plan="${esc(p.id)}" data-pe="${i}" ${t.aktiv ? 'disabled' : ''}>▶ Starten</button></div>
@@ -1307,6 +1329,7 @@ function trEinheitHtml() {
     <details class="karte klein"><summary><b>Heute weniger Zeit?</b></summary>
       <div class="zeile"><label class="feld"><span>Verfügbare Minuten ab jetzt</span><input type="number" inputmode="numeric" min="5" max="240" step="5" id="tr-zeit-min" value="${esc(trZeitMin || '')}" style="width:6em"></label><button class="klein" data-a="tr-zeit-plan">Vorschlag zeigen</button></div>
       <div id="tr-zeit-vorschau">${trZeitVorschlag ? trZeitVorschauHtml(e) : `<p class="leise klein">Geschätzt verbleibend: ca. ${Math.round(einheitRestSek(e) / 60)} Min. (je Satz ca. 45 s plus eingestellte Pause).</p>`}</div></details>
+    <details class="karte klein" id="tr-coach-tabelle"${coachZ && coachZ.ort === 'tabelle' ? ' open' : ''}><summary><b>Noch Zeit?</b> <span class="leise">Zusatzübung vorschlagen</span></summary>${coachInhaltHtml(e, 'tabelle')}</details>
   </div>
   ${e.uebungen.map((u, ui) => { const info = ueb(u.uebung); const l = letzteLeistung(u.uebung, e.id, u.variante);
     return `<section class="karte tr-uebung"><div class="zeile" style="justify-content:space-between;align-items:baseline"><h2 style="margin:0">${esc(info.name)}</h2>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
@@ -1335,7 +1358,7 @@ function trEinheitHtml() {
           <li><b>Dropsatz:</b> bis nahe ans Versagen, Gewicht sofort reduzieren, ohne Pause weiter. Eine Übersichtsarbeit (6 Studien) fand ähnliches Muskelwachstum wie mit normalen Sätzen, bei teils weniger Zeit – nicht mehr.</li>
           <li><b>Teilwiederholungen gedehnt (Long-Length Partials):</b> nur der Teil der Bewegung, in dem der Muskel lang ist. Wenige, kleine Studien (oft Wade, oft Untrainierte) – Ergebnisse uneinheitlich, kein gesicherter Vorteil.</li>
           <li><b>Volle Wdh. + Teilwdh.:</b> nach den vollen Wiederholungen noch Teilwiederholungen in gedehnter Position anhängen. Eine Studie sah mehr Wachstum, die Zusatzarbeit war aber nicht gleich – ob es an der Methode liegt, ist offen.</li></ul></details></details>` : ''}
-      <p class="leise klein" style="margin:.4em 0">A = Aufwärmsatz, W = Arbeitssatz (Kürzel antippen zum Wechseln). Pause: ${u.pause_s ? zahlDE(u.pause_s / 60, 1) + ' Min.' : 'frei'}${trDaten().einstellungen.auto_pause !== false ? ' – startet nach einem fertigen Arbeitssatz' : ''}. <button class="klein still" data-a="tr-pause-start" data-u="${ui}">Pause jetzt starten</button></p>
+      <p class="leise klein" style="margin:.4em 0">A = Aufwärmsatz, W = Arbeitssatz (Kürzel antippen zum Wechseln). Pause: ${pauseAn(u) ? zahlDE(pauseFuer(u, u.saetze.findIndex(s => s.art === 'arbeit')).sek / 60, 1) + ' Min.' + (u.pause_s ? '' : ' (Standard für diese Übungsart)') : 'frei'}${trDaten().einstellungen.auto_pause !== false ? ' – startet nach einem fertigen Arbeitssatz' : ''}. <button class="klein still" data-a="tr-pause-start" data-u="${ui}">Pause jetzt starten</button></p>
       <div class="knopfreihe"><button class="klein" data-a="tr-satz-add" data-u="${ui}">${ico('plus', 'klein')} Satz</button><button class="klein still" data-a="tr-satz-weg" data-u="${ui}" ${u.saetze.length ? '' : 'disabled'}>letzten Satz entfernen</button>
         <details class="klein"><summary>Gerät besetzt / Übung tauschen</summary>${tauschHtml(u, ui, info)}</details></div>
       <div class="zeile"><label class="feld" style="flex:2 1 180px"><span>Notiz</span><input value="${esc(u.notiz || '')}" data-tr-u-feld="notiz" data-u="${ui}" placeholder="z. B. Griff, Sitzeinstellung"></label>
@@ -1414,13 +1437,13 @@ const kommaZahl = w => w === '' || w == null ? '' : String(w).replace('.', ',');
 function stepperHtml(id, label, wert, schritt, einheit) {
   return `<div class="fz-feld"><label for="${id}">${label}${einheit ? ` <span class="leise">(${esc(einheit)})</span>` : ''}</label><div class="fz-stepper"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${-schritt}" aria-label="${label} verringern">−</button><input id="${id}" data-tr-f-feld="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(kommaZahl(wert))}"><button type="button" data-a="tr-f-plus" data-feld="${id}" data-d="${schritt}" aria-label="${label} erhöhen">+</button></div></div>`;
 }
-// 2.34: RIR direkt unter Gewicht/Wdh. (ohne Scrollen sichtbar). Vorbelegtes Ziel nur umrandet („Ziel“), nicht gefüllt –
-// erst ein Tipp bestätigt; gespeichert wird zusätzlich rir_bestaetigt (true/false), Vorschläge werten nur bestätigte RIR.
+// 2.34/2.43: RIR direkt unter Gewicht/Wdh. Das Ziel ist vorausgewählt und gilt mit „Satz bestätigen“ als eingetragen;
+// anderer Wert = antippen, „?“ = weiß nicht (zählt dann als unbekannt).
 function rirWahlHtml(ent, lrModus) {
   const vor = ent.rir_vorbelegt && ent.rir != null && ent.rir !== '';
-  return `<p class="klein fz-label fz-rir-label"><b>RIR</b> <span class="leise">${vor ? `Ziel ${esc(ent.rir)} umrandet – tippe, wie es war` : 'Wdh. in Reserve'}</span></p>
+  return `<p class="klein fz-label fz-rir-label"><b>RIR</b> <span class="leise">${vor ? `Ziel ${esc(ent.rir)} gewählt – anders? antippen` : 'Wdh. in Reserve'}</span></p>
     <div class="fz-chips fz-rir" role="group" aria-label="RIR – Wiederholungen in Reserve">${[['', '?', 'unbekannt'], ...RIR_CHIPS.map(x => [x, x, 'RIR ' + x])].map(([k, n, al]) => { const gleich = String(ent.rir ?? '') === String(k);
-      const ziel = vor && gleich; return `<button type="button" class="filterchip${ziel ? ' ziel' : ''}" data-a="tr-f-wert" data-feld="rir" data-v="${esc(k)}" aria-pressed="${gleich && !vor}" aria-label="${esc(al)}${ziel ? ' (Ziel, noch nicht bestätigt)' : ''}">${esc(n)}</button>`; }).join('')}</div>`;
+      const ziel = vor && gleich; return `<button type="button" class="filterchip${ziel ? ' ziel' : ''}" data-a="tr-f-wert" data-feld="rir" data-v="${esc(k)}" aria-pressed="${gleich}" aria-label="${esc(al)}${ziel ? ' (Ziel, gilt beim Bestätigen)' : ''}">${esc(n)}</button>`; }).join('')}</div>`;
 }
 const rirBestaetigt = s => s && s.rir !== '' && s.rir != null && s.rir_bestaetigt !== false;
 const chipsHtml = (feld, liste, wert, unbekannt) => `<div class="fz-chips" role="group">${unbekannt ? `<button type="button" class="filterchip" data-a="tr-f-wert" data-feld="${feld}" data-v="" aria-pressed="${wert == null || wert === ''}">${unbekannt}</button>` : ''}${liste.map(([k, n]) => `<button type="button" class="filterchip" data-a="tr-f-wert" data-feld="${feld}" data-v="${esc(k)}" aria-pressed="${String(wert) === String(k)}">${esc(n)}</button>`).join('')}</div>`;
@@ -1434,18 +1457,24 @@ function routineHinweisAktualisieren(rid) {
 }
 function trStartHtml(rid) {
   const r = trDaten().routinen.find(x => x.id === decodeURIComponent(rid || '')); if (!r) return '<p class="leer">Einheit nicht gefunden. <a href="#/training">Zum Training</a></p>';
-  const ohneVerlauf = r.uebungen.filter(x => (x.referenz_kg || x.start_kg) && !vergleichbareEinheiten(x.uebung, x.variante, null).length);
+  // 2.43: Prüfhinweise nur für Übungen ohne eigene bestätigte Einheit; danach zeigt die Liste „Letztes Mal … · Vorschlag …“
+  const histVon = x => vergleichbareEinheiten(x.uebung, x.variante, null); const neuU = r.uebungen.filter(x => !histVon(x).length);
+  const ohneVerlauf = neuU.filter(x => x.referenz_kg || x.start_kg);
   const pruefen = [ohneVerlauf.length ? `<li><b>Startwerte:</b> ${ohneVerlauf.length} Gewichte sind ${r.historisch ? 'historische Angaben' : 'Startwerte'} und noch nie mit der App bestätigt. Sie werden vorausgefüllt; du bestätigst oder änderst sie bei jedem Satz. Keine automatische Steigerung vor deiner ersten echten Einheit.</li>` : '',
     ...r.uebungen.filter(x => x.saetze_offen && !(Number(x.saetze) > 0)).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> Satzanzahl offen – du legst sie vor dieser Übung fest.</li>`),
-    ...r.uebungen.filter(x => x.gewicht_hinweis).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> ${esc(x.gewicht_hinweis)}</li>`),
-    ...r.uebungen.filter(x => /offen/i.test(x.variante || '')).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> Variante „${esc(x.variante)}“ – bei Bedarf in der Routine genauer eintragen.</li>`)].filter(Boolean);
+    ...neuU.filter(x => x.gewicht_hinweis).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> ${esc(x.gewicht_hinweis)}</li>`),
+    ...neuU.filter(x => /offen/i.test(x.variante || '')).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> Variante „${esc(x.variante)}“ – bei Bedarf in der Routine genauer eintragen.</li>`)].filter(Boolean);
+  const startZeile = x => { const h = histVon(x)[0]; const kg = x.start_kg || x.referenz_kg;
+    if (!h || !h.saetze.length) return kg ? ` · Start ${esc(kgText(kg))}` : '';
+    const vs = progressionsVorschlag(x, null); const vsT = ['steigern', 'reduzieren'].includes(vs.art) && vs.kg != null ? kgText(vs.kg) : vs.art === 'steigern' ? 'steigern' : ['halten', 'aufbauen'].includes(vs.art) ? 'Gewicht halten' : '';
+    return `<br><span class="leise">Letztes Mal: ${esc(leistungKurz(h.saetze))}${vsT ? ` · Vorschlag: <b>${esc(vsT)}</b>` : ''}</span>`; };
   const min = Math.round(r.uebungen.reduce((s, x) => s + (Number(x.aufwaerm) || 0) * 105 + (Number(x.saetze) || 0) * (45 + (Number(x.pause_s) || 90)), 0) / 60);
   const fehler = routineProbleme(r);
   return `<p class="klein"><a class="knopf still klein" href="javascript:history.back()">${ico('zurueck', 'klein')} zurück</a></p><h1>${esc(r.name)}</h1>
   <p class="leise klein">${r.uebungen.length} Übungen · ca. ${min} Min. (grob geschätzt)</p>
   ${fehler.length ? `<div class="hinweis warn klein"><b>Start nicht möglich – Angaben unvollständig:</b><ul>${fehler.map(t => `<li>${esc(t)}</li>`).join('')}</ul><a class="knopf klein" href="#/training/routine/${esc(r.id)}">Routine korrigieren</a></div>` : ''}
   ${pruefen.length ? `<div class="hinweis klein"><b>Vor dem ersten Start prüfen</b><ul>${pruefen.join('')}</ul></div>` : ''}
-  <ol class="fz-vorschau">${r.uebungen.map(x => { const n = Number(x.saetze) || 0; const kg = x.start_kg || x.referenz_kg; return `<li><span><b>${esc(ueb(x.uebung).name)}</b>${x.variante ? ` <span class="leise klein">· ${esc(x.variante)}</span>` : ''}${x.optional ? ' <span class="chip">optional</span>' : ''}<br><span class="klein">${x.aufwaerm ? x.aufwaerm + ' Aufwärm + ' : ''}${n ? n + ' × ' : 'Sätze offen × '}${esc(zielKurz(x))}${x.je_seite ? ' je Seite' : ''}${kg ? ` · Start ${esc(kgText(kg))}` : ''}${x.ziel_rir && !istZeit(x) ? ` · Ziel-RIR ${esc(x.ziel_rir)}` : ''}</span></span>${anleitungsKnopf('tr', x.uebung, x.variante, true)}</li>`; }).join('')}</ol>
+  <ol class="fz-vorschau">${r.uebungen.map(x => { const n = Number(x.saetze) || 0; const kg = x.start_kg || x.referenz_kg; return `<li><span><b>${esc(ueb(x.uebung).name)}</b>${x.variante ? ` <span class="leise klein">· ${esc(x.variante)}</span>` : ''}${x.optional ? ' <span class="chip">optional</span>' : ''}<br><span class="klein">${x.aufwaerm ? x.aufwaerm + ' Aufwärm + ' : ''}${n ? n + ' × ' : 'Sätze offen × '}${esc(zielKurz(x))}${x.je_seite ? ' je Seite' : ''}${startZeile(x)}${x.ziel_rir && !istZeit(x) ? ` · Ziel-RIR ${esc(x.ziel_rir)}` : ''}</span></span>${anleitungsKnopf('tr', x.uebung, x.variante, true)}</li>`; }).join('')}</ol>
   <button class="haupt fz-ok" data-a="tr-f-start" data-v="${esc(r.id)}" ${fehler.length ? 'disabled' : ''}>▶ Training starten</button>
   <div class="knopfreihe"><a class="knopf still klein" href="#/training/routine/${esc(r.id)}">Übungen und Startwerte bearbeiten</a><button class="still klein" data-a="tr-start-tabelle" data-v="${esc(r.id)}" ${fehler.length ? 'disabled' : ''}>Ohne Führung (Tabelle)</button></div>`;
 }
@@ -1455,12 +1484,14 @@ function trFuehrungHtml() {
   const ende = `<button class="haupt" data-a="tr-f-ende">${ico('haken', 'klein')} Training beenden</button>`;
   if (e.pausiert) return `<div class="fz"><h1>Training pausiert</h1><p>Seit ${esc(new Date(e.pausiert).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))}. Alle bestätigten Sätze sind gespeichert.</p><button class="haupt fz-ok" data-a="tr-f-fortsetzen">▶ Training fortsetzen</button><div class="knopfreihe">${ende}</div></div>`;
   if (!n) return `<div class="fz"><h1>${esc(e.name)}</h1><p class="leise">Diese Einheit hat noch keine Übungen.</p><a class="knopf" href="#/training/einheit">Übungen hinzufügen (Tabelle)</a></div>`;
+  if (coachZ && coachZ.ort === 'fuehrung') return coachFuehrungHtml(e);
   const uebersicht = trFUebersicht ? `<section class="karte fz-uebersicht"><div class="zeile" style="justify-content:space-between"><h2 style="margin:0">Übersicht</h2><button class="klein" data-a="tr-f-uebersicht">✕ schließen</button></div><ol>${e.uebungen.map((u, i) => { const ar = u.saetze.filter(s => s.art === 'arbeit'); const ok = ar.filter(s => s.erledigt).length; return `<li class="${i === f.ui ? 'aktuell' : ''}"><span><b>${esc(ueb(u.uebung).name)}</b>${u.variante ? ` <span class="leise klein">· ${esc(u.variante)}</span>` : ''}<br><span class="leise klein">${u.heute_ausgelassen ? 'übersprungen' : `${ok} von ${ar.length || '?'} Arbeitssätzen`}</span></span>${u.saetze.some(trOffen) || (u.saetze_offen && !ar.length) ? `<button class="klein" data-a="tr-f-spring" data-u="${i}">hierhin</button>` : ''}</li>`; }).join('')}</ol><a class="klein" href="#/training/einheit">Tabellenansicht aller Sätze</a></section>` : '';
   const weitere = `<details class="fz-mehr"><summary>Weitere Aktionen</summary><div class="fz-aktionen">
     ${f.letzter ? `<button data-a="tr-f-korr">Letzten Satz korrigieren</button>` : ''}
     <button data-a="tr-f-satz-plus">Zusätzlicher Satz</button>
     ${f.phase === 'satz' && e.uebungen[f.ui] && e.uebungen[f.ui].je_seite ? '<button data-a="tr-f-skip-satz">Diesen Satz überspringen (zählt nicht)</button>' : ''}
     <button data-a="tr-f-skip-uebung">Übung überspringen</button>
+    <button data-a="tr-coach-auf" data-v="fuehrung">Noch Zeit? Übung vorschlagen</button>
     <button data-a="tr-f-uebersicht">Übersicht aller Übungen</button>
     <a class="knopf" href="#/training/uebung/${esc((e.uebungen[f.ui] || {}).uebung || '')}">Verlauf dieser Übung</a>
     <button data-a="tr-f-pausieren">Training pausieren</button>
@@ -1472,48 +1503,57 @@ function trFuehrungHtml() {
     <p class="klein"><b>RIR (tatsächlich)</b></p>${chipsHtml('k-rir', [0, 1, 2, 3, 4, '5+'].map(x => [x, x]), f.korrektur.rir !== undefined ? f.korrektur.rir : s.rir, 'unbekannt')}
     <button class="haupt fz-ok" data-a="tr-f-korr-ok">Korrektur speichern</button><button class="still" data-a="tr-f-korr-ab">abbrechen</button></div>`; }
   if (f.phase === 'fertig') return `<div class="fz">${uebersicht}<h1>Alle Sätze erledigt</h1><p>Gut gemacht. Beende das Training, um die Zusammenfassung und die Vorschläge für das nächste Mal zu sehen.</p>
-    <button class="haupt fz-ok" data-a="tr-f-ende">Training beenden & Zusammenfassung</button><div class="knopfreihe"><button data-a="tr-f-satz-plus">Zusätzlicher Satz</button>${f.letzter ? '<button data-a="tr-f-korr">Letzten Satz korrigieren</button>' : ''}<button data-a="tr-f-uebersicht">Übersicht</button></div></div>`;
+    <button class="haupt fz-ok" data-a="tr-f-ende">Training beenden & Zusammenfassung</button>
+    <button class="fz-ok" data-a="tr-coach-auf" data-v="fuehrung">Noch Zeit? Zusatzübung vorschlagen</button><div class="knopfreihe"><button data-a="tr-f-satz-plus">Zusätzlicher Satz</button>${f.letzter ? '<button data-a="tr-f-korr">Letzten Satz korrigieren</button>' : ''}<button data-a="tr-f-uebersicht">Übersicht</button></div></div>`;
   const u = e.uebungen[f.ui]; const info = ueb(u.uebung);
-  const kopf = `<div class="fz-kopf"><span>Übung ${f.ui + 1} von ${n}</span><button class="still klein" data-a="tr-f-uebersicht">≡ Übersicht</button></div>`;
+  const kopf = `<div class="fz-kopf"><a class="still klein" href="#/training" aria-label="Zur Trainingsübersicht – das Training läuft weiter">‹ Training</a><span>Übung ${f.ui + 1} von ${n}</span><button class="still klein" data-a="tr-f-uebersicht">≡ Übersicht</button></div>`;
   if (f.phase === 'pause') { const t = timer.find(x => x.art === 'pause'); const rest = t ? (t.pausiert != null ? t.pausiert : Math.max(0, Math.round((t.ende - Date.now()) / 1000))) : 0; const nx = trNaechsterOffen(e, f.letzter ? f.letzter.ui : f.ui, f.letzter ? f.letzter.si : f.si) || null;
     const lu = f.letzter && e.uebungen[f.letzter.ui]; const ls = lu && lu.saetze[f.letzter.si]; const nu = nx && e.uebungen[nx.ui]; const wechsel = nx && f.letzter && nx.ui !== f.letzter.ui;
     const nso = nx && nx.si >= 0 ? trSoll(e, nx.ui, nx.si) : null; const block = nu && wechsel ? arr(ueb(nu.uebung).anleitung)[anlBlockWahl(arr(ueb(nu.uebung).anleitung), nu.variante).i] : null;
-    return `<div class="fz fz-pause">${uebersicht}<p class="fz-kopf">${wechsel ? 'Pause und Wechsel zur nächsten Übung' : 'Pause'}</p>
+    const pName = t && t.pause_art === 'aufwaerm' ? 'Aufwärmpause' : 'Satzpause';
+    return `<div class="fz fz-pause">${uebersicht}<p class="fz-kopf">${pName}${wechsel ? ' und Wechsel zur nächsten Übung' : ''}</p>
       <div class="fz-countdown${rest === 0 ? ' fertig' : ''}" id="fz-countdown" aria-live="off">${rest === 0 ? 'Pause vorbei' : `${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, '0')}`}${t && t.pausiert != null ? '<small>angehalten</small>' : ''}</div>
+      ${t && t.warum ? `<p class="fz-warum">${pName} ${minSek(t.basis || 0)} – ${esc(t.warum)} ${trQuellenHtml(t.pause_art === 'aufwaerm' ? [] : ['singer-2024', 'schoenfeld-2016'])}</p>` : ''}
+      ${t && t.plus ? `<p class="fz-warum">+${t.plus} s, weil ${esc(t.plus_grund)} <button class="still klein" data-a="tr-f-pause-minus" data-v="${esc(t.id)}">Rückgängig</button></p>` : ''}
       <div class="fz-pausenknoepfe"><button class="haupt" data-a="tr-f-pause-ende">${rest === 0 ? 'Weiter zum nächsten Satz' : 'Pause überspringen – weiter'}</button>${t && rest > 0 ? `<button data-a="timer-plus" data-v="${esc(t.id)}" data-s="-15" aria-label="Pause 15 Sekunden kürzer">−15 s</button><button data-a="timer-plus" data-v="${esc(t.id)}" data-s="30" aria-label="Pause 30 Sekunden länger">+30 s</button><button data-a="timer-plus" data-v="${esc(t.id)}" data-s="60" aria-label="Pause 60 Sekunden länger">+60 s</button><button data-a="timer-halt" data-v="${esc(t.id)}" aria-label="${t.pausiert != null ? 'Pause fortsetzen' : 'Pause anhalten'}">${t.pausiert != null ? '▶' : 'Ⅱ'}</button>` : ''}</div>
-      ${ls ? `<p class="klein">Bestätigt: <b>${esc(ueb(lu.uebung).name)}</b>, ${esc(satzLabel(lu, f.letzter.si))}: ${esc(satzText(ls))} <button class="still klein" data-a="tr-f-korr">korrigieren</button></p>` : ''}
-      ${nx ? `<section class="karte fz-naechst"><p class="leise klein" style="margin:0">Als Nächstes – noch nicht begonnen</p><h2 style="margin:.2em 0">${esc(ueb(nu.uebung).name)}</h2>${nu.variante ? `<p class="klein" style="margin:0">${esc(nu.variante)}</p>` : ''}
+      ${ls ? `<p class="klein">✓ ${wechsel ? `<b>${esc(ueb(lu.uebung).name)}</b>, ` : ''}${esc(satzLabel(lu, f.letzter.si))}: ${esc(satzText(ls))} <button class="still klein" data-a="tr-f-korr">korrigieren</button></p>` : ''}
+      ${nx ? `<section class="karte fz-naechst"><h2 style="margin:0 0 .2em"><span class="leise klein" style="font-weight:400">Als Nächstes:</span> ${esc(ueb(nu.uebung).name)}</h2>${nu.variante ? `<p class="klein" style="margin:0">${esc(nu.variante)}</p>` : ''}
         <p style="margin:.4em 0">${nx.si >= 0 ? `${esc(satzLabel(nu, nx.si))}: <b>${nso.kg !== '' ? esc(zahlDE(Number(nso.kg), 2)) + ' kg' : istZeit(nu) ? 'Haltezeit' : 'Gewicht selbst wählen'}</b> · ${istZeit(nu) ? (nso.ziel === 'Haltezeit' ? 'selbst wählen' : esc(nso.ziel)) : esc(nso.ziel || 'Wdh. offen') + ' Wdh.'}${nu.je_seite ? ' je Seite' : ''}` : 'Satzanzahl festlegen'}</p>
         ${nx.si >= 0 && !istZeit(nu) ? `<div class="fz-naechst-wert"><span class="klein">Gewicht für diesen Satz:</span><button class="klein" data-a="tr-f-naechst-kg" data-u="${nx.ui}" data-s="${nx.si}" data-d="${-trSchritt(nu)}" aria-label="Nächstes Gewicht ${zahlDE(trSchritt(nu), 2)} kg leichter">−${esc(zahlDE(trSchritt(nu), 2))}</button><button class="klein" data-a="tr-f-naechst-kg" data-u="${nx.ui}" data-s="${nx.si}" data-d="${trSchritt(nu)}" aria-label="Nächstes Gewicht ${zahlDE(trSchritt(nu), 2)} kg schwerer">+${esc(zahlDE(trSchritt(nu), 2))}</button>${nu.saetze[nx.si].plan_kg != null ? '<span class="leise klein">geändert</span>' : ''}</div>` : ''}
-        ${block && block.einstellung ? `<p class="klein"><b>Einstellung:</b> ${inline(String(block.einstellung))}</p>` : ''}${wechsel ? anleitungsKnopf('tr', nu.uebung, nu.variante, true) : ''}</section>` : '<p>Das war der letzte Satz.</p>'}
-      <label class="klein"><input type="checkbox" data-tr-einst="auto_weiter" ${trDaten().einstellungen.auto_weiter !== false ? 'checked' : ''}> Nach Ablauf automatisch zur Ansicht des nächsten Satzes wechseln</label>
-      ${weitere}</div>`; }
+        ${block && block.einstellung ? `<details class="klein fz-einst"><summary><b>Einstellung am Gerät</b> <span class="leise">– antippen</span></summary>${inline(String(block.einstellung))}</details>` : ''}${wechsel ? anleitungsKnopf('tr', nu.uebung, nu.variante, true) : ''}</section>` : '<p>Das war der letzte Satz.</p>'}
+      ${weitere.replace(/<\/details>\s*$/, `<label class="klein"><input type="checkbox" data-tr-einst="auto_weiter" ${trDaten().einstellungen.auto_weiter !== false ? 'checked' : ''}> Nach Ablauf automatisch zum nächsten Satz wechseln</label></details>`)}</div>`; }
   if (f.si === -1) return `<div class="fz">${uebersicht}${kopf}<h1 class="fz-titel">${esc(info.name)}</h1>${u.variante && varianteText(u.variante) ? `<p class="fz-var">${esc(varianteText(u.variante))}</p>` : ''}
     <div class="hinweis"><b>Satzanzahl offen.</b> In deinem Plan war für diese Übung keine Satzanzahl angegeben. Wie viele Arbeitssätze heute?</div>
     <div class="fz-chips">${[1, 2, 3, 4].map(x => `<button class="filterchip fz-gross" data-a="tr-f-saetze" data-v="${x}">${x}</button>`).join('')}</div>
     <label class="klein"><input type="checkbox" id="fz-saetze-merken" checked> Auch im Plan speichern (sonst nur für heute)</label>${weitere}</div>`;
+  if (u.saetze[f.si] && u.saetze[f.si].art === 'aufwaerm') return trFAufwaermHtml(e, f, u, info, uebersicht, kopf, weitere);
   const s = u.saetze[f.si]; const so = trSoll(e, f.ui, f.si); const ent = trEntwurf(e, f); const schritt = trSchritt(u);
   // Einseitig: nur Arbeitssätze werden je Seite erfasst; Aufwärmsätze gelten für beide Seiten
   const lrModus = !!u.je_seite && s.art === 'arbeit'; const lrGetrennt = lrModus && (ent.getrennt || (ent.umfang || 'beide') !== 'beide');
   const vsKurz = s.art === 'arbeit' && u.saetze.filter(x => x.art === 'arbeit').indexOf(s) === 0 && so.vs && so.vs.art !== 'start' ? `<details class="vorschlag v-${esc(so.vs.art)} klein"><summary><b>Vorschlag:</b> ${esc(so.vs.titel)}</summary><p class="klein">${esc(so.vs.begruendung)}</p>${so.vs.daten ? `<p class="leise klein">Daten: ${esc(so.vs.daten)}</p>` : ''}${so.vs.unsicherheit ? `<p class="leise klein">Unsicher: ${esc(so.vs.unsicherheit)}</p>` : ''}${so.vs.kg != null && ['steigern', 'reduzieren'].includes(so.vs.art) ? `<button class="klein" data-a="tr-f-vorschlag" data-v="${esc(so.vs.kg)}">${esc(kgText(so.vs.kg))} für heute übernehmen</button>` : ''}</details>` : '';
   // 2.28: Ziel und letzte vergleichbare Leistung in einer Zeile; Hinweise nur, wenn sie zu dieser Übung gehören
-  const hinw = [u.gewicht_hinweis, u.plan_notiz].filter(Boolean);
+  // 2.43: historische Hinweise nur bis zur ersten eigenen bestätigten Einheit dieser Übung
+  const hinw = [so.letzte ? '' : u.gewicht_hinweis, u.plan_notiz && !(so.letzte && /histor/i.test(u.plan_notiz)) ? u.plan_notiz : ''].filter(Boolean);
+  const vsZeile = vsKurz && ['steigern', 'reduzieren'].includes(so.vs.art) && so.vs.kg != null ? `<p class="fz-vs klein"><b>Vorschlag:</b> ${esc(so.vs.titel)} <button class="klein" data-a="tr-f-vorschlag" data-v="${esc(so.vs.kg)}">für heute übernehmen</button></p>` : '';
   const punkte = `<div class="fz-satzpunkte" aria-label="${esc(satzLabel(u, f.si))}">${u.saetze.map((x, i) => `<i class="${x.art === 'aufwaerm' ? 'a ' : ''}${x.erledigt ? 'fertig' : i === f.si ? 'jetzt' : ''}"></i>`).join('')}</div>`;
   const zielKg = so.kg !== '' ? zahlDE(Number(so.kg), 2) + ' kg' : istZeit(u) ? '' : 'Gewicht frei';
   return `<div class="fz">${uebersicht}${kopf}
-    <h1 class="fz-titel">${esc(info.name)}</h1>${u.variante && varianteText(u.variante) ? `<p class="fz-var">${esc(varianteText(u.variante))}</p>` : ''}
+    ${(() => { const vt = u.variante ? varianteText(u.variante) : ''; return vt && (info.name + vt).length <= 26 ? `<h1 class="fz-titel">${esc(info.name)} <span class="fz-var-inline">${esc(vt)}</span></h1>` : `<h1 class="fz-titel">${esc(info.name)}</h1>${vt ? `<p class="fz-var">${esc(vt)}</p>` : ''}`; })()}
     <div class="fz-zeile"><span class="fz-satz">${esc(satzLabel(u, f.si))}</span>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
     ${punkte}
     <div class="fz-ziel"><span class="leise">Ziel</span><b>${esc([zielKg, istZeit(u) ? (so.ziel || '') : (so.ziel ? '× ' + so.ziel : '')].filter(Boolean).join(' '))}</b><span class="leise">${u.je_seite ? 'je Seite' : ''}${so.rir ? `${u.je_seite ? ' · ' : ''}RIR ${esc(so.rir)}` : ''}</span></div>
+    ${s.art !== 'arbeit' ? '' : so.letzter ? `<p class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</p>` : so.letzte ? `<p class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</p>` : ''}${vsZeile}
     <div class="fz-eingabe"><p class="fz-ist">Tatsächlich – bestätigen oder ändern:</p>
       ${lrGetrennt ? `<div class="fz-seiten">${seitenFolge(u).filter(x => (ent.umfang || 'beide') === 'beide' || ent.umfang === x).map(x => { const X = x.toUpperCase(); return `<div><b>${SEITE_NAME[x][0].toUpperCase() + SEITE_NAME[x].slice(1)}</b>${stepperHtml('fz-kg' + X, istZeit(u) ? 'Zusatzgewicht' : 'Gewicht', ent['kg' + X], schritt)}${stepperHtml('fz-wdh' + X, istZeit(u) ? 'Sekunden' : 'Wdh.', ent['wdh' + X], istZeit(u) ? 5 : 1)}${istZeit(u) ? '' : `<p class="klein fz-label"><b>RIR ${SEITE_K[x]}</b></p>${chipsHtml('rir' + X, RIR_CHIPS.map(r => [r, r]), ent['rir' + X], '?')}`}</div>`; }).join('')}</div>`
         : `<div class="fz-paar fz-paar-zwei">${stepperHtml('fz-kg', 'Gewicht', ent.kg, schritt, so.einheit)}${istZeit(u) ? stepperHtml('fz-wdh', u.je_seite ? 'Sekunden je Seite' : 'Sekunden gehalten', ent.wdh, 5) : stepperHtml('fz-wdh', u.je_seite ? 'Wdh. je Seite' : 'Wiederholungen', ent.wdh, 1)}</div>`}
       ${istZeit(u) ? '<p class="leise klein fz-label">Bei Halteübungen gibt es keine RIR-Angabe: Halte nur so lange, wie die Ausführung sauber bleibt. Variante und Zusatzgewicht werden getrennt gespeichert.</p>' : ''}
       ${s.art === 'arbeit' && !istZeit(u) && !lrGetrennt ? rirWahlHtml(ent, lrModus) : ''}
-      ${lrModus ? `<div class="fz-seiten-opt"><p class="klein fz-label"><b>Absolviert</b></p>${chipsHtml('umfang', [['beide', 'beide Seiten'], ['l', 'nur links'], ['r', 'nur rechts']], ent.umfang || 'beide')}
-        ${(ent.umfang || 'beide') === 'beide' ? `<label class="klein"><input type="checkbox" data-a="tr-f-getrennt" ${ent.getrennt ? 'checked' : ''}> Seiten unterschiedlich (Gewicht, ${istZeit(u) ? 'Sekunden' : 'Wdh. oder RIR'})</label>` : ''}
-        ${seitenSteuerHtml(u, f.ui, true)}</div>` : ''}
-      ${s.art !== 'arbeit' ? '' : so.letzter ? `<p class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</p>` : so.letzte ? `<p class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</p>` : ''}
+      ${lrModus ? (() => { const um = ent.umfang || 'beide'; const stand = um === 'l' ? 'nur links' : um === 'r' ? 'nur rechts' : ent.getrennt ? 'unterschiedlich' : 'beide gleich';
+        // 2.43: Seiten-Optionen in einer Zeile zugeklappt (Standard „beide gleich“); offen, sobald etwas anderes gewählt ist
+        return `<details class="fz-seiten-opt"${um !== 'beide' || ent.getrennt ? ' open' : ''}><summary class="klein"><b>Seiten:</b> ${stand} <span class="leise">– ändern</span></summary><p class="klein fz-label"><b>Absolviert</b></p>${chipsHtml('umfang', [['beide', 'beide Seiten'], ['l', 'nur links'], ['r', 'nur rechts']], um)}
+        ${um === 'beide' ? `<label class="klein"><input type="checkbox" data-a="tr-f-getrennt" ${ent.getrennt ? 'checked' : ''}> Seiten unterschiedlich (Gewicht, ${istZeit(u) ? 'Sekunden' : 'Wdh. oder RIR'})</label>` : ''}
+        ${seitenSteuerHtml(u, f.ui, true)}</details>`; })() : ''}
+      <details class="fz-optional fz-mehr-satz"${ent.methode || ent.beschwerde ? ' open' : ''}><summary>Mehr <span class="leise">(Herkunft, Methode, Beschwerden)</span></summary>
       <p class="leise klein fz-herkunft">${esc(so.herkunft || (istZeit(u) ? 'Haltezeit selbst wählen – nur so lange die Ausführung sauber bleibt' : so.kg === '' ? 'Kein Startwert – Gewicht selbst wählen' : ''))} · ${esc(so.einheit)}${/kabel/.test(arr(info.geraet).join()) ? ' · Kabelgewichte nur am selben Turm vergleichen' : ''}</p>
       ${hinw.length ? `<p class="hinweis klein">${hinw.map(esc).join('<br>')}</p>` : ''}${vsKurz}
       ${s.art === 'arbeit' && !istZeit(u) ? `<details class="fz-optional"${ent.methode ? ' open' : ''}><summary>Satzmethode <span class="leise">(optional: Dropsatz, Teilwiederholungen)</span></summary>
@@ -1526,9 +1566,24 @@ function trFuehrungHtml() {
         <p class="klein fz-label"><b>Ausführung</b></p>${chipsHtml('technik', TECHNIK, ent.technik, '–')}
         <p class="klein fz-label"><b>Zielmuskel gespürt</b> <span class="leise">(subjektiv, kein Wachstumsmaß)</span></p>${chipsHtml('gefuehl', GEFUEHL, ent.gefuehl, '–')}
         <label class="klein fz-label"><input type="checkbox" data-a="tr-f-beschwerde" ${ent.beschwerde ? 'checked' : ''}> Schmerzen oder Beschwerden in diesem Satz</label>
-        ${ent.beschwerde ? `${lrModus ? `<p class="klein fz-label"><b>Seite</b></p>${chipsHtml('beschwerde_seite', [['l', 'links'], ['r', 'rechts'], ['beide', 'beide']], ent.beschwerde_seite, '–')}` : ''}<label class="feld"><span>Was und wo?</span><input data-tr-f-feld="beschwerde_text" value="${esc(ent.beschwerde_text || '')}"></label><p class="hinweis warn klein">Nicht durchziehen: Übung beenden, leichter oder eine schmerzfreie Alternative wählen. Halten Beschwerden an, ärztlich oder physiotherapeutisch abklären lassen. Bei Beschwerden schlägt die App keine Steigerung vor.</p>` : ''}</details>
+        ${ent.beschwerde ? `${lrModus ? `<p class="klein fz-label"><b>Seite</b></p>${chipsHtml('beschwerde_seite', [['l', 'links'], ['r', 'rechts'], ['beide', 'beide']], ent.beschwerde_seite, '–')}` : ''}<label class="feld"><span>Was und wo?</span><input data-tr-f-feld="beschwerde_text" value="${esc(ent.beschwerde_text || '')}"></label><p class="hinweis warn klein">Nicht durchziehen: Übung beenden, leichter oder eine schmerzfreie Alternative wählen. Halten Beschwerden an, ärztlich oder physiotherapeutisch abklären lassen. Bei Beschwerden schlägt die App keine Steigerung vor.</p>` : ''}</details></details>
     </div>
     <div class="aktionsleiste"><button class="haupt fz-ok" data-a="tr-f-ok" data-k="${esc(ent.key)}">${ico('haken', 'klein')} Satz bestätigen</button>${lrModus ? (() => { const [a1, b1] = seitenFolge(u); const sek = Number(u.seiten_pause_s) || 30; return `<button class="fz-seitenwechsel" data-a="tr-seiten-pause" data-u="${f.ui}" aria-label="${SEITE_NAME[a1]} fertig – ${sek} Sekunden Seitenwechsel, dann ${SEITE_NAME[b1]}">⏱ ${SEITE_K[a1]}→${SEITE_K[b1]}</button>`; })() : `<button class="still" data-a="tr-f-skip-satz" aria-label="Diesen Satz überspringen – zählt nicht">Überspringen</button>`}</div>
+    ${weitere}</div>`;
+}
+/* 2.43: Aufwärmsätze einer Übung als eine Checkliste (je ein Haken, vorausgewählt) – ein Tipp bestätigt alle angehakten;
+   abgewählte zählen als ausgelassen. Danach Aufwärmpause (letzter Aufwärmsatz 105 s), dann der erste Arbeitssatz. */
+function trFAufwaermHtml(e, f, u, info, uebersicht, kopf, weitere) {
+  const ws = u.saetze.map((x, i) => ({ x, i })).filter(o => o.x.art === 'aufwaerm' && trOffen(o.x));
+  let rund = '';   // „auf 5-kg-Schritte gerundet“ einmal unten statt in jeder Zeile
+  const zeilen = ws.map(o => { const so = trSoll(e, f.ui, o.i); const hk = String(so.herkunft || ''); const m = hk.match(/,?\s*(auf [^,.]*gerundet)/); if (m) rund = m[1]; const kurz = hk.replace(/,?\s*auf [^,.]*gerundet/, '').replace(/ des Arbeitsgewichts/, '');
+    return `<label class="fz-aw"><input type="checkbox" data-aw="${o.i}" checked><span><b>${so.kg !== '' ? esc(zahlDE(Number(so.kg), 2)) + ' kg' : 'leicht'} × ${esc(so.ziel)}</b>${kurz ? ` <span class="leise klein">· ${esc(kurz)}</span>` : ''}</span></label>`; }).join('');
+  const arbeit = trSoll(e, f.ui, u.saetze.findIndex(x => x.art === 'arbeit'));
+  return `<div class="fz">${uebersicht}${kopf}<h1 class="fz-titel">${esc(info.name)}</h1>${u.variante && varianteText(u.variante) ? `<p class="fz-var">${esc(varianteText(u.variante))}</p>` : ''}
+    <div class="fz-zeile"><span class="fz-satz">Aufwärmen · ${ws.length} ${ws.length === 1 ? 'Satz' : 'Sätze'}</span>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
+    <div class="fz-aw-liste" role="group" aria-label="Aufwärmsätze">${zeilen}</div>
+    <p class="leise klein">% von ${arbeit.kg !== '' ? esc(zahlDE(Number(arbeit.kg), 2)) + ' kg Arbeitsgewicht' : 'deinem Arbeitsgewicht'}${rund ? ', ' + esc(rund) : ''}. Haken weg = ausgelassen.</p>
+    <div class="aktionsleiste"><button class="haupt fz-ok" data-a="tr-f-aw-ok" data-k="${f.ui}">${ico('haken', 'klein')} Aufwärmsätze erledigt</button></div>
     ${weitere}</div>`;
 }
 function trFEntwurfLesen(f) {
@@ -1537,11 +1592,33 @@ function trFEntwurfLesen(f) {
   ['kg', 'wdh', 'kgL', 'wdhL', 'kgR', 'wdhR', 'd0kg', 'd0wdh', 'd1kg', 'd1wdh', 'teil'].forEach(k => { const x = v('fz-' + k); if (x !== null) ent[k] = x; });
   const bt = document.querySelector('[data-tr-f-feld="beschwerde_text"]'); if (bt) ent.beschwerde_text = bt.value; return ent;
 }
-// Pause starten bzw. ersetzen – Aufwärmsätze kurz, Arbeitssätze laut Routine; nie ein Eintrag durch Timerablauf
+/* 2.43 Pausen (Regeln 1 und 14.14 in „Trainingswissenschaft – Grundlagen“, Abschnitt 13.4):
+   Eigene Pause im Plan hat Vorrang, Arbeitssätze aber nie unter 60 s. Ohne Planwert: Isolation/Rumpf 90 s, Mehrgelenk 150 s.
+   Aufwärmen: leichte Sätze 60 s, der letzte Aufwärmsatz vor dem ersten Arbeitssatz 105 s (Spanne 90–120 s, Produktentscheidung). */
+const istIsoUeb = x => ['isolation', 'rumpf'].includes(ueb(x.uebung || x.id).bewegungsmuster);
+const pauseStandard = x => istIsoUeb(x) ? 90 : 150;
+const pauseAn = u => !(u.pause_s === 0 || u.pause_s === '0');   // Pause 0 im Plan = „frei“ (Tabellenansicht ohne automatischen Timer)
+const minSek = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+function pauseFuer(u, si) {
+  const s = (u.saetze || [])[si] || { art: 'arbeit' };
+  if (s.art === 'aufwaerm') { const nxt = u.saetze.slice(si + 1).find(trOffen); const letzter = !nxt || nxt.art === 'arbeit';
+    return letzter ? { sek: 105, art: 'aufwaerm', warum: 'vor dem ersten schweren Satz etwas länger' } : { sek: 60, art: 'aufwaerm', warum: 'leichter Satz – kurz reicht' }; }
+  const iso = istIsoUeb(u); const plan = Number(u.pause_s) || 0; const art = iso ? 'Isolation – ab ca. 90 s kaum Zusatznutzen' : 'Grundübung – länger ruhen bringt mehr Wdh.';
+  if (plan) return { sek: Math.max(60, plan), art: 'satz', warum: `laut Plan${plan < 60 ? ' (auf 60 s angehoben – Arbeitssätze nie kürzer)' : ''}; ${art}` };
+  return { sek: pauseStandard(u), art: 'satz', warum: art };
+}
+// Nach einem schwachen Arbeitssatz (unter der Wdh.-Untergrenze oder RIR 0) die nächste Pause verlängern – mit Grund und Rückgängig
+function pausePlus(u, s) {
+  if (s.art !== 'arbeit' || istZeit(u)) return null; const von = Number(u.wdh_von) || 0;
+  if (von && s.wdh !== '' && s.wdh != null && Number(s.wdh) < von) return { s: 60, grund: `nur ${s.wdh} von ${zielKurz(u)} Wdh.` };
+  if (String(s.rir) === '0' && s.rir_bestaetigt !== false) return { s: 30, grund: 'RIR 0 – am Limit' };
+  return null;
+}
+// Pause starten bzw. ersetzen; nie ein Eintrag durch Timerablauf
 function trFPauseStarten(e, u, s) {
   const einst = trDaten().einstellungen; const nx = trNaechsterOffen(e, e.fuehrung.letzter.ui, e.fuehrung.letzter.si);
-  const sek = s.art === 'aufwaerm' ? 60 : (Number(u.pause_s) || 120);
-  timer = timer.filter(t0 => t0.art !== 'pause'); timer.push({ id: uid('t'), art: 'pause', einheit: e.id, name: 'Pause', naechstes: nx ? (nx.si >= 0 ? satzLabel(e.uebungen[nx.ui], nx.si) + ' · ' : '') + ueb(e.uebungen[nx.ui].uebung).name : 'Training beenden', ton: einst.ton !== false, ende: Date.now() + sek * 1000 });
+  const p = pauseFuer(u, u.saetze.indexOf(s)); const plus = pausePlus(u, s); const sek = p.sek + (plus ? plus.s : 0);
+  timer = timer.filter(t0 => t0.art !== 'pause'); timer.push(Object.assign({ id: uid('t'), art: 'pause', einheit: e.id, name: p.art === 'aufwaerm' ? 'Aufwärmpause' : 'Satzpause', pause_art: p.art, warum: p.warum, basis: p.sek, naechstes: nx ? (nx.si >= 0 ? satzLabel(e.uebungen[nx.ui], nx.si) + ' · ' : '') + ueb(e.uebungen[nx.ui].uebung).name : 'Training beenden', ton: einst.ton !== false, ende: Date.now() + sek * 1000 }, plus ? { plus: plus.s, plus_grund: plus.grund } : {}));
   timerSpeichern(); zeichneTimer();
 }
 function trFWeiter(f, e) { const n = trNaechsterOffen(e, f.ui, f.si); if (n) { f.ui = n.ui; f.si = n.si; f.phase = 'satz'; } else f.phase = 'fertig'; f.entwurf = null; }
@@ -1572,7 +1649,8 @@ document.addEventListener('click', ev => {
       trFSperre = Date.now(); b.disabled = true;
       aendere(null, d => { const e2 = trEinheit(); const f2 = e2.fuehrung; const u2 = e2.uebungen[f2.ui]; const s2 = u2.saetze[f2.si];
         Object.assign(s2, { soll: { kg: so.kg, wdh: so.wdh, ziel: so.ziel, rir: so.rir }, kg: kg === '' ? '' : Number(kg), wdh: Number(wdh), rir: ent.rir == null ? '' : ent.rir, erledigt: true, zeit: new Date().toISOString() });
-        if (s2.art === 'arbeit' && s2.rir !== '') s2.rir_bestaetigt = !(ent.rir_vorbelegt && !(seiten && getr)); else delete s2.rir_bestaetigt;
+        // 2.43: Der vorbelegte Ziel-RIR gilt mit „Satz bestätigen“ als eingetragen; „?“ bleibt für „weiß nicht“
+        if (s2.art === 'arbeit' && s2.rir !== '') { s2.rir_bestaetigt = true; if (ent.rir_vorbelegt) s2.rir_ziel_uebernommen = true; else delete s2.rir_ziel_uebernommen; } else { delete s2.rir_bestaetigt; delete s2.rir_ziel_uebernommen; }
         if (istZeit(u2)) { s2.sek = Number(wdh); s2.wdh = ''; s2.soll.sek = so.wdh; s2.soll.wdh = ''; }
         if (seiten) { s2.seiten = seiten; seitenZusammen(s2, istZeit(u2)); } else { delete s2.seiten; delete s2.nur_seite; }
         delete s2.methode; delete s2.stufen; delete s2.teil_wdh;
@@ -1587,6 +1665,14 @@ document.addEventListener('click', ev => {
     // In der Pause das Gewicht des nächsten Satzes anpassen (nur dieser Satz; Leistung wird erst beim Bestätigen gespeichert)
     case 'tr-f-naechst-kg': { const ui = Number(b.dataset.u), si = Number(b.dataset.s), dd = Number(b.dataset.d); const so = trSoll(e, ui, si);
       trSpeichernStill(() => { const s = e.uebungen[ui].saetze[si]; const basis = s.plan_kg != null ? Number(s.plan_kg) : Number(so.kg) || 0; s.plan_kg = Math.max(0, Math.round((basis + dd) * 100) / 100); if (f.entwurf && f.entwurf.key === ui + '-' + si) f.entwurf = null; }); route(); break; }
+    case 'tr-f-aw-ok': { if (Date.now() - trFSperre < 1200 || f.phase !== 'satz' || String(f.ui) !== b.dataset.k) return; const u = e.uebungen[f.ui]; if (!u) return;
+      const an = new Set([...document.querySelectorAll('[data-aw]')].filter(x => x.checked).map(x => Number(x.dataset.aw)));
+      const offen = u.saetze.map((x, i) => i).filter(i => u.saetze[i].art === 'aufwaerm' && trOffen(u.saetze[i])); const soll = {}; offen.forEach(i => { soll[i] = trSoll(e, f.ui, i); });
+      trFSperre = Date.now(); const jetzt = new Date().toISOString(); let letzter = -1;
+      aendere(null, () => { offen.forEach(i => { const s = u.saetze[i]; if (an.has(i)) { Object.assign(s, { soll: { kg: soll[i].kg, wdh: soll[i].wdh, ziel: soll[i].ziel }, kg: soll[i].kg === '' ? '' : Number(soll[i].kg), wdh: Number(soll[i].wdh) || '', rir: '', erledigt: true, zeit: jetzt, aus_liste: true }); letzter = i; } else s.uebersprungen = true; });
+        if (letzter >= 0) { f.letzter = { ui: f.ui, si: letzter }; f.entwurf = null; f.phase = 'pause'; } else { f.si = offen[offen.length - 1]; trFWeiter(f, e); } }, { neuZeichnen: false });
+      if (letzter >= 0) trFPauseStarten(trEinheit(), e.uebungen[f.ui], e.uebungen[f.ui].saetze[letzter]); window.scrollTo(0, 0); route(); break; }
+    case 'tr-f-pause-minus': { const t = timer.find(x => x.id === b.dataset.v); if (t && t.plus) { if (t.pausiert != null) t.pausiert = Math.max(0, t.pausiert - t.plus); else t.ende -= t.plus * 1000; delete t.plus; delete t.plus_grund; timerSpeichern(); zeichneTimer(); toast('Verlängerung zurückgenommen'); route(); } break; }
     case 'tr-f-pause-ende': timer = timer.filter(t0 => t0.art !== 'pause'); timerSpeichern(); zeichneTimer(); aendere(null, () => { const l = f.letzter || { ui: f.ui, si: f.si }; f.ui = l.ui; f.si = l.si; trFWeiter(f, e); }, { neuZeichnen: false }); window.scrollTo(0, 0); route(); break;
     case 'tr-f-korr': if (f.letzter) { f.korrektur = { ui: f.letzter.ui, si: f.letzter.si }; route(); window.scrollTo(0, 0); } break;
     case 'tr-f-korr-ab': delete f.korrektur; route(); break;
@@ -1864,7 +1950,7 @@ document.addEventListener('click', ev => {
         const probe = { seiten: sd }; const sf = satzFehlerText(probe); if (sf) { toast('Satz nicht abgeschlossen – ' + sf); return; }
         aendere(null, () => { const s2 = trEinheit().uebungen[ui].saetze[si]; s2.seiten = sd; seitenZusammen(s2, zeit); s2.erledigt = true; s2.zeit = new Date().toISOString(); });
         const einst = trDaten().einstellungen;
-        if (u.pause_s > 0 && einst.auto_pause !== false) { timer = timer.filter(t0 => t0.art !== 'pause'); timer.push({ id: uid('t'), art: 'pause', einheit: trEinheit().id, satz: ui + '-' + si, name: 'Pause ' + ueb(u.uebung).name, naechstes: naechsterSatzText(trEinheit(), ui, si), ton: einst.ton !== false, ende: Date.now() + u.pause_s * 1000 }); timerSpeichern(); zeichneTimer(); }
+        if (pauseAn(u) && einst.auto_pause !== false) { timer = timer.filter(t0 => t0.art !== 'pause'); timer.push({ id: uid('t'), art: 'pause', einheit: trEinheit().id, satz: ui + '-' + si, name: 'Pause ' + ueb(u.uebung).name, naechstes: naechsterSatzText(trEinheit(), ui, si), ton: einst.ton !== false, ende: Date.now() + pauseFuer(u, si).sek * 1000 }); timerSpeichern(); zeichneTimer(); }
         break; }
       if (fertig) { const sf = satzFehlerText(s); if (sf) { toast('Satz nicht abgeschlossen – ' + sf); return; } }
       if (fertig && s.art === 'arbeit' && istZeit(u) && (s.sek === '' || s.sek == null)) { const vs0 = trVorher(u, letzteLeistung(u.uebung, e.id, u.variante), si, 'sek'); if (vs0 === '') { toast('Bitte zuerst die gehaltenen Sekunden eintragen'); return; } s.sek = Number(vs0); }
@@ -1872,7 +1958,7 @@ document.addEventListener('click', ev => {
       aendere(null, d => { const s2 = trEinheit().uebungen[ui].saetze[si]; s2.erledigt = fertig; s2.zeit = fertig ? new Date().toISOString() : null; });
       // Pause nur nach Arbeitssätzen und nur, wenn eingeschaltet; spätere Sätze werden nie automatisch abgeschlossen
       const einst = trDaten().einstellungen;
-      if (fertig && s.art === 'arbeit' && u.pause_s > 0 && einst.auto_pause !== false) { timer = timer.filter(t0 => t0.art !== 'pause'); timer.push({ id: uid('t'), art: 'pause', einheit: trEinheit().id, satz: ui + '-' + si, name: 'Pause ' + ueb(u.uebung).name, naechstes: naechsterSatzText(trEinheit(), ui, si), ton: einst.ton !== false, ende: Date.now() + u.pause_s * 1000 }); timerSpeichern(); zeichneTimer(); }
+      if (fertig && s.art === 'arbeit' && pauseAn(u) && einst.auto_pause !== false) { const p0 = pauseFuer(u, si), pl = pausePlus(u, s); timer = timer.filter(t0 => t0.art !== 'pause'); timer.push(Object.assign({ id: uid('t'), art: 'pause', einheit: trEinheit().id, satz: ui + '-' + si, name: 'Pause ' + ueb(u.uebung).name, naechstes: naechsterSatzText(trEinheit(), ui, si), ton: einst.ton !== false, ende: Date.now() + (p0.sek + (pl ? pl.s : 0)) * 1000 }, pl ? { plus: pl.s, plus_grund: pl.grund } : {})); timerSpeichern(); zeichneTimer(); if (pl) toast(`Pause +${pl.s} s, weil ${pl.grund}`); }
       break; }
     case 'tr-vorschlag-entwurf': { const vs = vorschlagsOptionen(trDaten().einrichtung || {}).ok[Number(v)]; if (!vs) return;
       trPlanEntwurf = { name: vs.name + ' – Vorschlag', key: vs.key, hinweise: vs.hinweise.slice(), einheiten: vs.einheiten.map(e => ({ name: e.name, tag: e.tag, uebungen: JSON.parse(JSON.stringify(e.uebungen)) })) };
@@ -1893,7 +1979,7 @@ document.addEventListener('click', ev => {
     case 'tr-v-ok': { const e = trEinheit(); const u = e.uebungen[ui]; const vs = progressionsVorschlag(u, e.id);
       aendere(vs.kg != null ? `Vorschlag übernommen: ${kgText(vs.kg)} für die offenen Arbeitssätze dieser Einheit` : 'Vorschlag übernommen', d => { const u2 = trEinheit().uebungen[ui]; if (vs.kg != null) u2.saetze.forEach(s => { if (s.art === 'arbeit' && !s.erledigt) s.kg = vs.kg; }); if (vs.pause_s) u2.pause_s = vs.pause_s; u2.vorschlag = { art: vs.art, entscheidung: 'uebernommen', kg: vs.kg ?? null, zeit: new Date().toISOString() }; }); break; }
     case 'tr-v-nein': case 'tr-v-selbst': { const e = trEinheit(); const vs = progressionsVorschlag(e.uebungen[ui], e.id); aendere(null, d => { trEinheit().uebungen[ui].vorschlag = { art: vs.art, entscheidung: a === 'tr-v-nein' ? 'beibehalten' : 'selbst', zeit: new Date().toISOString() }; }); break; }
-    case 'tr-pause-start': { const e = trEinheit(); const u = e.uebungen[ui]; const einst = trDaten().einstellungen; timer = timer.filter(t0 => t0.art !== 'pause'); timer.push({ id: uid('t'), art: 'pause', einheit: e.id, name: 'Pause', naechstes: naechsterSatzText(e, ui, -1), ton: einst.ton !== false, ende: Date.now() + (u.pause_s || 120) * 1000 }); timerSpeichern(); zeichneTimer(); break; }
+    case 'tr-pause-start': { const e = trEinheit(); const u = e.uebungen[ui]; const einst = trDaten().einstellungen; timer = timer.filter(t0 => t0.art !== 'pause'); timer.push({ id: uid('t'), art: 'pause', einheit: e.id, name: 'Pause', naechstes: naechsterSatzText(e, ui, -1), ton: einst.ton !== false, ende: Date.now() + pauseFuer(u, u.saetze.findIndex(s => s.art === 'arbeit')).sek * 1000 }); timerSpeichern(); zeichneTimer(); break; }
     case 'tr-r-runter': { const rid = location.hash.split('/')[3]; const i = Number(v); aendere(null, d => { const l = d.training.routinen.find(x => x.id === rid).uebungen; [l[i + 1], l[i]] = [l[i], l[i + 1]]; }); break; }
     case 'tr-plan-neu': { const id = uid('plan'); aendere(null, d => { trDaten(); d.training.plaene.push({ id, name: 'Neuer Plan', art: 'eigen', aktiv: !d.training.plaene.some(p => p.aktiv), erstellt: heute(), einheiten: [] }); }, { neuZeichnen: false }); location.hash = '#/training/plan/' + id; break; }
     case 'tr-plan-aktiv': aendere('Plan aktiv', d => { d.training.plaene.forEach(p => { p.aktiv = p.id === v; }); }); break;
@@ -1986,7 +2072,7 @@ document.addEventListener('submit', ev => {
       basis: basis ? basis.id : null, bewegungsmuster: f.muster.value || (basis && basis.bewegungsmuster) || null, muskeln_haupt: muskeln.length ? muskeln : basis ? arr(basis.muskeln_haupt) : [], muskeln_neben: muskeln.length ? [] : basis ? arr(basis.muskeln_neben) : [],
       einseitig: !!f.einseitig.checked, gewicht_bezug: f.gewicht_bezug.value || null }); }); }
   if (f.id === 'tr-einr') { ev.preventDefault(); trPlanEntwurf = null; const werte = n => [...f.querySelectorAll(`input[name="${n}"]:checked`)].map(x => x.value);
-    aendere('Einrichtung gespeichert', d => { trDaten(); d.training.einrichtung = { ziel: f.ziel.value, erfahrung: f.erfahrung.value, minuten: f.minuten.value === '' ? '' : Number(f.minuten.value), tage: werte('tage'), ort: f.ort.value, geraete: werte('geraete'), schwerpunkte: werte('schwerpunkte'), unerwuenscht: [...f.unerwuenscht.selectedOptions].map(o => o.value), cardio: f.cardio.value, cardio_art: f.cardio_art.value.trim(), cardio_min: f.cardio_min.value === '' ? '' : Number(f.cardio_min.value), einschraenkungen: f.einschraenkungen.value.trim(), geaendert: heute() }; }); return; }
+    aendere('Einrichtung gespeichert', d => { trDaten(); d.training.einrichtung = { ziel: f.ziel.value, erfahrung: f.erfahrung.value, minuten: f.minuten.value === '' ? '' : Number(f.minuten.value), tage: werte('tage'), ort: f.ort.value, geraete: werte('geraete'), schwerpunkte: werte('schwerpunkte'), unerwuenscht: [...f.querySelectorAll('input[name="unerwuenscht"]')].map(o => o.value), cardio: f.cardio.value, cardio_art: f.cardio_art.value.trim(), cardio_min: f.cardio_min.value === '' ? '' : Number(f.cardio_min.value), einschraenkungen: f.einschraenkungen.value.trim(), geaendert: heute() }; }); return; }
   if (f.id === 'tr-cardio') { ev.preventDefault(); const m = Number(f.minuten.value); if (!(m > 0)) return;
     aendere('Cardio eingetragen', d => { trDaten(); (d.training.cardio = d.training.cardio || []).push({ id: uid('car'), datum: f.datum.value || heute(), art: f.art.value.trim().slice(0, 40), minuten: m, intensitaet: f.intensitaet.value }); }); return; }
   if (f.id === 'tr-kg') { ev.preventDefault(); const kg = Number(String(f.kg.value).replace(',', '.')); if (!(kg > 20)) return;

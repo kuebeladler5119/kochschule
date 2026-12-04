@@ -1350,3 +1350,34 @@ body.sheet-offen { overflow: hidden; }
 .hb-m-noch { display: block; font-size: .76rem; color: var(--leise); line-height: 1.2; }
 .heute-bilanz .hb-rechts { min-width: 0; overflow: hidden; }
 @media (max-width: 359px) { .heute-bilanz .hb-oben { gap: 10px; } .hb-m-kopf { font-size: .84rem; } }
+
+/* ---------- 2.43 Training: Fokus im geführten Modus, Pausen-Begründung, Aufwärm-Checkliste, Coach, Wochenvolumen ---------- */
+body.fz-aktiv .nav { display: none; }
+body.fz-aktiv { --nav-h: 0px; }
+body.fz-aktiv .inhalt { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.fz-kopf > a { text-decoration: none; }
+.fz-warum { margin: .2em 0 .6em; font-size: .84rem; color: var(--leise); line-height: 1.35; }
+.fz-warum .q { white-space: nowrap; }
+.fz-vs { margin: .2em 0 .4em; }
+.fz-mehr-satz > summary { font-size: .9rem; color: var(--leise); }
+.fz-aw-liste { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.fz-aw { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--linie, rgba(0,0,0,.12)); border-radius: var(--r); background: var(--flaeche); }
+.fz-aw input { width: 24px; height: 24px; flex: 0 0 auto; }
+.fz-aw b { font-size: 1.05rem; }
+.coach-wahl { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.coach-karte { margin: 10px 0; }
+.coach-karte h3 { margin: 0 0 .2em; font-size: 1.02rem; }
+.coach-karte .coach-meta { margin: .1em 0 .3em; }
+.coach-karte .coach-warum { margin: .2em 0 .5em; font-size: .86rem; color: var(--leise); }
+.vol-liste { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vol-zeile { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr auto; gap: 8px; align-items: center; font-size: .86rem; }
+.vol-zeile .vol-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vol-spur { position: relative; height: 8px; border-radius: 4px; background: var(--flaeche2, rgba(0,0,0,.07)); overflow: hidden; }
+.vol-zone { position: absolute; top: 0; bottom: 0; background: rgba(60, 140, 90, .18); }
+.vol-ist { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; background: var(--akzent); opacity: .85; }
+.vol-ist.geplant { opacity: .35; }
+.vol-zahl { font-variant-numeric: tabular-nums; color: var(--leise); white-space: nowrap; }
+.vol-zeile.luecke .vol-zahl { color: var(--text, inherit); font-weight: 600; }
+.unerw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.unerw-treffer { list-style: none; margin: 4px 0; padding: 0; }
+.unerw-treffer li { margin: 2px 0; }.fz-var-inline { font-family: inherit; font-size: .95rem; font-weight: 400; color: var(--leise); }
