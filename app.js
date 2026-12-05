@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.48.1';
-const APP_BUILD = '202612051319';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.48.2';
+const APP_BUILD = '202612051350';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -1340,7 +1340,8 @@ function importiere(obj) {
     const mzNeu = arr(obj.mahlzeiten).filter(m => m && m.id && !arr(D.mahlzeiten).some(x => x.id === m.id)); const lmNeu = arr(obj.lebensmittel).filter(l => l && l.id && !arr(D.lebensmittel).some(x => x.id === l.id));
     // Neuere Fassung derselben Vorlage/desselben Produkts (höhere Versionsnummer) ersetzt die alte – gebuchte Einträge bleiben unverändert, eigene Preise am Produkt bleiben erhalten
     const neuer = (alt, neu) => (Number(alt.version) || 1) < (Number(neu.version) || 1);
-    const mzUpd = arr(obj.mahlzeiten).filter(m => m && m.id && arr(D.mahlzeiten).some(x => x.id === m.id && neuer(x, m))); const lmUpd = arr(obj.lebensmittel).filter(l => l && l.id && arr(D.lebensmittel).some(x => x.id === l.id && neuer(x, l)));
+    // 2.48.2 (B1): ein aus Eintragswerten angelegtes Minimal-Lebensmittel (aus_eintrag) wird durch die mitgelieferte Definition ersetzt
+    const mzUpd = arr(obj.mahlzeiten).filter(m => m && m.id && arr(D.mahlzeiten).some(x => x.id === m.id && neuer(x, m))); const lmUpd = arr(obj.lebensmittel).filter(l => l && l.id && arr(D.lebensmittel).some(x => x.id === l.id && (neuer(x, l) || (x.aus_eintrag && !l.aus_eintrag))));
     const abNeu = Object.entries(e.abneigungen || {}).filter(([k]) => (D.einstellungen.abneigungen || {})[k] == null);
     // 2.36: ausdrücklich festgelegte Abneigungen („esse ich nie“) setzen auch einen vorhandenen Wert; Mahlzeitenzahl und Regeln für „Woche füllen“
     const abFest = Object.entries(e.abneigungen_fest || {}).filter(([k, v]) => (D.einstellungen.abneigungen || {})[k] !== v);
@@ -1365,6 +1366,15 @@ function importiere(obj) {
     const ersRegeln = arr(obj.plan_ersetzen).filter(r => r && r.praefix && /^\d{4}-\d{2}-\d{2}$/.test(String(r.datum)));
     const planWeg = ersRegeln.length ? arr(D.tagebuch).filter(y => y.geplant && y.plan_id && ersRegeln.some(r => String(y.plan_id).startsWith(r.praefix) && y.datum === r.datum && (!arr(r.mahlzeiten).length || r.mahlzeiten.includes(y.mahlzeit)))) : [];
     const planWartet = arr(obj.plan).filter(x => x && x.id && x.vorlage && !vorlageFuer(x.vorlage) && !arr(D.tagebuch).some(y => y.plan_id === x.id));
+    // 2.48.2 (B1): Verweist eine importierte Vorlage (oder ein Plan-Posten über seine Vorlage) auf ein eigenes Lebensmittel, das weder auf dem Gerät
+    // noch im Code steht, wird aus den Werten des Eintrags ein Minimal-Lebensmittel angelegt (je 100 g/ml zurückgerechnet, ungeprüft). Ohne Werte: Hinweis „unbekannt“.
+    const lmBekannt = id => arr(D.lebensmittel).some(x => x.id === id) || arr(obj.lebensmittel).some(x => x && x.id === id);
+    const lmRefs = []; const lmSammle = m => arr(m && m.eintraege).forEach(x => { if (x && x.lebensmittel && !lmBekannt(x.lebensmittel) && !lmRefs.some(r => r.id === x.lebensmittel)) lmRefs.push({ id: x.lebensmittel, e: x }); });
+    arr(obj.mahlzeiten).forEach(lmSammle); planNeu.forEach(x => lmSammle(vorlageFuer(x.vorlage)));
+    const lmAusEintrag = (id, x) => { const g = Number(x.gramm); const n = x.naehr || {}; if (!(g > 0) || n.kcal == null || !isFinite(Number(n.kcal))) return null; const je100 = {};
+      ['kcal', 'protein', 'kh', 'fett', 'ballaststoffe', 'zucker', 'salz'].forEach(k => { je100[k] = n[k] == null || !isFinite(Number(n[k])) ? null : Math.round(Number(n[k]) / g * 1000) / 10; });
+      return { id, name: String(x.titel || id), marke: '', bezug: x.einheit === 'ml' ? '100ml' : '100g', bezug_zustand: 'verzehrfertig', naehr: je100, zutat: x.zutat || null, allergene: [], quelle_art: 'eintrag', quelle: 'aus dem Eintrag einer importierten Vorlage zurückgerechnet', pruefstatus: 'ungeprueft', version: 1, erfasst: heute(), aus_eintrag: true }; };
+    const lmMin = lmRefs.map(r => lmAusEintrag(r.id, r.e)).filter(Boolean); const lmUnbek = lmRefs.length - lmMin.length;
     // 2.46 (B5): Einkaufsverlauf (z. B. aus „Für Claude teilen“ oder einem Testprofil) – nur ergänzen, über id
     const ekNeu = arr(obj.einkaeufe).filter(x => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(String(x.datum)) && Array.isArray(x.posten) && !arr(D.einkaeufe).some(y => y.id === x.id));
     const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
@@ -1401,20 +1411,25 @@ function importiere(obj) {
       nicoNeu.length ? `Nico-Modus: ${nicoNeu.map(([k, v]) => ({ an: v ? 'einschalten' : 'aus', keine_kalten: v ? 'keine kalten Gerichte' : 'kalte Gerichte erlaubt', spass: v ? 'Spaß-Elemente an' : 'Spaß-Elemente aus' }[k] || k)).join(', ')}` : '',
       oelNeu ? `Bevorzugtes Öl: ${(Z[oelNeu] || {}).name || oelNeu}` : '',
       orteNeu ? `Orte: Unterkunft mit ${arr((orteNeu.unterkunft || {}).geraete).map(g => (typeof GERAETE !== 'undefined' && GERAETE[g]) || g).join(', ')}${(orteNeu.unterkunft || {}).kuehlschrank === false ? '' : ', Kühlschrank'}` : '',
+      lmMin.length ? `${lmMin.length} ${lmMin.length === 1 ? 'Produkt' : 'Produkte'} aus den Werten der Vorlagen angelegt (${lmMin.map(l => l.name).join(', ')}; ungeprüft – ein späterer Code mit der Produktbeschreibung ersetzt sie)` : '',
+      lmUnbek ? `${lmUnbek} ${lmUnbek === 1 ? 'Produkt' : 'Produkte'} unbekannt (ohne Werte – Einkauf zeigt nur den Namen)` : '',
       planWartet.length ? `ACHTUNG: ${planWartet.length} geplante ${planWartet.length === 1 ? 'Mahlzeit wartet' : 'Mahlzeiten warten'} auf ${planWartet.length === 1 ? 'ihre Vorlage' : 'ihre Vorlagen'} – erst die Vorlagen-Codes scannen, dann diesen Code noch einmal` : '',
       e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
     teile.sort((a, b) => (/^ersetzt /.test(b) ? 1 : 0) - (/^ersetzt /.test(a) ? 1 : 0));   // 2.45.1: Ersetzen zuerst nennen
     const ziel0 = !D.einstellungen.ziele || !D.einstellungen.ziele.modus || D.einstellungen.ziele.modus === 'keine';
     // 2.48: „Vorratsposten schon vorhanden“ ist nur ein Hinweis – allein ist das „nichts Neues“ (Doppelscan)
-    const nurHinweis = teile.length === 1 && vorratDa.length && /Vorratsposten schon vorhanden/.test(teile[0]);
+    // 2.48.2: „x Produkte unbekannt“ ist ebenfalls nur ein Hinweis
+    const istHinweis = s => (vorratDa.length && /Vorratsposten schon vorhanden/.test(s)) || / unbekannt \(ohne Werte/.test(s);
+    const nurHinweis = teile.length > 0 && teile.every(istHinweis);
     return { nichtsNeu: (!teile.length || nurHinweis) && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} ${planNeu.length || vorratNeu.length ? 'Vorhandene Tagebuch- und Vorratseinträge' : 'Vorrat, Tagebuch'}, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
       if (rgh) d.einstellungen.rezept_geraetehinweise = Object.assign({}, d.einstellungen.rezept_geraetehinweise || {}, rgh);
       // Vorlagen und eigene Lebensmittel nur ergänzen, nie überschreiben (eigene Änderungen bleiben)
       mzNeu.forEach(m => { d.mahlzeiten = d.mahlzeiten || []; if (!d.mahlzeiten.some(x => x.id === m.id)) d.mahlzeiten.push(JSON.parse(JSON.stringify(m))); });
       lmNeu.forEach(l => { d.lebensmittel = d.lebensmittel || []; if (!d.lebensmittel.some(x => x.id === l.id)) d.lebensmittel.push(JSON.parse(JSON.stringify(l))); });
+      lmMin.forEach(l => { d.lebensmittel = d.lebensmittel || []; if (!d.lebensmittel.some(x => x.id === l.id)) d.lebensmittel.push(JSON.parse(JSON.stringify(l))); });
       mzUpd.forEach(m => { const i = arr(d.mahlzeiten).findIndex(x => x.id === m.id); if (i >= 0 && neuer(d.mahlzeiten[i], m)) d.mahlzeiten[i] = JSON.parse(JSON.stringify(m)); });
       mzSlots.forEach(m => { const x = arr(d.mahlzeiten).find(y => y.id === m.id); if (x && !arr(x.slots).length) x.slots = m.slots.slice(); });
-      lmUpd.forEach(l => { const i = arr(d.lebensmittel).findIndex(x => x.id === l.id); if (i < 0 || !neuer(d.lebensmittel[i], l)) return; const alt = d.lebensmittel[i]; const n = JSON.parse(JSON.stringify(l));
+      lmUpd.forEach(l => { const i = arr(d.lebensmittel).findIndex(x => x.id === l.id); if (i < 0 || !(neuer(d.lebensmittel[i], l) || (d.lebensmittel[i].aus_eintrag && !l.aus_eintrag))) return; const alt = d.lebensmittel[i]; const n = JSON.parse(JSON.stringify(l));
         if (alt.preis != null && alt.preis !== '') { n.preis = alt.preis; n.preis_datum = alt.preis_datum; if (alt.haendler) n.haendler = alt.haendler; } d.lebensmittel[i] = n; });
       abNeu.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; if (d.einstellungen.abneigungen[k] == null) d.einstellungen.abneigungen[k] = v; });
       abFest.forEach(([k, v]) => { d.einstellungen.abneigungen = d.einstellungen.abneigungen || {}; d.einstellungen.abneigungen[k] = v; });

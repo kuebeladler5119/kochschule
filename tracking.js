@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051319 */
+/* Fitomat-Build 202612051350 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -210,7 +210,7 @@ function planEinkauf(n = ekPlanTage) {
       r.zutaten.forEach(z => { if (!z.zutat || z.menge == null || z.bedarf === 'optional') return; const p = zutatPosten(z.zutat, z.einheit, z.menge * f, kurztitel(r.titel)); if (z.bedarf === 'grundvorrat') p.grundvorrat = true; else p.notwendigFest = true; }); return; }
     if (e.zutat && g) { zutatPosten(e.zutat, einh, g, wo).notwendigFest = true; return; }
     if (e.lebensmittel && g) { const l = (D.lebensmittel || []).find(x => x.id === e.lebensmittel); const lz = lmZutatFuer(l || { id: e.lebensmittel, name: e.titel });
-      if (lz) { const p = zutatPosten(lz, einh, g, wo); p.notwendigFest = true; if (!p.lebensmittel) p.lebensmittel = l.id; }
+      if (lz) { const p = zutatPosten(lz, einh, g, wo); p.notwendigFest = true; if (!p.lebensmittel) p.lebensmittel = l ? l.id : e.lebensmittel; } // 2.48.2 (B1): unbekanntes Lebensmittel darf nicht abstürzen
       else add('plan:l:' + e.lebensmittel, { lebensmittel: e.lebensmittel, name: l ? [l.name, l.marke ? '(' + l.marke + ')' : ''].filter(Boolean).join(' ') : e.titel, einheit: einh }, g, wo); return; }
     if (e.produkt && g) { const p = arr(K.produkte).find(x => x.id === e.produkt); add('plan:p:' + e.produkt, { produkt: e.produkt, zutat: p && p.zutat ? p.zutat : null, name: p ? [p.marke, p.name].filter(Boolean).join(' ') : e.titel, einheit: einh }, g, wo); return; }
     ohneBezug++;

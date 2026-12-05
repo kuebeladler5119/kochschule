@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051319 */
+/* Fitomat-Build 202612051350 */
 /* Fitomat 2.47 – Trainingsblock (lokal, regelbasiert, ohne KI, ohne Server):
    A Block mit Wochen (Wiedereinstieg / Aufbau / Erholung), Wechselplätze mit Rotation, Satzschemata „Top-Satz + Back-off“ und
      „Einzelsatz bis zum Versagen“, Übungen nur in bestimmten Wochen, Wochenmodus 5/4/3 Tage.
