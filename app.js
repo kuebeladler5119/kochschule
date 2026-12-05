@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.45';
-const APP_BUILD = '202612041912';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.45.1';
+const APP_BUILD = '202612050824';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -970,7 +970,8 @@ function einkaufsPosten() {
 const STUECK_BELEG = {
   'zut-ei': { min: 44, max: 56, wort: ['Ei', 'Eier'], quelle: 'USDA SR Legacy 171287: Ei ohne Schale M 44 g, L 50 g, XL 56 g' },
   'zut-zwiebel': { min: 70, max: 150, wort: ['Zwiebel', 'Zwiebeln'], quelle: 'USDA SR Legacy 170000: klein 70 g, mittel 110 g, groß 150 g' },
-  'zut-knoblauch': { min: 3, max: 3, wort: ['Zehe', 'Zehen'], quelle: 'USDA SR Legacy 169230: 1 Zehe ca. 3 g – Zehen schwanken stark' }
+  'zut-knoblauch': { min: 3, max: 3, wort: ['Zehe', 'Zehen'], quelle: 'USDA SR Legacy 169230: 1 Zehe ca. 3 g – Zehen schwanken stark' },
+  'zut-salatgurke': { min: 301, max: 301, wort: ['Gurke', 'Gurken'], quelle: 'USDA SR Legacy 168409 (FoodData Central): 1 Gurke mit Schale (21 cm) 301 g – deutsche Salatgurken sind oft größer, einmal abwiegen' }
 };
 const EI_TEIL = { 'zut-eigelb': { je: 17, rest: 'zut-eiweiss', restJe: 33, wort: 'Eigelb', restWort: 'Eiweiß' }, 'zut-eiweiss': { je: 33, rest: 'zut-eigelb', restJe: 17, wort: 'Eiweiß', restWort: 'Eigelb' } };
 const EI_TEIL_QUELLE = 'USDA SR Legacy 172184/172183: großes Ei – Eigelb 17 g, Eiweiß 33 g';
@@ -1040,6 +1041,7 @@ function einkaufAbschnitteHtml() {
     <section class="karte ek-abschnitt" aria-label="Preise"><a class="ek-weiter" href="#/preise"><span><b>Preise</b><br><span class="leise klein">${nPreise ? nPreise + ' gespeichert' : 'noch keine'} · eintragen, einfügen, Verlauf</span></span>${ico('weiter', 'klein')}</a></section>`;
 }
 function vEinkauf() {
+  if (typeof ekModusAn === 'function' && ekModusAn()) return ekModusHtml();   // 2.45.1: Einkaufsmodus im Laden
   const ausPlan = typeof planEinkaufHtml === 'function' ? planEinkaufHtml() : '';
   if (!D.auswahl.length) return `<h1>Einkauf</h1>${typeof nachkaufenHtml === 'function' ? nachkaufenHtml() : ''}${ausPlan}<p class="leise klein">Gerichte, die du unter <a href="#/auswahl">Planen › Gerichte</a> auswählst, erscheinen hier zusätzlich.</p>${einkaufAbschnitteHtml()}`;
   const posten = einkaufsPosten(); const gv = D.einstellungen.grundvorrat;
@@ -1324,6 +1326,9 @@ function importiere(obj) {
     const orteNeu = e.orte && typeof e.orte === 'object' && !(D.einstellungen.orte && D.einstellungen.orte.an) ? e.orte : null;
     // 2.41: bevorzugtes Öl – nur setzen, solange auf dem Gerät noch keins gewählt ist
     const oelNeu = typeof e.oel === 'string' && e.oel && !D.einstellungen.oel && typeof KOCHOELE !== 'undefined' && KOCHOELE.includes(e.oel) ? e.oel : null;
+    // 2.45.1: Ein Plan-Code kann geplante (noch nicht gegessene) Einträge eines früheren Plan-Pakets ersetzen: { praefix, datum, mahlzeiten? } – Bestätigtes bleibt immer
+    const ersRegeln = arr(obj.plan_ersetzen).filter(r => r && r.praefix && /^\d{4}-\d{2}-\d{2}$/.test(String(r.datum)));
+    const planWeg = ersRegeln.length ? arr(D.tagebuch).filter(y => y.geplant && y.plan_id && ersRegeln.some(r => String(y.plan_id).startsWith(r.praefix) && y.datum === r.datum && (!arr(r.mahlzeiten).length || r.mahlzeiten.includes(y.mahlzeit)))) : [];
     const planWartet = arr(obj.plan).filter(x => x && x.id && x.vorlage && !vorlageFuer(x.vorlage) && !arr(D.tagebuch).some(y => y.plan_id === x.id));
     const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
     const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
@@ -1337,6 +1342,7 @@ function importiere(obj) {
       abFest.length ? `festgelegt: ${abFest.map(([k, v]) => ((typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k) + ' – ' + ((typeof ABNEIGUNG !== 'undefined' && ABNEIGUNG[v]) || v)).join(', ')}` : '',
       mzZahl ? `${mzZahl === 'fuenf' ? '5' : '4'} Mahlzeiten am Tag (vorhandene Einträge behalten ihre Mahlzeit)` : '', wfNeu ? 'Regeln für „Woche füllen“' : '',
       pRein.length ? `${pRein.length} ${pRein.length === 1 ? 'Preis' : 'Preise'} (${[...new Set(pRein.map(p => p.haendler))].join(', ')})${pAb.gleich.length ? `, ${pAb.gleich.length} schon vorhanden` : ''}` : '',
+      planWeg.length ? (() => { const alle = [...planWeg, ...planNeu]; const tage = [...new Set(alle.map(x => x.datum))].sort(); const haupt = tage.filter(t => planNeu.filter(x => x.datum === t).length >= 2); const rest = tage.filter(t => !haupt.includes(t)); return `ersetzt ${haupt.length} ${haupt.length === 1 ? 'Tag' : 'Tage'} Plan (${tageText(haupt.map(datum => ({ datum })))})${rest.length ? `, dazu ${rest.map(t => datumDE(t)).join(' und ')}` : ''}: ${planWeg.length} geplante Einträge des früheren Plans fallen weg, schon Gegessenes bleibt`; })() : '',
       planNeu.length ? `Plan: ${planNeu.length} ${planNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} ${tageText(planNeu)} eingeplant (als „geplant“ – zählen erst nach dem Bestätigen)` : '',
       vorratNeu.length ? `Vorrat: ${vorratNeu.map(v => ((typeof Z !== 'undefined' && Z[v.zutat]) ? Z[v.zutat].name : v.zutat) + (v.menge == null || v.menge === '' ? (v.reicht ? ' (genug da)' : ' (Menge prüfen)') : ` (${zahlDE(v.menge)} ${v.einheit || 'g'})`)).join(', ')}` : '',
       vorratDa.length ? `${vorratDa.length} Vorratsposten schon vorhanden (bleiben, wie sie sind)` : '',
@@ -1346,6 +1352,7 @@ function importiere(obj) {
       orteNeu ? `Orte: Unterkunft mit ${arr((orteNeu.unterkunft || {}).geraete).map(g => (typeof GERAETE !== 'undefined' && GERAETE[g]) || g).join(', ')}${(orteNeu.unterkunft || {}).kuehlschrank === false ? '' : ', Kühlschrank'}` : '',
       planWartet.length ? `ACHTUNG: ${planWartet.length} geplante ${planWartet.length === 1 ? 'Mahlzeit wartet' : 'Mahlzeiten warten'} auf ${planWartet.length === 1 ? 'ihre Vorlage' : 'ihre Vorlagen'} – erst die Vorlagen-Codes scannen, dann diesen Code noch einmal` : '',
       e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
+    teile.sort((a, b) => (/^ersetzt /.test(b) ? 1 : 0) - (/^ersetzt /.test(a) ? 1 : 0));   // 2.45.1: Ersetzen zuerst nennen
     const ziel0 = !D.einstellungen.ziele || !D.einstellungen.ziele.modus || D.einstellungen.ziele.modus === 'keine';
     return { nichtsNeu: !teile.length && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} ${planNeu.length || vorratNeu.length ? 'Vorhandene Tagebuch- und Vorratseinträge' : 'Vorrat, Tagebuch'}, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
       if (rgh) d.einstellungen.rezept_geraetehinweise = Object.assign({}, d.einstellungen.rezept_geraetehinweise || {}, rgh);
@@ -1364,6 +1371,7 @@ function importiere(obj) {
       if (nicoNeu.length) { d.einstellungen.nico = Object.assign({}, d.einstellungen.nico || {}); nicoNeu.forEach(([k, v]) => { if (d.einstellungen.nico[k] === undefined) d.einstellungen.nico[k] = v; }); }
       if (oelNeu && !d.einstellungen.oel) d.einstellungen.oel = oelNeu;
       if (orteNeu && !(d.einstellungen.orte && d.einstellungen.orte.an)) d.einstellungen.orte =Object.assign({}, d.einstellungen.orte || {}, JSON.parse(JSON.stringify(orteNeu)));
+      if (planWeg.length) { const weg = new Set(planWeg.map(y => y.id)); d.tagebuch = arr(d.tagebuch).filter(y => !(weg.has(y.id) && y.geplant)); }
       planNeu.forEach(x => { d.tagebuch = d.tagebuch || []; if (d.tagebuch.some(y => y.plan_id === x.id)) return; const m = arr(d.mahlzeiten).find(y => y.id === x.vorlage) || vorlageFuer(x.vorlage); if (!m || typeof vorlageEinplanen !== 'function') return;
         const vorher = d.tagebuch.length; vorlageEinplanen(d, m, x.datum, x.mahlzeit || null, Number(x.f) || 1); d.tagebuch.slice(vorher).forEach(e => { e.plan_id = x.id; e.quelle_plan = 'import'; }); });
       vorratNeu.forEach(x => { d.vorrat = d.vorrat || []; if (d.vorrat.some(y => y.id === x.id || y.zutat === x.zutat)) return; const n = JSON.parse(JSON.stringify(x)); if (!n.lagerort) n.lagerort = lagerortFuer(n.zutat); if (!n.einheit) n.einheit = 'g'; n.erfasst = n.erfasst || heute(); d.vorrat.push(n); });

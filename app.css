@@ -1468,3 +1468,35 @@ body[data-bereich="training"] .vol-karte { padding-block: 10px; }
 .bg-wochen { padding-left: 1.1em; }
 .bg-phase .bg-tempo select { max-width: 100%; }
 .bg-woche-karte { border-left: 3px solid var(--akzent, #2f7d4f); }
+
+/* 2.45.1 – Einkaufsmodus (A4) und Kasse vs. Verbrauch (A5) */
+.ek-kasse { background: var(--flaeche2); border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+.ek-kasse p { margin: 0; }
+.ek-kasse-z { font-size: 1.05rem; }
+.ekm-start { width: 100%; min-height: 48px; margin: 6px 0 4px; }
+body.ek-modus .nav { display: none; }
+body.ek-modus { --nav-h: 0px; }
+body.ek-modus .inhalt { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.ekm-kopf { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; justify-content: space-between; background: var(--papier); border-bottom: 1px solid var(--linie); padding: 8px 0; }
+.ekm-zahlen { line-height: 1.3; }
+.ekm-fertig { min-height: 44px; min-width: 72px; }
+.ekm-liste { list-style: none; margin: 0; padding: 0; }
+.ekm { max-width: 100%; overflow-x: hidden; }
+.ekm-zeile { display: flex; align-items: stretch; border-bottom: 1px solid var(--linie); min-width: 0; }
+.ekm-tipp { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 12px; box-shadow: none; min-height: 52px; padding: 6px 4px; text-align: left; background: none; border: 0; border-radius: 0; color: inherit; font: inherit; width: 100%; }
+.ekm-haken { flex: 0 0 30px; height: 30px; border: 2px solid var(--akzent); border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: var(--akzent-text); }
+.ekm-zeile.drin .ekm-haken { background: var(--akzent); }
+.ekm-text { display: flex; flex-direction: column; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.ekm-n { font-weight: 600; }
+.ekm-i { font-size: .85rem; opacity: .75; }
+.ekm-zeile.drin .ekm-n { text-decoration: line-through; opacity: .6; }
+.ekm-zeile.fehlt .ekm-n { color: var(--bernstein); }
+.ekm-nd { color: var(--bernstein); opacity: 1; }
+.ekm-mehr { flex: 0 0 auto; min-width: 64px; font-size: .8rem; padding: 0 6px; }
+.ekm-h { margin: 14px 0 2px; font-size: 1rem; }
+.ekm-alles { padding: 12px 0; font-weight: 600; }
+.ekm-dazu { margin: 10px 0; }
+.ekm-dazu > summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.ekm-dazu-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.ekm-ende { margin-top: 14px; }
+.ekm-ende .knopfreihe button { min-height: 48px; }
