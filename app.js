@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.45.1';
-const APP_BUILD = '202612050824';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.46';
+const APP_BUILD = '202612050930';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -60,7 +60,7 @@ function leer() {
   return { schema: SCHEMA, angelegt: heute(),
     einstellungen: { ausschluesse: null, geraete: null, geraete_hinweise: {}, grundvorrat: null, portionen: 2, hilfen_offen: true, ziele: { modus: 'keine' },
       person: {}, ernaehrungsweise: null, allergien: [], abneigungen: {}, budget: null, kochzeit: null, einrichtung: null },
-    vorrat: [], auswahl: [], planung: { tage: '' }, einkauf: { abgehakt: {}, bestaetigt: {} },
+    vorrat: [], auswahl: [], planung: { tage: '' }, einkauf: { abgehakt: {}, bestaetigt: {} }, einkaeufe: [],
     restportionen: [], tagebuch: [], kochprotokolle: [], fortschritt: {}, tage: {}, lebensmittel: [], anpassungen: {}, varianten: {}, kochbuch: { favoriten: [], kochen_wollen: [], sammlungen: [], zuletzt: [], variante_standard: {} }, mahlzeiten: [], training: { uebungen: [], routinen: [], einheiten: [], aktiv: null, koerpergewicht: [] }, letzter_export: null, geschrieben_von: null };
 }
 /* Datenformat-Updates: je Schritt eine Funktion „von Schema n auf n+1“. Vorher wird der unveränderte Stand
@@ -80,10 +80,20 @@ const MIGRATIONEN = {
     (d.tagebuch || []).forEach(t => { if (!t.einheit) t.einheit = 'Portion'; });
   }
 };
+// 2.46: Einkaufsverlauf aus 2.45.1 (einkauf.verlauf) in D.einkaeufe übernehmen – zusätzliches Feld, kein neues Schema; Posten bekommen eine Herkunft
+function einkaufVerlaufUebernehmen(d) {
+  const alt = d && d.einkauf && Array.isArray(d.einkauf.verlauf) ? d.einkauf.verlauf : null; if (!alt || !alt.length) return;
+  d.einkaeufe = Array.isArray(d.einkaeufe) ? d.einkaeufe : [];
+  alt.forEach(v => { if (!v || d.einkaeufe.some(x => x.id === v.id)) return;
+    d.einkaeufe.push({ id: v.id, datum: v.datum, zeit: v.zeit || null, laden: v.haendler || null, bon: v.bon ?? null, geschaetzt: v.geschaetzt ?? null,
+      posten: [...(v.posten || []).map(p => Object.assign({ herkunft: 'plan', menge: p.packungen && p.packung ? Math.round(p.packungen * p.packung) : null }, p)), ...(v.extra || []).map(x => ({ name: x.name, zutat: x.zutat || null, ref: null, herkunft: 'spontan', packungen: 1, packung: null, menge: null, einheit: 'g', preis: x.preis ?? null, preis_art: x.preis ? 'kasse' : null }))] }); });
+  delete d.einkauf.verlauf;
+}
 function aufSchemaBringen(d) {
   if (!d || typeof d !== 'object' || typeof d.schema !== 'number' || d.schema < 1) return null;
   if (d.schema > SCHEMA) throw new Error('neuer');
   while (d.schema < SCHEMA) { MIGRATIONEN[d.schema](d); d.schema += 1; }
+  einkaufVerlaufUebernehmen(d);
   return Object.assign(leer(), d, { einstellungen: Object.assign(leer().einstellungen, d.einstellungen || {}), einkauf: Object.assign(leer().einkauf, d.einkauf || {}) });
 }
 let ladeProblem = null, schreibschutz = false, migriert = null, istNeu = false;
@@ -405,7 +415,7 @@ function weitermachenHtml(haupt) {
 function planTabs(akt) { const zu = akt === 'planung' || akt === 'auswahl' ? ['#/planen', 'Planen'] : akt === 'preise' || akt === 'vorrat' ? ['#/einkauf', 'Einkauf'] : null;
   return zu ? `<p class="zurueck-link klein"><a href="${zu[0]}">${ico('zurueck', 'klein')} ${zu[1]}</a></p>` : ''; }
 /* ---------- Drei Hauptbereiche: Food · Training · Mobility – mit Unterreitern und Fortsetzen-Anzeige ---------- */
-const FOOD_SEITEN = ['entdecken', 'jetzt', 'meinkochbuch', 'date', 'ablauf', 'preise', 'rezept', 'kochen', 'fertig', 'auswahl', 'einkauf', 'planung', 'planen', 'vorrat', 'tagebuch', 'ziele', 'produkte', 'zutat', 'technik', 'lieblinge', 'baukasten'];
+const FOOD_SEITEN = ['entdecken', 'jetzt', 'meinkochbuch', 'date', 'ablauf', 'preise', 'rezept', 'kochen', 'fertig', 'auswahl', 'einkauf', 'einkaeufe', 'planung', 'planen', 'vorrat', 'tagebuch', 'ziele', 'produkte', 'zutat', 'technik', 'lieblinge', 'baukasten'];
 function hauptBereich(seite) { return seite === 'heute' ? 'heute' : FOOD_SEITEN.includes(seite) ? 'food' : seite === 'training' ? 'training' : seite === 'mobility' ? 'mobility' : seite === 'mentality' ? 'mentality' : ''; }
 const UNTERREITER = {
   // 2.38: vier Reiter; „Lernen“ steckt in „Rezepte“ (Chip „Kochen lernen“), „Vorrat“ und „Preise“ in „Einkauf“, Kochplan und Gerichte in „Planen“
@@ -416,9 +426,9 @@ const UNTERREITER = {
 };
 function kopfLeiste(seite, a) {
   const haupt = hauptBereich(seite);
-  const zeigeReiter = (haupt === 'food' && (['entdecken', 'tagebuch', 'planen', 'auswahl', 'einkauf', 'planung', 'vorrat', 'preise'].includes(seite) || (seite === 'meinkochbuch' && a === 'lernen'))) || (haupt === 'training' && (!a || ['plaene', 'uebungen', 'verlauf', 'cardio'].includes(a))) || (haupt === 'mobility' && (!a || ['plan', 'verlauf'].includes(a))) || (haupt === 'mentality' && (!a || ['werkzeuge', 'journal', 'verlauf'].includes(a)));
+  const zeigeReiter = (haupt === 'food' && (['entdecken', 'tagebuch', 'planen', 'auswahl', 'einkauf', 'einkaeufe', 'planung', 'vorrat', 'preise'].includes(seite) || (seite === 'meinkochbuch' && a === 'lernen'))) || (haupt === 'training' && (!a || ['plaene', 'uebungen', 'verlauf', 'cardio'].includes(a))) || (haupt === 'mobility' && (!a || ['plan', 'verlauf'].includes(a))) || (haupt === 'mentality' && (!a || ['werkzeuge', 'journal', 'verlauf'].includes(a)));
   if (!zeigeReiter) return '';
-  const akt = haupt === 'food' ? (seite === 'auswahl' || seite === 'planung' ? 'planen' : seite === 'vorrat' || seite === 'preise' ? 'einkauf' : seite === 'meinkochbuch' || seite === 'lieblinge' || seite === 'baukasten' ? 'entdecken' : seite) : (a || '');
+  const akt = haupt === 'food' ? (seite === 'auswahl' || seite === 'planung' ? 'planen' : seite === 'vorrat' || seite === 'preise' || seite === 'einkaeufe' ? 'einkauf' : seite === 'meinkochbuch' || seite === 'lieblinge' || seite === 'baukasten' ? 'entdecken' : seite) : (a || '');
   const nAusw = D.auswahl.length;
   return `${seite === 'kochen' ? '' : weitermachenHtml(haupt)}<nav class="unterreiter" aria-label="${{ food: 'Food', training: 'Training', mobility: 'Mobility', mentality: 'Mentality' }[haupt]}">${UNTERREITER[haupt].map(([k, href, n]) => [k, href, k === 'entdecken' && typeof nicoAn === 'function' && nicoAn() ? 'Deine Gerichte' : n]).map(([k, href, n]) => `<a href="${href}" ${k === akt ? 'aria-current="page"' : ''}>${n}${k === 'einkauf' && nAusw ? ` <b class="zaehl">${nAusw}</b>` : ''}</a>`).join('')}</nav>`;
 }
@@ -514,7 +524,7 @@ function route() {
   if (route.letzte && location.hash !== route.letzte) { scrollPos[route.letzte] = window.scrollY; if (typeof tbEdit !== 'undefined') tbEdit = null; if (typeof anpassDialog !== 'undefined' && anpassDialog && !location.hash.includes(anpassDialog.rid)) anpassDialog = null; }
   if (seite === 'entdecken') { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
   const app = $('#app');
-  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, vorrat: vVorrat, planen: typeof vPlanen === 'function' ? vPlanen : vTagebuch2, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, begleiter: typeof vBegleiter === 'function' ? vBegleiter : vMehr, woche: typeof vWoche === 'function' ? vWoche : vMehr, abend: typeof vAbend === 'function' ? vAbend : vMehr, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken, baukasten: typeof vBaukasten === 'function' ? vBaukasten : vEntdecken, wissen: typeof vWissen === 'function' ? vWissen : vMehr };
+  const views = { heute: vHeute, entdecken: vEntdecken, rezept: vRezept, kochen: vKochen, fertig: vFertig, auswahl: vAuswahl, einkauf: vEinkauf, einkaeufe: typeof vEinkaeufe === 'function' ? vEinkaeufe : vEinkauf, vorrat: vVorrat, planen: typeof vPlanen === 'function' ? vPlanen : vTagebuch2, mehr: vMehr, tagebuch: vTagebuch2, einstellungen: vEinstellungen, daten: vDaten, technik: vTechnik, zutat: vZutat, info: vInfo, einrichtung: vEinrichtung, ziele: vZiele, profile: vProfile, produkte: vProdukte, training: vTraining, mobility: vMobility, mentality: vMentality, planung: vPlanung, meinkochbuch: vMeinKochbuch, date: vDate, ablauf: vAblauf, preise: vPreise, jetzt: vJetzt, begleiter: typeof vBegleiter === 'function' ? vBegleiter : vMehr, woche: typeof vWoche === 'function' ? vWoche : vMehr, abend: typeof vAbend === 'function' ? vAbend : vMehr, lieblinge: typeof vLieblinge === 'function' ? vLieblinge : vEntdecken, baukasten: typeof vBaukasten === 'function' ? vBaukasten : vEntdecken, wissen: typeof vWissen === 'function' ? vWissen : vMehr };
   if (typeof nicoKopfAnwenden === 'function') nicoKopfAnwenden();
   // 2.37: im Nico-Modus ersetzt „Deine Gerichte“ das Kochbuch; das ganze Kochbuch bleibt über #/entdecken/alle erreichbar
   const fn = seite === 'entdecken' && a !== 'alle' && typeof nicoAn === 'function' && nicoAn() ? vDeineGerichte : (views[seite] || vEntdecken);
@@ -608,7 +618,9 @@ function kbErgebnisHtml() {
   const persoenlichAus = filterOhnePersoenlich.filter(x => x.aus.length).length;
   const geraeteAus = filterOhnePersoenlich.filter(x => !x.aus.length && x.ger && x.ger.length).length;
   // 2.44.1: Suche nach Relevanzstufen (Titel vor Kategorie vor Zutat), innerhalb der Stufe Favoriten/gekocht, dann kürzerer Titel
+  const ep = f.richtung.includes('eiweiss_preis') && typeof rezeptEiweissPreis === 'function';   // 2.46: „Günstig“ – nach € je 100 g Eiweiß
   const sortiert = f.suche ? rezeptSucheSortieren(liste, f.suche, x => x.r)
+    : ep ? liste.sort((x, y) => rezeptEiweissPreis(x.r).pro100 - rezeptEiweissPreis(y.r).pro100 || x.r.titel.localeCompare(y.r.titel, 'de'))
     : D.vorrat.length || f.richtung.length ? liste.sort((x, y) => y.b.punkte - x.b.punkte) : liste.sort((x, y) => BEREICHE.findIndex(b => b[0] === x.r.meta.bereich) - BEREICHE.findIndex(b => b[0] === y.r.meta.bereich));
   // 2.42.1 (A1): Gründe gruppiert – „12 brauchen einen Mixer [Hab ich]“, „8 enthalten Schwein“
   const ausGruende = (() => { if (!persoenlichAus && (!geraeteAus || f.ohneGeraete)) return ''; const ger = {}, hart = {};
@@ -618,7 +630,8 @@ function kbErgebnisHtml() {
     // 2.44.1: eine leise Zeile statt Satz + Aufklapper; Einzelheiten erst beim Antippen
     const n = persoenlichAus + (f.ohneGeraete ? 0 : geraeteAus);
     return zeilen.length ? `<details class="aus-gruende leise klein"><summary>${n} weitere ausgeblendet · warum?</summary><ul>${zeilen.join('')}</ul><p class="leise">Persönliche Ausschlüsse${geraeteAus && !f.ohneGeraete ? ' und fehlende Geräte' : ''} gelten immer zusätzlich zu den Filtern. Ändern unter <a href="#/einstellungen">Mahlzeiten, Nico-Modus, Küche</a>.</p></details>` : ''; })();
-  return `${filterKopfHtml(f, sortiert.length, persoenlichAus, geraeteAus)}${ausGruende}${D.vorrat.length && sortiert.length && !f.suche ? '<p class="leise klein">sortiert nach Vorrat und Wunsch</p>' : ''}
+  const epHinweis = ep ? (preise().length ? `<p class="leise klein">sortiert nach € je 100 g Eiweiß (deine Preise) – nur Rezepte, bei denen jede Zutat einen Preis hat${sortiert.length ? '' : '. Fehlen Preise, unter <a href="#/preise">Einkauf › Preise</a> eintragen'}.</p>` : '<p class="hinweis klein">„Günstig“ rechnet mit deinen eigenen Preisen – noch keine hinterlegt. Unter <a href="#/preise">Einkauf › Preise</a> eintragen oder einen Preis-Code einlesen.</p>') : '';
+  return `${filterKopfHtml(f, sortiert.length, persoenlichAus, geraeteAus)}${ausGruende}${epHinweis}${D.vorrat.length && sortiert.length && !f.suche && !ep ? '<p class="leise klein">sortiert nach Vorrat und Wunsch</p>' : ''}
   ${sortiert.length ? (kbListe = sortiert, kbGezeigt = 0, setTimeout(kbNachladenBeobachten, 0), `<div class="raster karten" id="kb-karten">${kbKartenHtml(KB_SCHRITT)}</div>${kbMehrHtml()}`) : (f.suche && aktiveFilter(f).length === 1 ? `<div class="leer">${ico('leer')}<p><b>Kein Rezept zu „${esc(f.suche)}“.</b></p><p class="klein">Andere Schreibweise oder eine Zutat versuchen (z. B. „Huhn“, „Linsen“).</p></div>` : lockerungenHtml(f, kandidaten))}`;
 }
 function filterMerken() { try { localStorage.setItem(FILTER_SPEICHER, JSON.stringify(filterZustand)); } catch (e) { /* */ } }
@@ -628,6 +641,7 @@ function rezeptKarte(r, b, ger) {
   const gruende = b.gruende.filter(([k, t]) => !/^aktiv |^vorkochbar|^zuletzt|^heute gekocht/.test(t)).slice(0, 1);
   const zk = zeitKurz(r); const pp = arr(r.meta.kategorien).includes('mini_protein') && typeof portionsPreisText === 'function' ? portionsPreisText(r) : '';
   if (pp) gruende.unshift(['akzent', pp + ' (deine Preise)']);
+  if (filterZustand.richtung.includes('eiweiss_preis') && typeof rezeptEiweissPreis === 'function') { const x = rezeptEiweissPreis(r); if (x) { if (pp) gruende.shift(); gruende.unshift(['akzent', eiweissPreisText(x)]); } }
   return `<article class="rezeptkarte"><a class="rk" href="#/rezept/${esc(r.id)}">${bildHtml(r)}
     <h3>${esc(r.titel)}</h3>
     <span class="meta">${zk ? `<span>${ico('uhr', 'klein')} ${esc(zk)}</span>` : ''}${np.kcal != null ? `<span>${zahlDE(np.kcal)} kcal · ${zahlDE(np.protein)} g Protein <span class="leise">je Portion</span></span>` : ''}<span>${esc([BEREICH_NAME[r.meta.bereich] || '', ...rezeptKuechen(r).map(k => KUECHE_NAME[k])].filter(Boolean).join(' · '))}</span>${r.angepasst ? '<span class="chip akzent">angepasst</span>' : ''}</span>
@@ -755,6 +769,7 @@ function vRezept(id) {
   <div class="eckdaten">${zeitDetailHtml(r)}${info.schwierigkeit ? `<span>${ico('flamme', 'klein')} Schwierigkeit ${info.schwierigkeit} von 5</span>` : ''}</div>
   <div class="chips">${info.veg ? (() => { const vg = istVegan(r); const ohne = vg ? info.veganOhne : info.vegOhne; return `<span class="chip gut" title="${esc(ohne.length ? 'Nur ohne die optionalen Zutaten: ' + ohne.join(', ') : 'abgeleitet aus den notwendigen Zutaten')}">${vg ? 'vegan' : 'vegetarisch'}${ohne.length ? ' ohne ' + esc(ohne.join(', ')) : ''}</span>${info.vegUnklar.length ? `<span class="chip warn" title="Bei diesen Zutaten hängt es vom Produkt ab (z. B. tierisches Lab) – Etikett prüfen">${esc(info.vegUnklar.join(', '))}: Etikett prüfen</span>` : ''}`; })() : ''}${istProteinreich(r) ? `<span class="chip gut" title="${esc(EIGENSCHAFT_ERKLAERUNG.proteinreich)}">proteinreich</span>` : ''}${m.kosten_klasse ? `<span class="chip" title="${esc(EIGENSCHAFT_ERKLAERUNG.guenstig)}">Kosten: ${esc({ guenstig: 'eher günstig', mittel: 'mittel', hoeher: 'eher höher' }[m.kosten_klasse] || m.kosten_klasse)} (Schätzung)</span>` : ''}${info.pruefen.length ? `<span class="chip warn">prüfen: ${esc(info.pruefen.map(z => z.name).join(', '))}</span>` : ''}${arr(m.zubereitung).map(z => ZUB_NAME[z] ? `<span class="chip info">${ZUB_NAME[z]}</span>` : '').join('')}</div>
   ${m.zubereitung_hinweis ? `<p class="leise klein" style="margin:.3em 0 0">${esc(m.zubereitung_hinweis)}</p>` : ''}
+  ${(() => { const x = typeof rezeptEiweissPreis === 'function' ? rezeptEiweissPreis(r) : null; const pt = !x && typeof portionsPreisText === 'function' ? portionsPreisText(r) : ''; return x ? `<p class="klein" style="margin:.3em 0 0"><b>${esc(euro(x.pro100))} je 100 g Eiweiß</b> · ${esc(euro(x.portion))} je Portion <span class="leise">(deine Preise, Warenwert)</span></p>` : pt ? `<p class="klein leise" style="margin:.3em 0 0">${esc(pt)} (deine Preise)</p>` : ''; })()}
   ${variantenVerweisHtml(r)}
   <details class="herkunft-kurz"><summary><span class="chip">${pruefText(m.pruefstand)}</span> Herkunft und offene Punkte</summary>
     ${herkunftHtml(r)}<p class="klein">${m.herkunft === 'eigene_kombination' ? esc(m.herkunft_notiz || 'Eigene Kombination, Nährwerte aus BLS/Etikett berechnet') : esc({ original_benannter_koch: 'Original eines benannten Kochs, angepasst', angepasste_variante: 'angepasste Variante', restaurantstil: 'Restaurantstil', eigener_entwurf: 'eigener quellenbasierter Entwurf' }[m.herkunftstyp] || '')}${m.koch ? ' · ' + esc(m.koch) : ''}${quelle ? '<br>' + quelle : ''}</p>
@@ -1038,7 +1053,8 @@ document.addEventListener('toggle', ev => { const d = ev.target; if (!d.dataset 
 function einkaufAbschnitteHtml() {
   const rest = D.restportionen.filter(p => p.portionen > 0).length; const nPreise = typeof preise === 'function' ? arr(preise()).length : arr(D.preise).length;
   return `<section class="karte ek-abschnitt" aria-label="Vorrat"><a class="ek-weiter" href="#/vorrat"><span><b>Vorrat</b><br><span class="leise klein">${D.vorrat.length} ${D.vorrat.length === 1 ? 'Lebensmittel' : 'Lebensmittel'}${rest ? ` · ${rest} ${rest === 1 ? 'Restportion' : 'Restportionen'}` : ''} · Was kann ich damit kochen?</span></span>${ico('weiter', 'klein')}</a></section>
-    <section class="karte ek-abschnitt" aria-label="Preise"><a class="ek-weiter" href="#/preise"><span><b>Preise</b><br><span class="leise klein">${nPreise ? nPreise + ' gespeichert' : 'noch keine'} · eintragen, einfügen, Verlauf</span></span>${ico('weiter', 'klein')}</a></section>`;
+    <section class="karte ek-abschnitt" aria-label="Preise"><a class="ek-weiter" href="#/preise"><span><b>Preise</b><br><span class="leise klein">${nPreise ? nPreise + ' gespeichert' : 'noch keine'} · eintragen, einfügen, Verlauf</span></span>${ico('weiter', 'klein')}</a></section>
+    <section class="karte ek-abschnitt" aria-label="Einkäufe"><a class="ek-weiter" href="#/einkaeufe"><span><b>Einkäufe</b><br><span class="leise klein">${arr(D.einkaeufe).length ? arr(D.einkaeufe).length + ' abgeschlossen' : 'noch keine'} · Auswertung, Für Claude teilen</span></span>${ico('weiter', 'klein')}</a></section>`;
 }
 function vEinkauf() {
   if (typeof ekModusAn === 'function' && ekModusAn()) return ekModusHtml();   // 2.45.1: Einkaufsmodus im Laden
@@ -1269,7 +1285,7 @@ const DATEN_BEREICHE = [
   ['einstellungen', 'Profil und Einstellungen', ['einstellungen'], true],
   ['ernaehrung', 'Ernährung: Tagebuch, Tage, eigene Lebensmittel, Mahlzeiten', ['tagebuch', 'tage', 'mahlzeiten', 'lebensmittel', 'standardprodukte'], true],
   ['kochen', 'Kochen: Kochbuch, Varianten, Kochprotokolle, Anpassungen', ['kochbuch', 'varianten', 'kochprotokolle', 'anpassungen', 'fortschritt', 'date'], true],
-  ['einkauf', 'Einkauf, Vorrat, Wochenplan, Reste', ['vorrat', 'auswahl', 'planung', 'einkauf', 'restportionen', 'wochenplan', 'stueckgewichte'], true],
+  ['einkauf', 'Einkauf, Vorrat, Wochenplan, Reste', ['vorrat', 'auswahl', 'planung', 'einkauf', 'einkaeufe', 'restportionen', 'wochenplan', 'stueckgewichte'], true],
   ['preise', 'Preise', ['preise', 'preise_einst'], true],
   ['training', 'Training: Pläne, Einheiten, Körpergewicht', ['training'], true],
   ['mobility', 'Mobility', ['mobility'], true],
@@ -1330,6 +1346,8 @@ function importiere(obj) {
     const ersRegeln = arr(obj.plan_ersetzen).filter(r => r && r.praefix && /^\d{4}-\d{2}-\d{2}$/.test(String(r.datum)));
     const planWeg = ersRegeln.length ? arr(D.tagebuch).filter(y => y.geplant && y.plan_id && ersRegeln.some(r => String(y.plan_id).startsWith(r.praefix) && y.datum === r.datum && (!arr(r.mahlzeiten).length || r.mahlzeiten.includes(y.mahlzeit)))) : [];
     const planWartet = arr(obj.plan).filter(x => x && x.id && x.vorlage && !vorlageFuer(x.vorlage) && !arr(D.tagebuch).some(y => y.plan_id === x.id));
+    // 2.46 (B5): Einkaufsverlauf (z. B. aus „Für Claude teilen“ oder einem Testprofil) – nur ergänzen, über id
+    const ekNeu = arr(obj.einkaeufe).filter(x => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(String(x.datum)) && Array.isArray(x.posten) && !arr(D.einkaeufe).some(y => y.id === x.id));
     const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
     const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
     const tageText = l => { const t = [...new Set(l.map(x => x.datum))].sort(); return t.length ? (t.length === 1 ? datumDE(t[0]) : `${datumDE(t[0])} bis ${datumDE(t[t.length - 1])}`) : ''; };
@@ -1346,6 +1364,7 @@ function importiere(obj) {
       planNeu.length ? `Plan: ${planNeu.length} ${planNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} ${tageText(planNeu)} eingeplant (als „geplant“ – zählen erst nach dem Bestätigen)` : '',
       vorratNeu.length ? `Vorrat: ${vorratNeu.map(v => ((typeof Z !== 'undefined' && Z[v.zutat]) ? Z[v.zutat].name : v.zutat) + (v.menge == null || v.menge === '' ? (v.reicht ? ' (genug da)' : ' (Menge prüfen)') : ` (${zahlDE(v.menge)} ${v.einheit || 'g'})`)).join(', ')}` : '',
       vorratDa.length ? `${vorratDa.length} Vorratsposten schon vorhanden (bleiben, wie sie sind)` : '',
+      ekNeu.length ? `${ekNeu.length} ${ekNeu.length === 1 ? 'Einkauf' : 'Einkäufe'} im Verlauf (${tageText(ekNeu)})` : '',
       lbNeu.length ? `Lieblingsliste: ${lbNeu.length} ${lbNeu.length === 1 ? 'Sache' : 'Sachen'} (${lbNeu.slice(0, 8).map(x => x.name).join(', ')}${lbNeu.length > 8 ? ' …' : ''})` : '',
       nicoNeu.length ? `Nico-Modus: ${nicoNeu.map(([k, v]) => ({ an: v ? 'einschalten' : 'aus', keine_kalten: v ? 'keine kalten Gerichte' : 'kalte Gerichte erlaubt', spass: v ? 'Spaß-Elemente an' : 'Spaß-Elemente aus' }[k] || k)).join(', ')}` : '',
       oelNeu ? `Bevorzugtes Öl: ${(Z[oelNeu] || {}).name || oelNeu}` : '',
@@ -1375,6 +1394,7 @@ function importiere(obj) {
       planNeu.forEach(x => { d.tagebuch = d.tagebuch || []; if (d.tagebuch.some(y => y.plan_id === x.id)) return; const m = arr(d.mahlzeiten).find(y => y.id === x.vorlage) || vorlageFuer(x.vorlage); if (!m || typeof vorlageEinplanen !== 'function') return;
         const vorher = d.tagebuch.length; vorlageEinplanen(d, m, x.datum, x.mahlzeit || null, Number(x.f) || 1); d.tagebuch.slice(vorher).forEach(e => { e.plan_id = x.id; e.quelle_plan = 'import'; }); });
       vorratNeu.forEach(x => { d.vorrat = d.vorrat || []; if (d.vorrat.some(y => y.id === x.id || y.zutat === x.zutat)) return; const n = JSON.parse(JSON.stringify(x)); if (!n.lagerort) n.lagerort = lagerortFuer(n.zutat); if (!n.einheit) n.einheit = 'g'; n.erfasst = n.erfasst || heute(); d.vorrat.push(n); });
+      ekNeu.forEach(x => { d.einkaeufe = arr(d.einkaeufe); if (!d.einkaeufe.some(y => y.id === x.id)) d.einkaeufe.push(JSON.parse(JSON.stringify(x))); });
       if (pRein.length) { d.preise = arr(d.preise); pAb.konflikt.forEach(({ alt: a0, p }) => { const x = d.preise.find(y => y.id === a0.id); if (x) { x.ersetzt = p.id; x.ersetzt_am = heute(); } }); pRein.forEach(p => { if (!d.preise.some(y => y.id === p.id)) d.preise.push(p); }); }
       // Standardprofil: Einrichtung nicht erneut erzwingen; berechnete Ziele nur einschalten, wenn noch keine Ziele gewählt waren
       if (d.einstellungen.einrichtung == null) d.einstellungen.einrichtung = 'importiert';

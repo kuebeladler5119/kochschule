@@ -1449,7 +1449,7 @@ body[data-bereich="training"] .vol-karte { padding-block: 10px; }
 .bg-jetzt-titel { margin: 0; font-weight: 600; }
 .bg-jetzt .knopfreihe { margin-top: 8px; }
 .bg-jetzt-klein { margin: 6px 0 0; }
-.bg-jetzt .hg-form { margin: 0; }
+.bg-jetzt .hg-form { margin: 0; flex-wrap: wrap; row-gap: var(--s2); }
 .bg-pm { font-weight: 400; }
 .bg-gewicht-zeile b { font-weight: 600; }
 .bg-kurve { width: 100%; height: auto; display: block; margin: 6px 0 2px; }
@@ -1500,3 +1500,23 @@ body.ek-modus .inhalt { padding-bottom: calc(24px + env(safe-area-inset-bottom))
 .ekm-dazu-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .ekm-ende { margin-top: 14px; }
 .ekm-ende .knopfreihe button { min-height: 48px; }
+/* 2.46 – Einkaufsmodus: Suche „+ Dazu …“, spontane Posten mit Menge/Preis, Laden; Einkaufsverlauf (B5) */
+.ekm-dazu-form { margin: 8px 0 4px; flex-wrap: nowrap; align-items: center; position: relative; }
+.ekm-q { flex: 1 1 auto; min-width: 0; margin: 0; }
+.ekm-q input { width: 100%; min-height: 44px; }
+.ekm-dazu-form > button { min-height: 44px; flex: 0 0 auto; }
+.ekm-treffer { position: absolute; left: 0; right: 0; top: 100%; z-index: 6; }
+.ekm-treffer-l { background: var(--papier); border: 1px solid var(--linie); border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.12); overflow: hidden; }
+.ekm-t { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--linie); border-radius: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; }
+.ekm-t:last-child { border-bottom: 0; }
+.ekm-t span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.ekm-spontan { font-size: .72rem; font-weight: 600; text-decoration: none; display: inline-block; padding: 0 6px; border-radius: 999px; background: var(--flaeche2); color: var(--akzent-text); vertical-align: middle; }
+.ekm-zeile.extra .ekm-n { text-decoration: none; opacity: 1; }
+.ekm-ex-felder { opacity: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ekm-ex-felder input { width: 6.2em; min-height: 36px; padding: 4px 6px; font-size: .9rem; }
+.ekm-laden { align-items: center; margin-bottom: 6px; }
+.ek-mag { font-size: .72rem; margin-left: 4px; }
+.ek-haeufig { list-style: none; padding: 0; margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ek-verlauf { list-style: none; padding: 0; margin: 0; }
+.ek-verlauf-e { border-bottom: 1px solid var(--linie); padding: 6px 0; }
+.ek-verlauf-e summary { cursor: pointer; min-height: 40px; }

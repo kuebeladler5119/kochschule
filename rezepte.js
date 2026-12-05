@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612050824 */
+/* Fitomat-Build 202612050930 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -29,6 +29,8 @@ const EIGENSCHAFTEN = [
   ['vegetarisch', 'vegetarisch', (r, i) => i.veg],
   ['vegan', 'vegan', r => istVegan(r)],
   ['guenstig', 'günstig (Schätzung)', r => r.meta.kosten_klasse === 'guenstig'],
+  // 2.46 (C): „Günstig“ nach echten Preisen – nur vollständig bepreiste Rezepte, sortiert nach € je 100 g Eiweiß
+  ['eiweiss_preis', 'Günstig', r => !!rezeptEiweissPreis(r)],
   ['vorkochen', 'vorkochgeeignet', r => r.meta.vorkochen_kuehlschrank === 'ja'],
   ['wenig', 'wenig Aufwand', (r, i) => i.aktiv != null && i.aktiv <= 20 && (i.schwierigkeit || 1) <= 2],
   ['fitness', 'fitnessgeeignet', (r, i) => i.kat.includes('fitness')],
@@ -64,6 +66,7 @@ const EIGENSCHAFT = Object.fromEntries(EIGENSCHAFTEN.map(e => [e[0], e]));
 const EIGENSCHAFT_ERKLAERUNG = {
   proteinreich: 'mind. 20 % der Energie einer Portion aus Protein – Kriterium „hoher Proteingehalt“ der EU-Verordnung 1924/2006, auf die berechnete Portion übertragen',
   guenstig: 'grobe Schätzung nach Zutatenklassen, keine Preise',
+  eiweiss_preis: 'nach deinen Preisen: nur Rezepte, bei denen jede Zutat einen Preis hat (ohne Salz, Öl, Gewürze), sortiert nach € je 100 g Eiweiß',
   vegan: 'alle Zutaten laut Zutatennotiz vegan; bei Produkten zählt das Etikett',
   'eine-pfanne': 'laut „Geräte nötig“ genau ein Garbehälter: eine Pfanne (Schüssel, Messer, Brett zählen nicht)',
   'ein-topf': 'laut „Geräte nötig“ genau ein Garbehälter: ein Topf',
@@ -258,6 +261,21 @@ function abschnitteTeile(r) {
 /* 2.36: Warenwert je Portion aus den eigenen Preisen (nur Anzeige; „mind.“, wenn Preise fehlen; ohne eigene Preise nichts) */
 function portionsPreisText(r) { try { if (!preise().length) return ''; const k = kostenRechnung([{ rezept: r.id, portionen: 1 }], 'beide'); if (!k.posten.length || !k.mit.length) return '';
   return `${k.mit.length < k.posten.length ? 'mind. ' : '≈ '}${euro(k.anteil)} je Portion`; } catch (e) { return ''; } }
+/* 2.46 (C): € je 100 g Eiweiß aus den eigenen Preisen – nur wenn jede gerechnete Zutat einen Preis hat (Grundvorrat wie Salz, Öl, Gewürze
+   und optionale Zutaten zählen nicht; Zutaten in Stück/EL ohne Grammangabe machen den Preis unvollständig). Zwischengespeichert je Preisstand. */
+const rezeptPreisCache = new Map(); let rezeptPreisSig = '';
+function rezeptEiweissPreis(r) {
+  if (!r || !preise().length) return null;
+  const sig = preise().length + '|' + preise().reduce((s, p) => s + (Number(p.preis) || 0), 0).toFixed(2) + '|' + (D.einstellungen.portionen || '');
+  if (sig !== rezeptPreisSig) { rezeptPreisCache.clear(); rezeptPreisSig = sig; }
+  const key = r.id + (r.angepasst ? '|a' : ''); if (rezeptPreisCache.has(key)) return rezeptPreisCache.get(key);
+  let erg = null;
+  try { const stueck = r.zutaten.some(z => z.zutat && z.menge != null && z.bedarf !== 'grundvorrat' && z.bedarf !== 'optional' && !/^(g|ml)$/.test(z.einheit));
+    const k = kostenRechnung([{ rezept: r.id, portionen: 1 }], 'beide'); const p = Number(r.naehrwerte && r.naehrwerte.pro_portion && r.naehrwerte.pro_portion.protein) || 0;
+    if (!stueck && k.posten.length && !k.ohne.length && p > 0 && k.anteil > 0) erg = { portion: k.anteil, pro100: k.anteil / p * 100, protein: p }; } catch (e) { erg = null; }
+  rezeptPreisCache.set(key, erg); return erg;
+}
+const eiweissPreisText = x => x ? `${euro(x.pro100)} je 100 g Eiweiß · ${euro(x.portion)} je Portion` : '';
 /* Einstiegssammlungen – setzen nur Filter, kein Plan */
 const SAMMLUNGEN = [
   ['deutsch-einfach', 'Deutsch & bayerisch – einfach', { richtung: ['deutsch_einfach'] }],
@@ -271,7 +289,7 @@ const SAMMLUNGEN = [
   ['one-pot', 'One-Pot', { richtung: ['ein-topf'] }],
   ['reiskocher', 'Aus dem Reiskocher', { richtung: ['reiskocher'] }]
 ];
-const SCHNELLFILTER = ['schnell_einfach', 'nachspeise', 'snack', 'arbeit', 'schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
+const SCHNELLFILTER = ['schnell_einfach', 'nachspeise', 'snack', 'arbeit', 'eiweiss_preis','schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
 function aktiveFilter(f) {
   const a = [];
   if (f.bereich) a.push(['bereich', BEREICH_NAME[f.bereich] || f.bereich, `data-a="bereich" data-v=""`]);

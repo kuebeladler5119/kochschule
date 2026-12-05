@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612050824 */
+/* Fitomat-Build 202612050930 */
 /* Fitomat 2.45 – Tagesbegleiter (lokal, regelbasiert, ohne KI, ohne Server):
    – Phase und Zieltempo (A), Gewichtstrend statt Tageswert (B), „Jetzt“-Karte auf Heute (C), Abend-Check (D),
      Wochenrückblick mit annehmbaren Anpassungen (E), Kalender-Erinnerungen als .ics (F).
@@ -9,6 +9,8 @@
 const BG_QUELLEN = {
   iraki2019: ['Iraki et al. 2019, Sports 7(7):154', 'https://doi.org/10.3390/sports7070154'],
   helms2014: ['Helms, Aragon, Fitschen 2014, JISSN 11:20', 'https://doi.org/10.1186/1550-2783-11-20'],
+  // 2.46: Rekomposition (Angaben per Crossref geprüft am 05.12.2026)
+  barakat2020: ['Barakat et al. 2020, Strength Cond J 42(5):7–21', 'https://doi.org/10.1519/SSC.0000000000000584'],
   roberts2020: ['Roberts et al. 2020, J Hum Kinet 71:79–108', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7052702/'],
   schoenfeld2018: ['Schoenfeld & Aragon 2018, JISSN 15:10', 'https://doi.org/10.1186/s12970-018-0215-1'],
   nedeltcheva2010: ['Nedeltcheva et al. 2010, Ann Intern Med 153(7):435–441', 'https://doi.org/10.7326/0003-4819-153-7-201010050-00006']
@@ -29,7 +31,7 @@ const bgVz = (x, st = 2) => (x > 0 ? '+' : x < 0 ? '−' : '±') + zahlDE(Math.a
 const BG_PHASE = {
   aufbau: { name: 'Aufbau', std: 0.25, min: 0.1, max: 0.5, vz: 1, tol: 0.15, quellen: ['iraki2019'], warum: 'Im Aufbau etwa 0,25–0,5 % Körpergewicht pro Woche (Anfänger eher oben, Erfahrene konservativer); Überschuss etwa 10–20 %. Wochenmittel aus mehreren Wiegungen statt Einzelwerten.' },
   abbau: { name: 'Diät', std: 0.5, min: 0.25, max: 1.0, vz: -1, tol: 0.15, quellen: ['helms2014', 'roberts2020'], warum: 'In der Diät etwa 0,5–1 % pro Woche für den Muskelerhalt; neuere Übersicht: ≤ 0,5 % pro Woche ist eher günstiger für die fettfreie Masse. Standard daher 0,5 %.' },
-  rekomposition: { name: 'Rekomposition', std: 0, min: 0, max: 0.25, vz: -1, tol: 0.1, quellen: ['helms2014'], warum: 'Rekomposition: Gewicht etwa stabil (±0,1 % pro Woche) bzw. ganz leicht fallend; Hauptkriterium sind Kraft und Trainingsvolumen, nicht die Waage.' },
+  rekomposition: { name: 'Rekomposition', std: 0, min: 0, max: 0.25, vz: -1, tol: 0.1, quellen: ['barakat2020', 'iraki2019'], warum: 'Rekomposition: Gewicht etwa stabil (±0,1 % pro Woche) bzw. ganz leicht fallend; Hauptkriterium sind Kraft und Trainingsvolumen, nicht die Waage.' },
   halten: { name: 'Halten', std: 0, min: 0, max: 0, vz: 0, tol: 0.1, quellen: [], warum: 'Halten: Trend flach (±0,1 % pro Woche).' }
 };
 const BG_PHASEN = ['aufbau', 'abbau', 'rekomposition', 'halten'];
@@ -151,9 +153,13 @@ function bgTypischeZeit(tagKey) {
 function bgTrainingAm(tag) {
   const t = trDaten(); const ap = t.plaene.find(p => p.aktiv); if (!ap) return null; const i = ap.einheiten.findIndex(pe => pe.tag === bgWt(tag)); if (i < 0) return null;
   const pe = ap.einheiten[i]; const r = t.routinen.find(x => x.id === pe.routine); if (!r) return null;
-  const z = bgMinAus(pe.uhrzeit); const zeit = z != null ? { min: z, quelle: 'plan' } : bgTypischeZeit(pe.tag);
+  // 2.46: ohne Uhrzeit im Plan und ohne Verlauf dieselbe Ersatzzeit wie Kalender/.ics (18:00), als „ca.“ gekennzeichnet
+  const z = bgMinAus(pe.uhrzeit); const zeit = z != null ? { min: z, quelle: 'plan' } : bgTypischeZeit(pe.tag) || { min: 1080, quelle: 'standard' };
   return { plan: ap, pe, i, r, zeit };
 }
+const bgZeitText = z => `${z.quelle === 'plan' ? '' : 'ca. '}${bgUhr(z.min)}`;
+// Quelle für „Eiweiß rund ums Training“: Helms 2014 (Wettkampfdiät) nur in der Diät, sonst Schoenfeld & Aragon 2018
+const bgEiweissQuellen = () => ((D.einstellungen.person || {}).ziel === 'abbau' ? ['helms2014', 'schoenfeld2018'] : ['schoenfeld2018']);
 function bgTrainingZeile(r) {
   for (const x of arr(r.uebungen)) {
     const h = vergleichbareEinheiten(x.uebung, x.variante, null)[0]; if (!h || !h.saetze.length) continue;
@@ -199,16 +205,16 @@ function bgJetztKarte(tag = heute(), jetzt = bgJetzt()) {
   const tr = bgTrainingAm(tag);
   if (tr && !fertig) { const z = tr.zeit; const imFenster = z ? m >= z.min - 180 && m <= z.min + 120 : false;
     if (imFenster) { const letzte = Math.max(-1, ...gegessen.map(e => bgEintragMin(e, tag)).filter(x => x != null && x <= m));
-      const vorher = (letzte < 0 || m - letzte > 180) && m < z.min ? `Vorher etwas mit ca. ${proteinPro(0.4, 0.5)} Eiweiß (0,4–0,5 g/kg) ${bgQuellen(['helms2014'])}` : '';
-      const kopf = nico ? `Heute Training: ${esc(routineKurz(tr.r.name))} um ${bgUhr(z.min)}` : `${bgUhr(z.min)} ${esc(routineKurz(tr.r.name))}`;
+      const vorher = (letzte < 0 || m - letzte > 180) && m < z.min ? `Vorher etwas mit ca. ${proteinPro(0.4, 0.5)} Eiweiß (0,4–0,5 g/kg) ${bgQuellen(bgEiweissQuellen())}` : '';
+      const kopf = nico ? `Heute Training: ${esc(routineKurz(tr.r.name))} um ${bgZeitText(z)}` : `${bgZeitText(z)} ${esc(routineKurz(tr.r.name))}`;
       return Object.assign(karte(2, `${ico('hantel', 'klein')} ${kopf}`, nico ? '' : `<p class="klein" style="margin:0">${bgTrainingZeile(tr.r)}</p>`, `<button class="haupt" data-a="tr-start" data-v="${esc(tr.pe.routine)}" data-plan="${esc(tr.plan.id)}" data-pe="${tr.i}">Training starten</button>`,
-        [vorher && !nico ? vorher : '', z.quelle === 'verlauf' ? `Uhrzeit aus deinem Verlauf (übliche Startzeit) – im Plan unter „Tag, Reihenfolge“ festlegbar.` : ''].filter(Boolean).join('<br>')), { training: true }); } }
+        [vorher && !nico ? vorher : '', z.quelle === 'verlauf' ? `Uhrzeit aus deinem Verlauf (übliche Startzeit) – im Plan unter „Tag, Reihenfolge“ festlegbar.` : z.quelle === 'standard' ? `Keine Uhrzeit im Plan – wie im Kalender ca. 18:00 angenommen; im Plan unter „Tag, Reihenfolge“ festlegbar.` : ''].filter(Boolean).join('<br>')), { training: true }); } }
   // 3
   if (fertig) { const ende = bgMin(new Date(fertig.ende)); const danach = gegessen.filter(e => { const x = bgEintragMin(e, tag); return x != null && x >= ende; }).reduce((a, e) => a + (Number(e.naehr && e.naehr.protein) || 0), 0);
     if (m >= ende && m - ende <= 240 && danach < 20 && (!zP || s.protein < zP)) {
       const ziel = kg ? Math.round(0.45 * kg / 5) * 5 : 40; const vl = arr(D.mahlzeiten).map(v => Object.assign({ v }, bgVorlageWerte(v))).filter(x => x.protein >= 20).sort((a, b) => (istShake(b.v) - istShake(a.v)) || Math.abs(a.protein - ziel) - Math.abs(b.protein - ziel))[0];
       return Object.assign(karte(3, `${ico('haken', 'klein')} Nach dem Training`, `<p class="klein" style="margin:0">${vl ? `${esc(vl.v.name)} (${zahlDE(vl.protein)} g Eiweiß)` : 'Eine Mahlzeit'} bzw. nächste Mahlzeit mit ca. ${zahlDE(ziel)} g Eiweiß</p>`,
-        `${vl ? `<button class="haupt" data-a="bg-buchen" data-v="${esc(vl.v.id)}" data-slot="${slotVonZeit(bgUhr(m))}">eintragen</button>` : `<a class="knopf haupt" href="#/tagebuch">eintragen</a>`}<a class="knopf" href="#/training/zusammenfassung/${esc(fertig.id)}">Zusammenfassung</a>`, nico ? '' : `0,4–0,5 g/kg je Mahlzeit rund ums Training ${bgQuellen(['helms2014', 'schoenfeld2018'])}`), { training: true }); } }
+        `${vl ? `<button class="haupt" data-a="bg-buchen" data-v="${esc(vl.v.id)}" data-slot="${slotVonZeit(bgUhr(m))}">eintragen</button>` : `<a class="knopf haupt" href="#/tagebuch">eintragen</a>`}<a class="knopf" href="#/training/zusammenfassung/${esc(fertig.id)}">Zusammenfassung</a>`, nico ? '' : `0,4–0,5 g/kg je Mahlzeit rund ums Training ${bgQuellen(bgEiweissQuellen())}`), { training: true }); } }
   // 4
   const reihe = SLOTS_ALLE.map(([k]) => k); const jSlot = slotVonZeit(bgUhr(m));
   const plan = arr(D.tagebuch).filter(e => e.datum === tag && e.geplant && !bgVorbei(eintragSlot(e), m));
@@ -245,7 +251,7 @@ const BG_CHECK_NAME = { schlaf: 'Schlaf letzte Nacht', energie: 'Energie', hunge
 let bgAbendOffen = false;
 function bgMorgenZeile(tag) {
   const mo = plusTage(tag, 1); const tr = bgTrainingAm(mo); const haupt = bgHauptSlots(); const offen = haupt.filter(k => !arr(D.tagebuch).some(e => e.datum === mo && eintragSlot(e) === k));
-  return `Morgen ${tr ? esc(routineKurz(tr.r.name)) + (tr.zeit ? ` (${bgUhr(tr.zeit.min)})` : '') : 'kein Training laut Plan'} – ${offen.length ? `${offen.length} ${offen.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'} noch nicht geplant <a class="knopf klein" href="#/tagebuch/${mo}">planen</a>` : 'Mahlzeiten geplant ✓'}`;
+  return `Morgen ${tr ? esc(routineKurz(tr.r.name)) + (tr.zeit ? ` (${bgZeitText(tr.zeit)})` : '') : 'kein Training laut Plan'} – ${offen.length ? `${offen.length} ${offen.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'} noch nicht geplant <a class="knopf klein" href="#/tagebuch/${mo}">planen</a>` : 'Mahlzeiten geplant ✓'}`;
 }
 function bgAbendHtml(tag, aufHeute) {
   const td = (D.tage || {})[tag] || {}; const c = td.check || {}; const erledigt = ['schlaf', 'energie', 'hunger'].filter(k => c[k]).length + (td.vollstaendig ? 1 : 0);
