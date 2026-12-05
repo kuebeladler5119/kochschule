@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051026 */
+/* Fitomat-Build 202612051235 */
 /* Fitomat 2.43 – Trainings-Coach (lokal, regelbasiert, ohne KI):
    – Wochenvolumen je Muskel (bestätigt + noch geplant), Karte „Diese Woche je Muskel“
    – „Noch Zeit?“: Zusatzübung für die größte Lücke, mit Ausschlüssen und kurzer Begründung
@@ -63,8 +63,11 @@ function volZeileHtml(r) {
 // Übersicht Training: drei größte Lücken sichtbar, alle Muskeln aufklappbar
 function wochenVolumenKarteHtml() {
   const t = trDaten(); const ap = t.plaene.find(p => p.aktiv); const { v } = wochenVolumen(); if (!ap && !Object.keys(v).length) return '';
-  const z = volZeilen(v); const top = z.filter(r => r.luecke).slice(0, 3);
-  return `<section class="karte vol-karte"><div class="zeile" style="justify-content:space-between;align-items:baseline"><b>Diese Woche je Muskel</b><span class="leise klein">${top.length ? 'größte Lücken' : 'alles im Zielbereich'}</span></div>
+  // 2.48 A2: Wiedereinstieg/Erholung im Block – bewusst weniger Sätze, kein Lückenalarm
+  const weniger = ap && ap.block && typeof blWenigerWoche === 'function' && blWenigerWoche(heute(), ap);
+  const z = volZeilen(v); const top = weniger ? [] : z.filter(r => r.luecke).slice(0, 3);
+  return `<section class="karte vol-karte"><div class="zeile" style="justify-content:space-between;align-items:baseline"><b>Diese Woche je Muskel</b><span class="leise klein">${weniger ? '' : top.length ? 'größte Lücken' : 'alles im Zielbereich'}</span></div>
+    ${weniger ? `<p class="klein bl-weniger" style="margin:4px 0">${esc(BL_WENIGER_TEXT)}</p>` : ''}
     ${top.length ? `<ul class="vol-liste">${top.map(volZeileHtml).join('')}</ul>` : ''}
     <details class="klein"><summary>Alle Muskeln${ap ? ' (bestätigt + noch geplant)' : ''}</summary><ul class="vol-liste">${z.map(volZeileHtml).join('')}</ul>
       <p class="leise">Kräftig = bestätigt, hell = laut Plan noch diese Woche, grün = Zielbereich. Direkte Sätze zählen voll, mitbeteiligte halb. Mehr Wochensätze bringen mehr, mit abnehmendem Zusatznutzen ${trQuellenHtml(['schoenfeld-2017', 'pelland-2026'])}.</p></details></section>`;
@@ -197,7 +200,14 @@ function isoFuer(m, ger, nein, ohne) {
   return l.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'de'))[0] || null;
 }
 function planVerbesserungen(p) {
-  const t = trDaten(); const { ger, nein } = coachGeraete(); const rs = p.einheiten.map((pe, i) => ({ pe, i, r: t.routinen.find(x => x.id === pe.routine) })).filter(o => o.r);
+  const t = trDaten(); const { ger, nein } = coachGeraete();
+  // 2.48 A2: Block-Pläne immer mit der Aufbauwoche im Standardmodus 5 Tage, Option a bewerten (nicht mit Wiedereinstieg/Erholung)
+  const blA = p.block && p.block.start && typeof blModusAuswertung === 'function' ? blModusAuswertung(p, 5) : null;
+  const rs = blA ? blA.rs.map((x, i) => ({ pe: { tag: x.tag }, i, r: { id: x.rid, name: x.name, uebungen: x.uebungen } })) : p.einheiten.map((pe, i) => ({ pe, i, r: t.routinen.find(x => x.id === pe.routine) })).filter(o => o.r);
+  if (blA) { const erg = planVerbesserungenAus(p, rs, ger, nein); erg.liste.forEach(s => { s.knopf = ''; s.block = true; }); erg.block = true; return erg; }
+  return planVerbesserungenAus(p, rs, ger, nein);
+}
+function planVerbesserungenAus(p, rs, ger, nein) {
   if (!rs.length) return { v: {}, liste: [] };
   const v = planVolumen(rs.map(o => ({ uebungen: o.r.uebungen.filter(x => !x.optional).map(x => Object.assign({}, x, { saetze: kernSaetze(x) })) })));
   const tagN = o => o.pe.tag ? (WOCHENTAGE.find(w => w[0] === o.pe.tag) || [])[1] : routineKurz(o.r.name); const liste = [];
@@ -219,18 +229,21 @@ function planVerbesserungen(p) {
 }
 const planVerbessertVon = (t, p) => t.plaene.find(x => x.kopie_von === p.id && x.verbessert && !x.archiviert);
 function planPruefungHtml(p) {
-  const t = trDaten(); const { v, liste } = planVerbesserungen(p); if (!Object.keys(v).length) return '';
+  const t = trDaten(); const pv = planVerbesserungen(p); const { v, liste } = pv; if (!Object.keys(v).length) return '';
   const kopie = p.verbessert ? p : planVerbessertVon(t, p); const ang = new Set(arr(kopie && kopie.verbessert_angenommen));
   const zeilen = ZIEL_MUSKELN.map(m => { const o = v[m] || { d: 0, i: 0 }; const z = volZiel(m); const wert = o.d + o.i; return { m, z, best: wert, gepl: 0, wert, luecke: arr(p.bewusst_weniger).includes(m) ? 0 : Math.max(0, z.von - wert) }; }).sort((a, b) => b.luecke - a.luecke || a.wert - b.wert);
   // 2.44.1: zugeklappt nur die 3 größten Lücken (wie die Übersicht); „Meinen Plan verbessern“ als eigene zugeklappte Karte, je Vorschlag eine Zeile
-  const top = zeilen.filter(z => z.luecke > 0).slice(0, 3);
-  return `<section class="karte vol-karte plan-vol"><div class="zeile" style="justify-content:space-between;align-items:baseline"><b>Wochensätze je Muskel</b><span class="leise klein">${top.length ? 'größte Lücken' : 'alles im Zielbereich'}</span></div>
+  // 2.48 A2: Block-Plan – gerechnet mit der Aufbauwoche (5 Tage, Option a); in Wiedereinstieg/Erholung statt der Lücken ein ruhiger Satz
+  const weniger = pv.block && p.aktiv && typeof blWenigerWoche === 'function' && blWenigerWoche(heute(), p);
+  const top = weniger ? [] : zeilen.filter(z => z.luecke > 0).slice(0, 3);
+  return `<section class="karte vol-karte plan-vol"><div class="zeile" style="justify-content:space-between;align-items:baseline"><b>Wochensätze je Muskel</b><span class="leise klein">${weniger ? '' : top.length ? 'größte Lücken' : 'alles im Zielbereich'}${pv.block ? `${weniger ? '' : ' · '}Aufbauwoche, 5 Tage` : ''}</span></div>
+    ${weniger ? `<p class="klein bl-weniger" style="margin:4px 0">${esc(BL_WENIGER_TEXT)}</p>` : ''}
     ${top.length ? `<ul class="vol-liste">${top.map(volZeileHtml).join('')}</ul>` : ''}
-    <details class="klein"><summary>Alle ${zeilen.length} Muskeln</summary><ul class="vol-liste">${zeilen.map(volZeileHtml).join('')}</ul>
-      <p class="leise klein">Direkte Sätze zählen voll, mitbeteiligte halb; Ziel 10–20 je Muskel und Woche ${trQuellenHtml(['schoenfeld-2017', 'pelland-2026'])}.</p></details></section>
-    ${liste.length ? `<details class="karte plan-verbessern"><summary><b>Meinen Plan verbessern</b> <span class="leise klein">${liste.length} Vorschl${liste.length === 1 ? 'ag' : 'äge'}</span></summary>
+    <details class="klein"><summary>Alle ${zeilen.length} Muskeln${pv.block ? ' (Aufbauwoche, 5 Tage, Option a)' : ''}</summary><ul class="vol-liste">${zeilen.map(volZeileHtml).join('')}</ul>
+      <p class="leise klein">Direkte Sätze zählen voll, mitbeteiligte halb; Ziel 10–20 je Muskel und Woche ${trQuellenHtml(['schoenfeld-2017', 'pelland-2026'])}.${pv.block ? ' Beim Trainingsblock zählt die Aufbauwoche im Standardmodus – Wiedereinstieg und Erholung haben bewusst weniger Sätze.' : ''}</p></details></section>
+    ${liste.length ? `<details class="karte plan-verbessern"><summary><b>Meinen Plan verbessern</b> <span class="leise klein">${liste.length} ${pv.block ? 'Hinweis' + (liste.length === 1 ? '' : 'e') + ' zum Aufbau' : `Vorschl${liste.length === 1 ? 'ag' : 'äge'}`}</span></summary>
       <ul class="eintraege pv-zeilen">${liste.map(s => `<li><span><b>${esc(s.text)}</b> <span class="klein leise">${esc(s.vorschlag)}${s.min ? ` · ca. +${s.min} Min./Woche` : ''}</span></span><span>${ang.has(s.id) ? '<span class="chip gut">übernommen</span>' : s.knopf && s.aend.length ? `<button class="klein" data-a="tr-pv-ok" data-v="${esc(p.id)}" data-s="${esc(s.id)}">${esc(s.knopf === 'in Kopie ändern' ? s.knopf : 'übernehmen')}</button>` : ''}</span></li>`).join('')}</ul>
-      <p class="leise klein">${p.verbessert ? 'Änderungen gehen direkt in diesen Plan (Kopie des Originals); Rückgängig ist direkt danach möglich.' : `Übernommene Vorschläge landen in einer Kopie „${esc(routineKurz(p.name))} (verbessert)“ – dieser Plan bleibt unverändert.`}${kopie && kopie !== p ? ` <a href="#/training/plan/${esc(kopie.id)}">Kopie ansehen</a>` : ''}</p></details>` : ''}`;
+      <p class="leise klein">${pv.block ? 'Nur als Hinweis, ohne „übernehmen“: Eine verbesserte Kopie wäre ein normaler Plan ohne Block (Wochen, Prozente, Wechselplätze). Änderungen am Block bitte über einen neuen Plan-Code.' : p.verbessert ? 'Änderungen gehen direkt in diesen Plan (Kopie des Originals); Rückgängig ist direkt danach möglich.' : `Übernommene Vorschläge landen in einer Kopie „${esc(routineKurz(p.name))} (verbessert)“ – dieser Plan bleibt unverändert.`}${kopie && kopie !== p ? ` <a href="#/training/plan/${esc(kopie.id)}">Kopie ansehen</a>` : ''}</p></details>` : ''}`;
 }
 function planVerbesserungAnwenden(d, p, s) {
   const t = d.training; let ziel = p.verbessert ? p : planVerbessertVon(t, p); const neu = !ziel;

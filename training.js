@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051026 */
+/* Fitomat-Build 202612051235 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -1530,11 +1530,11 @@ function trStartHtml(rid) {
     const vs = progressionsVorschlag(x, null); const vsT = ['steigern', 'reduzieren'].includes(vs.art) && vs.kg != null ? kgText(vs.kg) : vs.art === 'steigern' ? 'steigern' : ['halten', 'aufbauen'].includes(vs.art) ? 'Gewicht halten' : '';
     const wo = Math.round(tageZwischen(h.datum, heute()) / 7);
     return `${plan}<br><span class="leise">Letztes Mal${wo >= 2 ? ` vor ${wo} Wochen` : ''}: ${esc(leistungKurz(h.saetze))}${vsT && !plan ? ` · Vorschlag: <b>${esc(vsT)}</b>` : ''}</span>`; };
-  const min = Math.round(r.uebungen.reduce((s, x) => s + (Number(x.aufwaerm) || 0) * 105 + (Number(x.saetze) || 0) * (45 + (Number(x.pause_s) || 90)), 0) / 60);
+  const dau = routineDauer(r); const min = dau.min;   // 2.48 A5: eine gemeinsame Schätzung wie in der Planübersicht
   const fehler = routineProbleme(r);
   const blZ = r.block_vorlage && typeof blKurzText === 'function' ? blKurzText() : '';
   return `<p class="klein"><a class="knopf still klein" href="javascript:history.back()">${ico('zurueck', 'klein')} zurück</a></p><h1>${esc(r.name)}</h1>
-  <p class="leise klein">${blZ ? `${esc(blZ)} · ` : ''}${r.uebungen.length} Übungen · ca. ${min} Min. (grob geschätzt)</p>
+  <p class="leise klein">${blZ ? `${esc(blZ)} · ` : ''}${r.uebungen.length} Übungen · ca. ${min} Min.${dau.optMin ? ` (+ ${dau.optMin} Min. optional)` : ''} (grob geschätzt)</p>
   ${fehler.length ? `<div class="hinweis warn klein"><b>Start nicht möglich – Angaben unvollständig:</b><ul>${fehler.map(t => `<li>${esc(t)}</li>`).join('')}</ul><a class="knopf klein" href="#/training/routine/${esc(r.id)}">Routine korrigieren</a></div>` : ''}
   ${pruefen.length ? `<div class="hinweis klein"><b>Vor dem ersten Start prüfen</b><ul>${pruefen.join('')}</ul></div>` : ''}
   <ol class="fz-vorschau">${r.uebungen.map(x => { const n = Number(x.saetze) || 0; const kg = x.start_kg || x.referenz_kg; return `<li><span><b>${esc(ueb(x.uebung).name)}</b>${x.variante ? ` <span class="leise klein">· ${esc(x.variante)}</span>` : ''}${x.optional ? ' <span class="chip">optional</span>' : ''}${typeof blWechselChip === 'function' ? blWechselChip(x) : ''}<br><span class="klein">${x.aufwaerm ? x.aufwaerm + ' Aufwärm + ' : ''}${x.schema === 'top_backoff' && n >= 2 ? `1 Top-Satz × ${esc((x.wdh_top_von || 6) + '–' + (x.wdh_top_bis || 8))} + ${n - 1} Back-off × ` : x.einzelsatz_versagen ? '1 Einzelsatz bis zum Versagen × ' : n ? n + ' × ' : 'Sätze offen × '}${esc(zielKurz(x))}${x.je_seite ? ' je Seite' : ''}${startZeile(x)}${x.ziel_rir && !istZeit(x) ? ` · Ziel-RIR ${esc(x.ziel_rir)}` : ''}</span></span>${anleitungsKnopf('tr', x.uebung, x.variante, true)}</li>`; }).join('')}</ol>
@@ -1600,12 +1600,17 @@ function trFuehrungHtml() {
   const vsZeile = vsKurz && ['steigern', 'reduzieren'].includes(so.vs.art) && so.vs.kg != null ? `<p class="fz-vs klein"><b>Vorschlag:</b> ${esc(so.vs.titel)} <button class="klein" data-a="tr-f-vorschlag" data-v="${esc(so.vs.kg)}">für heute übernehmen</button></p>` : '';
   const punkte = `<div class="fz-satzpunkte" aria-label="${esc(satzLabel(u, f.si))}">${u.saetze.map((x, i) => `<i class="${x.art === 'aufwaerm' ? 'a ' : ''}${x.erledigt ? 'fertig' : i === f.si ? 'jetzt' : ''}"></i>`).join('')}</div>`;
   const zielKg = so.kg !== '' ? zahlDE(Number(so.kg), 2) + ' kg' : istZeit(u) ? '' : 'Gewicht frei';
+  // 2.48 A4: Kein Gewicht bekannt (keine Referenz, kein Plangewicht, kein Verlauf) → klare Startregel beim ersten Arbeitssatz, Feld leer mit Fokus
+  const ohneKg = s.art === 'arbeit' && so.kg === '' && !istZeit(u) && gewichtArt(info) !== 'Zusatz-kg' && !u.saetze.some(x => x.art === 'arbeit' && x.erledigt);
+  const startRegel = ohneKg ? (() => { const zr = String(so.rir || u.ziel_rir || '1–2').replace(/^ca\.\s*/, ''); const wa = u.block_art === 'wiedereinstieg' ? ' (diese Woche: Wiedereinstieg → eher leicht)' : u.block_art === 'erholung' ? ' (diese Woche: Erholung → eher leicht)' : u.neu_diese_woche ? ' (neue Übung → eher leicht beginnen)' : '';
+    return `<p class="hinweis klein fz-startregel"><b>Startgewicht wählen:</b> so, dass du <b>${esc(so.ziel || '8–10')} Wdh.</b> mit <b>RIR ${esc(zr)}</b> schaffst${esc(wa)}. Nach dem Satz anpassen.</p>`; })() : '';
+  if (ohneKg && !lrGetrennt) setTimeout(() => { const i = document.getElementById('fz-kg'); const a = document.activeElement; if (i && !i.value && a !== i && !(a && a.matches && a.matches('input,textarea,select'))) i.focus({ preventScroll: true }); }, 0);
   return `<div class="fz">${uebersicht}${kopf}
     ${(() => { const vt = u.variante ? varianteText(u.variante) : ''; return vt && (info.name + vt).length <= 26 ? `<h1 class="fz-titel">${esc(info.name)} <span class="fz-var-inline">${esc(vt)}</span></h1>` : `<h1 class="fz-titel">${esc(info.name)}</h1>${vt ? `<p class="fz-var">${esc(vt)}</p>` : ''}`; })()}
     <div class="fz-zeile"><span class="fz-satz">${esc(satzLabel(u, f.si))}${typeof blWechselChip === 'function' ? blWechselChip(u) : ''}</span>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
     ${punkte}
     <div class="fz-ziel"><span class="leise">Ziel</span><b>${esc([zielKg, istZeit(u) ? (so.ziel || '') : (so.ziel ? '× ' + so.ziel : '')].filter(Boolean).join(' '))}</b><span class="leise">${u.je_seite ? 'je Seite' : ''}${so.rir ? `${u.je_seite ? ' · ' : ''}RIR ${esc(so.rir)}` : ''}</span></div>
-    ${s.art !== 'arbeit' ? '' : so.letzter ? `<p class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</p>` : so.letzte ? `<p class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</p>` : ''}${vsZeile}
+    ${s.art !== 'arbeit' ? '' : so.letzter ? `<p class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</p>` : so.letzte ? `<p class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</p>` : ''}${vsZeile}${startRegel}
     <div class="fz-eingabe"><p class="fz-ist">Tatsächlich – bestätigen oder ändern:</p>
       ${lrGetrennt ? `<div class="fz-seiten">${seitenFolge(u).filter(x => (ent.umfang || 'beide') === 'beide' || ent.umfang === x).map(x => { const X = x.toUpperCase(); return `<div><b>${SEITE_NAME[x][0].toUpperCase() + SEITE_NAME[x].slice(1)}</b>${stepperHtml('fz-kg' + X, istZeit(u) ? 'Zusatzgewicht' : 'Gewicht', ent['kg' + X], schritt)}${stepperHtml('fz-wdh' + X, istZeit(u) ? 'Sekunden' : 'Wdh.', ent['wdh' + X], istZeit(u) ? 5 : 1)}${istZeit(u) ? '' : `<p class="klein fz-label"><b>RIR ${SEITE_K[x]}</b></p>${chipsHtml('rir' + X, RIR_CHIPS.map(r => [r, r]), ent['rir' + X], '?')}`}</div>`; }).join('')}</div>`
         : `<div class="fz-paar fz-paar-zwei">${stepperHtml('fz-kg', 'Gewicht', ent.kg, schritt, so.einheit)}${istZeit(u) ? stepperHtml('fz-wdh', u.je_seite ? 'Sekunden je Seite' : 'Sekunden gehalten', ent.wdh, 5) : stepperHtml('fz-wdh', u.je_seite ? 'Wdh. je Seite' : 'Wiederholungen', ent.wdh, 1)}</div>`}
@@ -1665,6 +1670,7 @@ const minSek = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 function pauseFuer(u, si) {
   const s = (u.saetze || [])[si] || { art: 'arbeit' };
   if (s.art === 'aufwaerm') { const nxt = u.saetze.slice(si + 1).find(trOffen); const letzter = !nxt || nxt.art === 'arbeit';
+    if (letzter && u.aufwaerm_kurz) return { sek: 60, art: 'aufwaerm', warum: 'die Arbeitssätze sind diese Woche leicht (Wiedereinstieg bzw. ≤ 77,5 %) – kurz reicht' };   // 2.48 A5
     return letzter ? { sek: 105, art: 'aufwaerm', warum: 'vor dem ersten schweren Satz etwas länger' } : { sek: 60, art: 'aufwaerm', warum: 'leichter Satz – kurz reicht' }; }
   const iso = istIsoUeb(u); const plan = Number(u.pause_s) || 0; const art = iso ? 'Isolation – ab ca. 90 s kaum Zusatznutzen' : 'Grundübung – länger ruhen bringt mehr Wdh.';
   if (plan) return { sek: Math.max(60, plan), art: 'satz', warum: `laut Plan${plan < 60 ? ' (auf 60 s angehoben – Arbeitssätze nie kürzer)' : ''}; ${art}` };
@@ -1796,12 +1802,14 @@ function trZusammenfassungHtml(id) {
   const e = trDaten().einheiten.find(x => x.id === id); if (!e) return '<p class="leer">Einheit nicht gefunden.</p>';
   const dauer = e.ende ? Math.round((new Date(e.ende) - new Date(e.start)) / 60000) : null;
   const zeilen = e.uebungen.map(u => { const info = ueb(u.uebung); const ar = u.saetze.filter(s => s.art === 'arbeit' && s.erledigt); const aw = u.saetze.filter(s => s.art === 'aufwaerm' && s.erledigt).length; const ub = u.saetze.filter(s => s.uebersprungen).length;
-    const pr = trBestleistung(u, e); const vs = ar.length ? progressionsVorschlag(u, '—') : null;
+    const pr = trBestleistung(u, e); let vs = ar.length ? progressionsVorschlag(u, '—') : null;
+    // 2.48 A1: In Blockwochen unter 100 % bzw. Erholung zählt die Planlast des nächsten Termins dieser Übung, nicht die der laufenden Woche
+    if (vs && u.block_art && (u.block_art === 'erholung' || (u.block_pct != null && u.block_pct !== '' && Number(u.block_pct) < 100)) && typeof blNaechstesMal === 'function') { const nm = blNaechstesMal(u, tagVon(e.start)); if (nm) vs = { titel: nm.titel, begruendung: nm.begruendung, kopf: nm.kopf }; }
     return `<li class="karte"><b>${esc(info.name)}</b>${u.variante ? ` <span class="leise klein">· ${esc(u.variante)}</span>` : ''}${u.ersetzt ? ` <span class="leise klein">(Ersatz für ${esc(ueb(u.ersetzt).name)})</span>` : ''}
       <p class="klein" style="margin:.3em 0">${ar.length ? ar.map(satzText).map(esc).join(' · ') : '<span class="leise">keine bestätigten Arbeitssätze</span>'}${aw ? ` <span class="leise">(+ ${aw} ${aw === 1 ? 'Aufwärmsatz' : 'Aufwärmsätze'})</span>` : ''}${ub ? ` <span class="leise">· ${ub} übersprungen</span>` : ''}</p>
       ${pr ? `<p class="klein chip gut">Bestleistung an dieser Übung/Variante: ${esc(satzText(pr))}</p>` : ''}
       ${u.beschwerde ? `<p class="hinweis warn klein">Beschwerden notiert${u.beschwerde_text ? ': ' + esc(u.beschwerde_text) : ''}. Beim nächsten Mal keine Steigerung.</p>` : ''}
-      ${vs ? `<p class="klein" style="margin:.2em 0"><b>Nächstes Mal:</b> ${esc(vs.titel)}<br><span class="leise">${esc(vs.begruendung)}</span></p>` : ''}</li>`; }).join('');
+      ${vs ? `<p class="klein tr-naechstes" style="margin:.2em 0"><b>${esc(vs.kopf || 'Nächstes Mal:')}</b> ${esc(vs.titel)}<br><span class="leise">${esc(vs.begruendung)}</span></p>` : ''}</li>`; }).join('');
   return `<p class="klein"><a class="knopf still klein" href="#/training">${ico('zurueck', 'klein')} Training</a></p><h1>Zusammenfassung</h1>
   <p class="leise klein">${esc(e.name)} · ${esc(datumDE(tagVon(e.start)))}${dauer != null ? ` · ${dauer} Min.` : ''} · ${(n => n + (n === 1 ? ' bestätigter Arbeitssatz' : ' bestätigte Arbeitssätze'))(e.uebungen.reduce((s, u) => s + u.saetze.filter(x => x.art === 'arbeit' && x.erledigt).length, 0))}</p>
   <p class="leise klein">Bestleistungen nur im Vergleich mit derselben Übung und Variante und nur, wenn kein früherer Satz mit mindestens gleichem Gewicht und gleich vielen Wiederholungen existiert. Vorschläge beruhen ausschließlich auf deinen bestätigten Sätzen.</p>
@@ -1951,7 +1959,9 @@ function trSpeichernStill(fn) { fn(D); speichern(); }   // Eingaben in der Einhe
 function trNeueSaetze(x) { const s = []; const n = x.saetze_offen && !(Number(x.saetze) > 0) ? 0 : (Number(x.saetze) || 3); for (let i = 0; i < (Number(x.aufwaerm) || 0); i++) s.push({ art: 'aufwaerm', kg: '', wdh: '', rir: '', erledigt: false }); const opt = Math.min(Math.max(0, Number(x.saetze_optional) || 0), Math.max(0, n - 1)); for (let i = 0; i < n; i++) s.push(Object.assign({ art: 'arbeit', kg: '', wdh: '', rir: '', erledigt: false }, i >= n - opt ? { optional: true } : {})); return s; }
 const ROUTINE_FELDER = ['messung', 'sek_von', 'sek_bis', 'wdh_von', 'wdh_bis', 'pause_s', 'je_seite', 'referenz_kg', 'ziel_rir', 'variante', 'aufwaerm_schema', 'schritt_kg', 'saetze_offen', 'gewicht_hinweis', 'start_kg', 'optional', 'seiten_pause_s', 'seite_start', 'nur_lang', 'saetze_optional',
   // 2.47 Trainingsblock
-  'schema', 'wdh_top_von', 'wdh_top_bis', 'einzelsatz_versagen', 'dropsatz', 'letzter_versagen', 'wechsel', 'wechsel_opt', 'neu_diese_woche', 'block_nr', 'block_art', 'block_pct', 'block_start'];
+  'schema', 'wdh_top_von', 'wdh_top_bis', 'einzelsatz_versagen', 'dropsatz', 'letzter_versagen', 'wechsel', 'wechsel_opt', 'neu_diese_woche', 'block_nr', 'block_art', 'block_pct', 'block_start',
+  // 2.48
+  'wechsel_aktiv', 'aufwaerm_kurz'];
 // Die Einheit bekommt eine Kopie der Routine – spätere Planänderungen verändern gespeicherte Trainings nicht
 function trEinheitAnlegen(d, r, plan, pe, gefuehrt) {
   trDaten(); const id = uid('tre');

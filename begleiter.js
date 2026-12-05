@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051026 */
+/* Fitomat-Build 202612051235 */
 /* Fitomat 2.45 – Tagesbegleiter (lokal, regelbasiert, ohne KI, ohne Server):
    – Phase und Zieltempo (A), Gewichtstrend statt Tageswert (B), „Jetzt“-Karte auf Heute (C), Abend-Check (D),
      Wochenrückblick mit annehmbaren Anpassungen (E), Kalender-Erinnerungen als .ics (F).
@@ -337,7 +337,10 @@ function bgEmpfehlungen(kw) {
           quellen: ph.quellen, knopf: 'Übernehmen' }); }
       else if (Math.abs(abw) > 0.15) info.push(`Gewicht diese Woche ${bgVz(w.pctIst)} % (Ziel ${bgVz(ph.pct)} %) – erst wenn das zwei Wochen in Folge so ist, gibt es einen kcal-Vorschlag.`); } }
   // 2. Training: Muskel 2 Wochen unter 8 Sätzen; Kraft rückläufig + Erholung niedrig
-  const zweiUnter8 = w.unter8.filter(m => v.unter8.includes(m)); const ap = trDaten().plaene.find(x => x.aktiv);
+  const ap = trDaten().plaene.find(x => x.aktiv);
+  // 2.48 A2: Wochen mit bewusst weniger Sätzen (Block: Wiedereinstieg/Erholung) lösen keinen Lückenalarm aus
+  const blWeniger = ap && ap.block && typeof blWenigerWoche === 'function' && (blWenigerWoche(kw.mo, ap) || blWenigerWoche(plusTage(kw.mo, -7), ap));
+  const zweiUnter8 = blWeniger ? [] : w.unter8.filter(m => v.unter8.includes(m));
   if (zweiUnter8.length && w.einheiten && v.einheiten && ap) out.push({ id: 'volumen', titel: `${zweiUnter8.length === 1 ? 'Ein Muskel' : zweiUnter8.length + ' Muskeln'} zwei Wochen unter 8 Sätzen`, text: `${zweiUnter8.map(m => MUSKEL_NAME[m]).join(', ')} – „Meinen Plan verbessern“ zeigt passende Ergänzungen (Änderungen nur in einer Kopie).`, quellen: [], link: `#/training/plan/${ap.id}`, knopf: 'Zum Plan' });
   const ruck = w.kraft.filter(o => o.ruecklaeufig); const erholungNiedrig = (w.schlaf != null && w.schlaf < 6) || (w.checks && w.energie.niedrig > w.checks / 2);
   if (ruck.length >= 2 && erholungNiedrig && ap) out.push({ id: 'leicht', titel: 'Leichtere Woche erwägen (vorsichtige Empfehlung)', text: `Kraft bei ${ruck.map(o => o.name).join(', ')} drei Wochen in Folge rückläufig und ${w.schlaf != null && w.schlaf < 6 ? `Schlaf Ø ${zahlDE(w.schlaf, 1)} h` : 'Energie überwiegend niedrig'}. Eine Woche mit 30–50 % weniger Sätzen kann helfen.`, rechen: ap.block ? 'Übernehmen macht diese Woche deines Trainingsblocks zur Erholungswoche: gleiche Übungen und Gewichte, etwa ⅔ der Sätze, RIR 3, kein Satz bis zum Versagen. Der Block bleibt sonst unverändert; zurückstellen über „Standard wiederherstellen“.' : 'Übernehmen legt eine Kopie deines aktiven Plans mit ca. 40 % weniger Sätzen an und aktiviert sie; dein Plan bleibt unverändert und lässt sich danach wieder aktivieren.', quellen: [], knopf: 'Übernehmen' });

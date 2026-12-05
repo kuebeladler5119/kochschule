@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.47';
-const APP_BUILD = '202612051026';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.48';
+const APP_BUILD = '202612051235';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -332,7 +332,13 @@ function geraeteFehlen(r) {
   const g = typeof aktiveGeraete === 'function' ? aktiveGeraete() : D.einstellungen.geraete; if (!g) return null;   // 2.37: Geräte am heutigen Ort
   return [...new Set(arr(r.meta.geraete_noetig).filter(x => ECHTE_GERAETE.includes(x) && !(GERAET_ERSATZ[x] || [x]).some(y => g.includes(y))).map(x => x === 'puerierstab' ? 'mixer' : x))];
 }
+// 2.48: Vorlieben aus dem Profil – „seltener“ bis Datum (herabstufen, nicht ausschließen) und „immer im Haus“ (nur nach „leer“ auf die Einkaufsliste)
+function seltenerBis(zid, tag = heute()) { const s = zid && (D.einstellungen.seltener || {})[zid]; return s && s.bis && tag <= s.bis ? s.bis : ''; }
+const immerDa = zid => !!zid && arr(D.einstellungen.immer_da).includes(zid);
+// „leer“ gilt, bis wieder etwas davon in den Vorrat kommt (erfasst nach dem Leer-Datum) oder „wieder da“ getippt wird
+function immerLeer(zid) { const l = (D.einstellungen.immer_leer || {})[zid]; return !!l && !arr(D.vorrat).some(v => v.zutat === zid && String(v.erfasst || '') > l); }
 function vorratMenge(zid) {
+  if (immerDa(zid)) return immerLeer(zid) ? { vorhanden: false, menge: 0, unbekannt: false, reicht: false, leer: true } : { vorhanden: true, menge: 0, unbekannt: true, reicht: true, immer: true };
   let menge = 0, unbekannt = false, vorhanden = false, reicht = false;
   for (const v of D.vorrat) {
     if (v.zutat !== zid) continue;
@@ -652,7 +658,9 @@ const pruefText = p => p === 'quellen_geprueft' ? 'quellengeprüft, nicht erprob
 
 /* ---------- Rezept ---------- */
 const portionenWahl = {};
-function standardPortionen(r) { const a = D.auswahl.find(x => x.rezept === r.id); if (a) return a.jetzt + a.vorkochen; return portionenWahl[r.id] || Number(r.meta.portionen) || D.einstellungen.portionen || 2; }
+// 2.48: Snacks (und Rezepte „zum Teilen“) mit der Profilangabe „Snacks für 2“ standardmäßig für 2 Portionen
+const istSnackTeilen = r => !!r && (r.meta.bereich === 'snack' || arr(r.meta.tags).includes('zum_teilen'));
+function standardPortionen(r) { const a = D.auswahl.find(x => x.rezept === r.id); if (a) return a.jetzt + a.vorkochen; const sp = Number(D.einstellungen.snack_portionen) || 0; return portionenWahl[r.id] || (sp && istSnackTeilen(r) ? sp : 0) || Number(r.meta.portionen) || D.einstellungen.portionen || 2; }
 function zutatenListe(r, p, mitStatus = true, anpassbar = false) {
   const f = faktor(r, p);
   return `<ul class="zliste">${r.zutaten.map((z, zi) => {
@@ -1144,7 +1152,9 @@ function vorratZeile(v) {
   if (v.geoeffnet) marken.push('<span class="chip warn">geöffnet</span>');
   if (v.pruefen_hinweis) marken.push(`<span class="chip warn">${esc(v.pruefen_hinweis)}</span>`);
   if (v.prioritaet && v.prioritaet !== 'normal') marken.push(`<span class="chip akzent">${v.prioritaet === 'bald' ? 'bald verbrauchen' : 'dringend'}</span>`);
-  return `<li><span class="menge">${v.menge != null && v.menge !== '' ? zahlDE(v.menge, 1) + ' ' + esc(v.einheit) : v.reicht ? 'genug' : '?'}</span><span>${esc(name)}</span><span><button class="klein" data-a="vorrat-weg" data-v="${esc(v.id)}" aria-label="${esc(name)} entfernen">✕</button></span>${marken.length ? `<span class="zus">${marken.join(' ')}</span>` : ''}</li>`;
+  const im = immerDa(v.zutat); const lr = im && immerLeer(v.zutat);
+  if (im) marken.push(lr ? `<span class="chip warn">leer – steht auf der Einkaufsliste</span> <button class="klein still" data-a="immer-leer" data-v="${esc(v.zutat)}" data-w="">wieder da</button>` : `<span class="chip">immer im Haus</span> <button class="klein still" data-a="immer-leer" data-v="${esc(v.zutat)}" data-w="1">leer</button>`);
+  return `<li><span class="menge">${v.menge != null && v.menge !== '' ? zahlDE(v.menge, 1) + ' ' + esc(v.einheit) : im && !lr ? 'immer' : v.reicht ? 'genug' : '?'}</span><span>${esc(name)}</span><span><button class="klein" data-a="vorrat-weg" data-v="${esc(v.id)}" aria-label="${esc(name)} entfernen">✕</button></span>${marken.length ? `<span class="zus">${marken.join(' ')}</span>` : ''}</li>`;
 }
 vVorrat.danach = () => {
   const form = $('#vorrat-form'); if (!form) return;
@@ -1351,6 +1361,14 @@ function importiere(obj) {
     const ekNeu = arr(obj.einkaeufe).filter(x => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(String(x.datum)) && Array.isArray(x.posten) && !arr(D.einkaeufe).some(y => y.id === x.id));
     const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
     const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
+    // 2.48 (Teil 0.3): Vorlieben – immer im Haus, seltener (bis Datum), gerne gekauft, nur als Topping, Snack-Portionen, Gerät ergänzen (nie ganze Liste ersetzen)
+    const E0 = D.einstellungen; const zn = k => (typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k;
+    const gerDazu = arr(e.geraete_dazu).filter(g => typeof g === 'string' && !arr(E0.geraete).includes(g));
+    const immerNeu = arr(e.immer_da).filter(k => typeof k === 'string' && !arr(E0.immer_da).includes(k));
+    const seltenerNeu = e.seltener && typeof e.seltener === 'object' ? Object.entries(e.seltener).filter(([k, v]) => v && /^\d{4}-\d{2}-\d{2}$/.test(String(v.bis)) && JSON.stringify((E0.seltener || {})[k]) !== JSON.stringify(v)) : [];
+    const gerneNeu = arr(e.gerne).filter(k => typeof k === 'string' && !arr(E0.gerne).includes(k));
+    const toppingNeu = e.nur_topping && typeof e.nur_topping === 'object' ? Object.entries(e.nur_topping).filter(([k, v]) => Number(v) > 0 && (E0.nur_topping || {})[k] !== Number(v)) : [];
+    const snackNeu = Number(e.snack_portionen) > 0 && Number(E0.snack_portionen) !== Number(e.snack_portionen) ? Number(e.snack_portionen) : null;
     const tageText = l => { const t = [...new Set(l.map(x => x.datum))].sort(); return t.length ? (t.length === 1 ? datumDE(t[0]) : `${datumDE(t[0])} bis ${datumDE(t[t.length - 1])}`) : ''; };
     // Personenangaben nur melden, wenn sie sich von den gespeicherten unterscheiden (Doppelscan → „nichts Neues“)
     const P_FELDER = ['alter', 'geschlecht', 'groesse', 'alltag', 'training_art', 'training_einheiten', 'training_minuten', 'kraft', 'ziel', 'defizit_kcal', 'rekomp_kcal', 'tempo_pct', 'protein_gkg', 'protein_bezug'];
@@ -1364,7 +1382,12 @@ function importiere(obj) {
       planWeg.length ? (() => { const alle = [...planWeg, ...planNeu]; const tage = [...new Set(alle.map(x => x.datum))].sort(); const haupt = tage.filter(t => planNeu.filter(x => x.datum === t).length >= 2); const rest = tage.filter(t => !haupt.includes(t)); return `ersetzt ${haupt.length} ${haupt.length === 1 ? 'Tag' : 'Tage'} Plan (${tageText(haupt.map(datum => ({ datum })))})${rest.length ? `, dazu ${rest.map(t => datumDE(t)).join(' und ')}` : ''}: ${planWeg.length} geplante Einträge des früheren Plans fallen weg, schon Gegessenes bleibt`; })() : '',
       planNeu.length ? `Plan: ${planNeu.length} ${planNeu.length === 1 ? 'Vorlage' : 'Vorlagen'} ${tageText(planNeu)} eingeplant (als „geplant“ – zählen erst nach dem Bestätigen)` : '',
       vorratNeu.length ? `Vorrat: ${vorratNeu.map(v => ((typeof Z !== 'undefined' && Z[v.zutat]) ? Z[v.zutat].name : v.zutat) + (v.menge == null || v.menge === '' ? (v.reicht ? ' (genug da)' : ' (Menge prüfen)') : ` (${zahlDE(v.menge)} ${v.einheit || 'g'})`)).join(', ')}` : '',
-      vorratDa.length ? `${vorratDa.length} Vorratsposten schon vorhanden (bleiben, wie sie sind)` : '',
+      gerDazu.length ? `Gerät ergänzt: ${gerDazu.map(g => (typeof GERAETE !== 'undefined' && GERAETE[g]) || g).join(', ')}` : '',
+      immerNeu.length ? `immer im Haus: ${immerNeu.map(zn).join(', ')} (nie automatisch auf die Einkaufsliste – nur wenn du „leer“ meldest)` : '',
+      seltenerNeu.length ? `seltener vorschlagen: ${seltenerNeu.map(([k, v]) => `${zn(k)} bis ${datumDE(v.bis)}${v.grund ? ` (${v.grund})` : ''}`).join(', ')}` : '',
+      gerneNeu.length ? `gerne gekauft: ${gerneNeu.map(zn).join(', ')}` : '',
+      toppingNeu.length ? `nur als Topping: ${toppingNeu.map(([k, v]) => `${zn(k)} (ca. ${v} g)`).join(', ')}` : '',
+      snackNeu ? `Snacks zum Teilen: standardmäßig ${snackNeu} Portionen` : '',
       ekNeu.length ? `${ekNeu.length} ${ekNeu.length === 1 ? 'Einkauf' : 'Einkäufe'} im Verlauf (${tageText(ekNeu)})` : '',
       lbNeu.length ? `Lieblingsliste: ${lbNeu.length} ${lbNeu.length === 1 ? 'Sache' : 'Sachen'} (${lbNeu.slice(0, 8).map(x => x.name).join(', ')}${lbNeu.length > 8 ? ' …' : ''})` : '',
       nicoNeu.length ? `Nico-Modus: ${nicoNeu.map(([k, v]) => ({ an: v ? 'einschalten' : 'aus', keine_kalten: v ? 'keine kalten Gerichte' : 'kalte Gerichte erlaubt', spass: v ? 'Spaß-Elemente an' : 'Spaß-Elemente aus' }[k] || k)).join(', ')}` : '',
@@ -1374,7 +1397,9 @@ function importiere(obj) {
       e.ausschluesse && JSON.stringify(e.ausschluesse) !== JSON.stringify(D.einstellungen.ausschluesse) ? `Ausschlüsse ${e.ausschluesse.join(', ') || '–'}` : '', e.geraete && JSON.stringify(e.geraete) !== JSON.stringify(D.einstellungen.geraete) ? `${e.geraete.length} Geräte` : '', e.geraete_hinweise && Object.entries(e.geraete_hinweise).some(([k, v]) => JSON.stringify((D.einstellungen.geraete_hinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(e.geraete_hinweise).length} Geräte-Hinweise` : '', rgh && Object.entries(rgh).some(([k, v]) => JSON.stringify((D.einstellungen.rezept_geraetehinweise || {})[k]) !== JSON.stringify(v)) ? `${Object.keys(rgh).length} gerätespezifische Rezepthinweise (werden ergänzt)` : ''].filter(Boolean);
     teile.sort((a, b) => (/^ersetzt /.test(b) ? 1 : 0) - (/^ersetzt /.test(a) ? 1 : 0));   // 2.45.1: Ersetzen zuerst nennen
     const ziel0 = !D.einstellungen.ziele || !D.einstellungen.ziele.modus || D.einstellungen.ziele.modus === 'keine';
-    return { nichtsNeu: !teile.length && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} ${planNeu.length || vorratNeu.length ? 'Vorhandene Tagebuch- und Vorratseinträge' : 'Vorrat, Tagebuch'}, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
+    // 2.48: „Vorratsposten schon vorhanden“ ist nur ein Hinweis – allein ist das „nichts Neues“ (Doppelscan)
+    const nurHinweis = teile.length === 1 && vorratDa.length && /Vorratsposten schon vorhanden/.test(teile[0]);
+    return { nichtsNeu: (!teile.length || nurHinweis) && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} ${planNeu.length || vorratNeu.length ? 'Vorhandene Tagebuch- und Vorratseinträge' : 'Vorrat, Tagebuch'}, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
       if (rgh) d.einstellungen.rezept_geraetehinweise = Object.assign({}, d.einstellungen.rezept_geraetehinweise || {}, rgh);
       // Vorlagen und eigene Lebensmittel nur ergänzen, nie überschreiben (eigene Änderungen bleiben)
       mzNeu.forEach(m => { d.mahlzeiten = d.mahlzeiten || []; if (!d.mahlzeiten.some(x => x.id === m.id)) d.mahlzeiten.push(JSON.parse(JSON.stringify(m))); });
@@ -1396,6 +1421,13 @@ function importiere(obj) {
         const vorher = d.tagebuch.length; vorlageEinplanen(d, m, x.datum, x.mahlzeit || null, Number(x.f) || 1); d.tagebuch.slice(vorher).forEach(e => { e.plan_id = x.id; e.quelle_plan = 'import'; }); });
       vorratNeu.forEach(x => { d.vorrat = d.vorrat || []; if (d.vorrat.some(y => y.id === x.id || y.zutat === x.zutat)) return; const n = JSON.parse(JSON.stringify(x)); if (!n.lagerort) n.lagerort = lagerortFuer(n.zutat); if (!n.einheit) n.einheit = 'g'; n.erfasst = n.erfasst || heute(); d.vorrat.push(n); });
       ekNeu.forEach(x => { d.einkaeufe = arr(d.einkaeufe); if (!d.einkaeufe.some(y => y.id === x.id)) d.einkaeufe.push(JSON.parse(JSON.stringify(x))); });
+      const E = d.einstellungen;
+      if (gerDazu.length) E.geraete = [...new Set([...arr(E.geraete), ...gerDazu])];
+      if (immerNeu.length) E.immer_da = [...new Set([...arr(E.immer_da), ...immerNeu])];
+      if (seltenerNeu.length) { E.seltener = Object.assign({}, E.seltener || {}); seltenerNeu.forEach(([k, v]) => { E.seltener[k] = JSON.parse(JSON.stringify(v)); }); }
+      if (gerneNeu.length) E.gerne = [...new Set([...arr(E.gerne), ...gerneNeu])];
+      if (toppingNeu.length) { E.nur_topping = Object.assign({}, E.nur_topping || {}); toppingNeu.forEach(([k, v]) => { E.nur_topping[k] = Number(v); }); }
+      if (snackNeu) E.snack_portionen = snackNeu;
       if (pRein.length) { d.preise = arr(d.preise); pAb.konflikt.forEach(({ alt: a0, p }) => { const x = d.preise.find(y => y.id === a0.id); if (x) { x.ersetzt = p.id; x.ersetzt_am = heute(); } }); pRein.forEach(p => { if (!d.preise.some(y => y.id === p.id)) d.preise.push(p); }); }
       // Standardprofil: Einrichtung nicht erneut erzwingen; berechnete Ziele nur einschalten, wenn noch keine Ziele gewählt waren
       if (d.einstellungen.einrichtung == null) d.einstellungen.einrichtung = 'importiert';
@@ -1526,6 +1558,7 @@ document.addEventListener('click', ev => {
     case 'tage': break;
     case 'vorrat-fokus': vorratFokus = v || null; route(); break;
     case 'vorrat-weg': aendere('Aus dem Vorrat entfernt', d => { d.vorrat = d.vorrat.filter(x => x.id !== v); }); break;
+    case 'immer-leer': { const an = !!b.dataset.w; aendere(an ? `${(Z[v] || {}).name || v} leer – steht jetzt auf der Einkaufsliste, wenn ein Rezept es braucht` : `${(Z[v] || {}).name || v} wieder da`, d => { d.einstellungen.immer_leer = Object.assign({}, d.einstellungen.immer_leer || {}); if (an) d.einstellungen.immer_leer[v] = heute(); else delete d.einstellungen.immer_leer[v]; }); break; }
     case 'rest-essen': { const p = D.restportionen.find(x => x.id === v); if (p.verbrauchen_bis && tageBis(p.verbrauchen_bis) < 0 && !bestaetigt('Die Aufbewahrungsgrenze ist überschritten. Trotzdem als gegessen eintragen?')) break;
       const menge = Math.min(Number(b.dataset.p) || 1, p.portionen); aendere(`${zahlDE(menge, 2)} Restportion gegessen und eingetragen – Zutaten wurden beim Kochen schon abgezogen`, d => { const q = d.restportionen.find(x => x.id === v); q.portionen = Math.max(0, Math.round((q.portionen - menge) * 100) / 100); d.tagebuch.push({ id: uid('mz'), datum: (location.hash.startsWith('#/tagebuch') && typeof tbDatum === 'string' && tbDatum && tbDatum <= heute()) ? tbDatum : heute(), zeit: new Date().toTimeString().slice(0, 5), quelle: 'restportion', mahlzeit: typeof neuerEintragSlot === 'function' ? neuerEintragSlot() : undefined, restportion: q.id, rezept: q.rezept, titel: q.titel, portionen: menge, einheit: 'Portion', naehr: mal(q.naehr_pro_portion, menge), mikro: q.mikro_pro_portion ? JSON.parse(JSON.stringify(q.mikro_pro_portion)) : null, status: q.status }); if (menge !== 1 && d.tagebuch[d.tagebuch.length - 1].mikro) { const e = d.tagebuch[d.tagebuch.length - 1]; e.mikro = Object.fromEntries(Object.entries(e.mikro).map(([k, x]) => [k, { w: x.w == null ? null : Math.round(x.w * menge * 1000) / 1000, abdeckung: x.abdeckung }])); } }); break; }
     case 'rest-weg': aendere('Restportion als verworfen markiert', d => { const q = d.restportionen.find(x => x.id === v); q.verworfen = q.portionen; q.portionen = 0; }); break;

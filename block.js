@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051026 */
+/* Fitomat-Build 202612051235 */
 /* Fitomat 2.47 – Trainingsblock (lokal, regelbasiert, ohne KI, ohne Server):
    A Block mit Wochen (Wiedereinstieg / Aufbau / Erholung), Wechselplätze mit Rotation, Satzschemata „Top-Satz + Back-off“ und
      „Einzelsatz bis zum Versagen“, Übungen nur in bestimmten Wochen, Wochenmodus 5/4/3 Tage.
@@ -90,6 +90,12 @@ function blEintraege(r, p, W, opt = {}) {
     if (e.schema === 'top_backoff' && !(Number(e.saetze) >= 2)) delete e.schema;
     if (Number(e.saetze_optional) >= Number(e.saetze)) delete e.saetze_optional;
     e.block_nr = W.nr; e.block_art = W.art; e.block_start = p.block.start; if (W.last_pct != null) e.block_pct = W.last_pct; else delete e.block_pct;
+    // 2.48 A5: Wechsel-Chip erst ab der ersten Aufbauwoche mit Rotation
+    if (e.wechsel) { if (W.k > 0) e.wechsel_aktiv = true; else delete e.wechsel_aktiv; }
+    // 2.48 A5: Bei Wiedereinstieg bzw. ≤ 77,5 % sind die Arbeitssätze schon submaximal – höchstens 2 Aufwärmsätze (50 % und 75 %), Pause davor 60 s
+    if (!W.erholung && (W.art === 'wiedereinstieg' || (W.last_pct != null && W.last_pct <= 77.5)) && Number(e.aufwaerm) > 0) {
+      if (Number(e.aufwaerm) > 2 || arr(e.aufwaerm_schema).length > 2) { e.aufwaerm = Math.min(2, Number(e.aufwaerm)); e.aufwaerm_schema = [{ pct: 50, wdh: '8' }, { pct: 75, wdh: '3–5' }].slice(0, e.aufwaerm); }
+      e.aufwaerm_kurz = true; } else delete e.aufwaerm_kurz;
     out.push(e);
   });
   // „neu diese Woche“: Wechselübung oder Zusatz, der in der Vorwoche nicht in dieser Routine stand
@@ -99,12 +105,13 @@ function blEintraege(r, p, W, opt = {}) {
 }
 // Für die laufende Woche: Einheiten des Plans und Übungslisten der Block-Routinen zusammenstellen (nur bei Wochen- oder Schalterwechsel)
 let blSyncLauf = false, blCache = { p: null, tag: '', ov: null, key: '' };
+const BL_SYNC_V = 'r248';   // ändert sich, wenn die Zusammenstellung neue Felder bekommt → Routinen einmal neu aufbauen
 function blRoutinenIds(p) { return new Set([...Object.values(p.block.modi || {}).flat(), ...arr(p.block.wochen).flatMap(w => arr(w.tage))].map(x => x.routine)); }
 function blSync(t) {
   if (blSyncLauf) return; const p = arr(t.plaene).find(x => x.aktiv && x.block && x.block.start); if (!p) return;
   const tag = heute(); if (blCache.p === p && blCache.tag === tag && blCache.ov === p.block.override && blCache.key === p.block_stand) return;
   blSyncLauf = true;
-  try { const W = blWoche(p, tag); const key = [W.nr, W.modus, W.art, JSON.stringify(W.ov), p.block.v || 1, W.vor ? 'vor' : ''].join('|');
+  try { const W = blWoche(p, tag); const key = [W.nr, W.modus, W.art, JSON.stringify(W.ov), p.block.v || 1, W.vor ? 'vor' : '', BL_SYNC_V].join('|');
     if (p.block_stand !== key || !arr(p.einheiten).length) {
       const uz = p.block.uhrzeiten || {};
       p.einheiten = W.tage.map(x => Object.assign({ routine: x.routine, tag: x.tag }, uz[x.tag] ? { uhrzeit: uz[x.tag] } : {}));
@@ -176,7 +183,51 @@ function blEinheitNachbereiten(e, planId) {
 // Kurzname mit kurzer Variante, z. B. „Bizepscurl am Kabel (gerade Stange)“
 const blName = e => { const n = String(ueb(e.uebung).name).split(' (')[0]; const v = String(e.variante || ''); return v && v.length <= 24 && !/offen|Turm|Gerät/i.test(v) ? `${n} (${v})` : n; };
 const blSatzZusatz = s => s.top ? ' · Top-Satz' : s.backoff ? ' · Back-off' : s.versagen ? ' · bis zum Versagen' : '';
-const blWechselChip = u => u && u.wechsel ? ' <span class="chip bl-chip" title="Wechselübung – wechselt von Woche zu Woche">diese Woche</span>' : '';
+const blWechselChip = u => (u && u.wechsel && u.wechsel_aktiv ? ' <span class="chip bl-chip" title="Wechselübung – wechselt von Woche zu Woche">diese Woche</span>' : '') + (u && u.neu_diese_woche ? ' <span class="chip neu bl-neu">Neu diese Woche</span>' : '');
+const blTagDatum = d => `${BL_TAGNAME[blTagKey(d)]} ${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+// 2.48 A2: Wochen mit bewusst weniger Sätzen (Wiedereinstieg, Erholung, vor Blockstart) – dort kein Lückenalarm
+const BL_WENIGER_TEXT = 'Diese Woche bewusst weniger Sätze (Wiedereinstieg/Erholung) – kein Lückenalarm.';
+function blWenigerWoche(tag = heute(), p = blPlan()) { if (!p || !p.block) return false; const W = blWoche(p, tag); return !!(W.vor || W.art === 'wiedereinstieg' || W.erholung); }
+/* 2.48 A1: Wann kommt die Übung (gleiche Variante) das nächste Mal im Block vor – und mit welcher Planlast?
+   Für die Zusammenfassung „Nächstes Mal“ in Wochen unter 100 % bzw. in Erholungswochen. null = normale Steigerung nach Einträgen. */
+function blNaechstesMal(u, ab) {
+  if (!u || !u.block_art) return null; const p = blPlan(); if (!p) return null;
+  const key = blSchluessel(u); const rs = arr(D.training.routinen);
+  for (const t of blTermine(p, plusTage(ab, 1))) {
+    const r = rs.find(x => x.id === t.routine); if (!r || !r.block_vorlage) continue;
+    const W = blWoche(p, t.datum); const x = blEintraege(r, p, W, { ohneNeu: true }).find(e => blSchluessel(e) === key); if (!x) continue;
+    const kopf = `Nächstes Mal (${blTagDatum(t.datum)}, W${W.nr}):`;
+    if (W.erholung) return { kopf, titel: 'Erholungswoche – Gewicht halten, etwa ⅔ der Sätze', begruendung: 'Laut Block. Nicht steigern.' };
+    const pct = x.block_pct != null && x.block_pct !== '' ? Number(x.block_pct) : 100; const ref = blRef(x);
+    if (pct < 100) { const kg = ref ? blRund(ref.kg * pct / 100, x) : null;
+      return { kopf, titel: kg != null ? `${kgText(kg)} (${zahlDE(pct, 1)} %) – laut Plan` : `${zahlDE(pct, 1)} %-Woche – kein Referenzgewicht: wie heute bzw. nach RIR wählen, nicht steigern`,
+        begruendung: `Planvorgabe des Blocks (Woche ${W.nr}: ${BL_ART[W.art] || W.art}) – die Last steigt von Woche zu Woche nach Plan, nicht nach deinen Wiederholungen.` }; }
+    if (!ref) return null; const kg = blRund(ref.kg, x);
+    const seit = vergleichbareEinheiten(x.uebung, x.variante, null).find(h => h.datum >= (x.block_start || '') && h.top > 0); if (seit && seit.top >= kg) return null;
+    return { kopf, titel: `100 % = ${kgText(kg)}, danach Steigerung nach deinen Einträgen`, begruendung: 'Ab 100 % schlägt die App die Steigerung nach deinen echten Wiederholungen und der RIR vor.' };
+  }
+  return null;
+}
+/* 2.48 A5: Moduswechsel mitten in der Woche – schon trainierte Einheiten (Push/Pull/Beine …) fallen weg,
+   die übrigen Einheiten des neuen Modus verteilen sich auf die freien Tage ab heute (Feiertage bleiben frei). null = kein Umbau nötig. */
+function blModusTage(p, nr, modus, tag = heute()) {
+  const W = blWocheNr(p, nr); const so = plusTage(W.mo, 6); if (tag < W.mo || tag > so) return null;
+  const liste = arr((p.block.modi || {})[modus]).slice().sort((a, b) => BL_TAGE.indexOf(a.tag) - BL_TAGE.indexOf(b.tag)); if (!liste.length) return null;
+  const t = D.training; const rs = arr(t.routinen); const rname = rid => (rs.find(r => r.id === rid) || {}).name || '';
+  const fertig = arr(t.einheiten).filter(e => e.ende && tagVon(e.start) >= W.mo && tagVon(e.start) <= so && e.uebungen.some(u => u.saetze.some(s => s.erledigt))); if (!fertig.length) return null;
+  const typ = n => typeof regionTyp === 'function' ? regionTyp(n) : n; const rest = fertig.map(e => typ(e.name || rname(e.routine)));
+  const offen = []; const weg = [];
+  liste.forEach(x => { const i = rest.indexOf(typ(rname(x.routine))); if (i >= 0) { rest.splice(i, 1); weg.push(x); } else offen.push(x); });
+  const heuteFertig = fertig.some(e => tagVon(e.start) === tag); const frei = [];
+  for (let d = heuteFertig ? plusTage(tag, 1) : tag; d <= so; d = plusTage(d, 1)) if (!arr(p.block.frei).includes(d)) frei.push(d);
+  const belegt = new Set(); const neu = []; const fehlt = [];
+  offen.forEach(x => { const wunsch = plusTage(W.mo, BL_TAGE.indexOf(x.tag)); const d = frei.find(y => y >= wunsch && !belegt.has(y)) || frei.find(y => !belegt.has(y));
+    if (d) { belegt.add(d); neu.push({ tag: blTagKey(d), routine: x.routine }); } else fehlt.push(x); });
+  // Schon trainierte Tage bleiben in der Wochenliste (so stimmen Übersicht und Kalender)
+  const schon = fertig.filter(e => e.routine && rs.some(r => r.id === e.routine)).map(e => ({ tag: blTagKey(tagVon(e.start)), routine: e.routine }));
+  const tage = [...schon, ...neu].filter((x, i, a) => a.findIndex(y => y.tag === x.tag) === i).sort((a, b) => BL_TAGE.indexOf(a.tag) - BL_TAGE.indexOf(b.tag));
+  return { tage, neu, weg, fehlt, fertig: fertig.map(e => routineKurz(e.name || rname(e.routine))) };
+}
 
 /* ---------- Anzeige: Kopfzeile, Wiedereinstieg, Vorschau, Schalter ---------- */
 function blKurz(p, W) { return W.vor ? `Block startet ${datumDE(p.block.start)}` : `Woche ${W.nr}${W.nach ? '' : ` von ${W.max}`} · ${BL_ART[W.art] || W.art}${W.art === 'aufbau' && W.k > 0 && !W.nach ? ` · Option ${W.buchstabe}` : W.nach ? ' · Block beendet' : ''}`; }
@@ -254,7 +305,7 @@ function blTermine(p, ab = heute()) {
 function blModusAuswertung(p, modus, nrBasis) {
   const W0 = blWocheNr(p, nrBasis || (arr(p.block.wochen).find(w => w.art === 'aufbau' && w.rotation !== false && Number(w.modus) === 5) || { nr: 5 }).nr);
   const W = Object.assign({}, W0, { modus, tage: arr((p.block.modi || {})[modus]), erholung: false, art: 'aufbau', last_pct: 100, def: Object.assign({}, W0.def, { saetze_fix: null, saetze_max: null, kein_top_backoff: false }) });
-  const rs = W.tage.map(x => { const r = arr(D.training.routinen).find(y => y.id === x.routine); return r ? { tag: x.tag, name: r.name, uebungen: blEintraege(r, p, W, { ohneNeu: true }) } : null; }).filter(Boolean);
+  const rs = W.tage.map(x => { const r = arr(D.training.routinen).find(y => y.id === x.routine); return r ? { tag: x.tag, rid: r.id, name: r.name, uebungen: blEintraege(r, p, W, { ohneNeu: true }) } : null; }).filter(Boolean);
   const v = planVolumen(rs.map(r => ({ uebungen: r.uebungen.filter(x => !x.optional).map(x => Object.assign({}, x, { saetze: kernSaetze(x) })) })));
   return { W, rs: rs.map(r => Object.assign(r, { dauer: routineDauer(r) })), v };
 }
@@ -307,9 +358,11 @@ function blImportAnwenden(d, obj, ids, plan) {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a^="bl-"]'); if (!b) return; const a = b.dataset.a; const p = blPlan();
   if (a === 'bl-modus' && p) { const nr = Number(b.dataset.nr); const v = b.dataset.v;
-    const text = v === '' ? 'Diese Woche wieder wie im Block geplant' : v === 'erholung' ? 'Diese Woche: Erholung (⅔ der Sätze, RIR 3)' : `Diese Woche: ${v} Tage`;
+    // 2.48 A5: mitten in der Woche die schon trainierten Einheiten berücksichtigen
+    const mw = /^\d$/.test(v) && nr === blWoche(p, heute()).nr ? blModusTage(p, nr, Number(v)) : null; const rn = rid => routineKurz((arr(D.training.routinen).find(r => r.id === rid) || {}).name || '');
+    const text = v === '' ? 'Diese Woche wieder wie im Block geplant' : v === 'erholung' ? 'Diese Woche: Erholung (⅔ der Sätze, RIR 3)' : mw ? `Diese Woche: ${v} Tage – schon trainiert: ${mw.fertig.join(', ')}; noch: ${mw.neu.length ? mw.neu.map(x => `${BL_TAGNAME[x.tag]} ${rn(x.routine)}`).join(', ') : 'nichts mehr'}${mw.fehlt.length ? `; passt nicht mehr: ${mw.fehlt.map(x => rn(x.routine)).join(', ')}` : ''}` : `Diese Woche: ${v} Tage`;
     aendere(`${text} – Rückgängig möglich`, d => { const q = d.training.plaene.find(x => x.id === p.id); const ov = Object.assign({}, q.block.override); const alt = Object.assign({}, ov[nr]);
-      delete alt.tage; delete alt.verpasst; if (v === '') delete alt.modus; else alt.modus = v === 'erholung' ? 'erholung' : Number(v);
+      delete alt.tage; delete alt.verpasst; if (v === '') delete alt.modus; else alt.modus = v === 'erholung' ? 'erholung' : Number(v); if (mw) alt.tage = mw.tage;
       if (Object.keys(alt).length) ov[nr] = alt; else delete ov[nr]; q.block.override = ov; });
     return; }
   if (a === 'bl-gesehen' && p) { aendere(null, d => { const q = d.training.plaene.find(x => x.id === p.id); q.block.gesehen = Object.assign({}, q.block.gesehen, { [b.dataset.v]: true }); }); return; }
@@ -319,9 +372,10 @@ document.addEventListener('click', ev => {
   if (a === 'bl-neu') { const q0 = arr(D.training.plaene).find(x => x.id === b.dataset.v); if (!q0 || !q0.block) return;
     if (!bestaetigt(`Block ${(Number(q0.block.nummer) || 1) + 1} anlegen und ab ${datumDE(plusTage(blMontag(heute()), blWt(heute()) === 0 ? 1 : 7))} aktivieren? Der bisherige Block bleibt im Archiv.`)) return;
     aendere('Neuer Block angelegt – Rückgängig möglich', d => { const q = d.training.plaene.find(x => x.id === q0.id); blNeuerBlock(d, q); }); return; }
-  if (a === 'bl-kreatin') { const tag = heute(); aendere(null, d => { d.tage = d.tage || {}; const td = d.tage[tag] = Object.assign({}, d.tage[tag]); if (td.kreatin) delete td.kreatin; else td.kreatin = new Date().toISOString(); }); return; }
-  if (a === 'bl-morgendrink') { const tag = heute(); const m = arr(D.mahlzeiten).find(x => x.id === BL_MD_ID);
-    aendere('Morgendrink eingetragen, Kreatin ✓', d => { if (!m) { d.mahlzeiten = arr(d.mahlzeiten); d.mahlzeiten.push(blMorgendrinkVorlage()); }
+  if (a === 'bl-kreatin') { const tag = heute(); const an = !(((D.tage || {})[tag] || {}).kreatin); const neu = an && blKreatinNeu(tag);
+    aendere(neu ? BL_KREATIN_TOAST : null, d => { d.tage = d.tage || {}; const td = d.tage[tag] = Object.assign({}, d.tage[tag]); if (td.kreatin) delete td.kreatin; else td.kreatin = new Date().toISOString(); if (neu) blKreatinSeitSetzen(d, tag); }); return; }
+  if (a === 'bl-morgendrink') { const tag = heute(); const m = arr(D.mahlzeiten).find(x => x.id === BL_MD_ID); const neu = !blKreatinHeute(tag) && blKreatinNeu(tag);
+    aendere(neu ? 'Morgendrink eingetragen, Kreatin ✓ – ' + BL_KREATIN_TOAST : 'Morgendrink eingetragen, Kreatin ✓', d => { if (neu) blKreatinSeitSetzen(d, tag); if (!m) { d.mahlzeiten = arr(d.mahlzeiten); d.mahlzeiten.push(blMorgendrinkVorlage()); }
       const v = arr(d.mahlzeiten).find(x => x.id === BL_MD_ID); v.eintraege.forEach(e => d.tagebuch.push(eintragKopie(e, tag, 'fruehstueck')));
       d.tage = d.tage || {}; const td = d.tage[tag] = Object.assign({}, d.tage[tag]); td.kreatin = td.kreatin || new Date().toISOString(); if (typeof wasserEinst === 'function' && wasserEinst().an) td.wasser_ml = (Number(td.wasser_ml) || 0) + 500; }); return; }
   if (a === 'bl-md-vorlage') { if (arr(D.mahlzeiten).some(x => x.id === BL_MD_ID)) { toast('Vorlage „Morgendrink“ ist schon da'); return; } aendere('Vorlage „Morgendrink“ angelegt – unter Tagebuch › Vorlagen', d => { d.mahlzeiten = arr(d.mahlzeiten); d.mahlzeiten.push(blMorgendrinkVorlage()); }); return; }
@@ -338,12 +392,25 @@ function blMorgendrinkVorlage() {
     eintraege: [{ quelle: 'sonstiges', titel: 'Morgendrink: 0,5 l Wasser, Saft ½ Zitrone, 1 Prise Salz, 5 g Kreatin', portionen: 1, einheit: 'Glas', mahlzeit: 'fruehstueck', morgendrink: true, naehr: { kcal: 5, protein: 0, kh: 1, fett: 0 }, status: 'vollstaendig' }] };
 }
 const blKreatinHeute = tag => !!(((D.tage || {})[tag] || {}).kreatin) || arr(D.tagebuch).some(e => e.datum === tag && e.morgendrink && !e.geplant);
+/* 2.48 A3: „Kreatin seit“ setzt sich beim ersten Haken selbst – wenn es leer ist oder die letzte Einnahme (bzw. das Startdatum)
+   mehr als 14 Tage zurückliegt. Dann 3 Wochen keine kcal-Empfehlung aus dem Gewichtstrend (blSchonfrist). */
+const BL_KREATIN_TOAST = 'Kreatin seit heute – 3 Wochen keine kcal-Empfehlung aus dem Gewichtstrend.';
+function blKreatinLetzte(tag) {
+  const l = [...Object.keys(D.tage || {}).filter(d => d < tag && (D.tage[d] || {}).kreatin), ...arr(D.tagebuch).filter(e => e.datum < tag && e.morgendrink && !e.geplant).map(e => e.datum)];
+  return l.sort().pop() || '';
+}
+function blKreatinNeu(tag = heute()) {
+  const s = blVorherEinst().kreatin_seit; if (!s) return true;
+  const letzte = [blKreatinLetzte(tag), s <= tag ? s : ''].sort().pop(); return !letzte || blTageZw(letzte, tag) > 14;
+}
+function blKreatinSeitSetzen(d, tag) { d.einstellungen = d.einstellungen || {}; d.einstellungen.vorher = Object.assign({}, blVorherEinst(), d.einstellungen.vorher, { kreatin_seit: tag }); }
 function blHeuteHtml(tag) {
   const nico = typeof nicoAn === 'function' && nicoAn(); if (nico) return ''; const p = blPlan(); let html = '';
   if (p) { const W = blWoche(p, tag); html += blWiedereinstiegHtml(p, W); }
   const e = blVorherEinst();
   if (e.kreatin) { const ok = blKreatinHeute(tag); const md = arr(D.tagebuch).some(x => x.datum === tag && x.morgendrink && !x.geplant);
-    html += `<section class="karte heute-kreatin" aria-label="Kreatin"><div class="hw-zeile"><span><b>Kreatin</b> <span class="klein leise">3–5 g, Zeitpunkt egal</span></span><span class="knopfreihe" style="margin:0"><button class="klein${ok ? '' : ' haupt'}" data-a="bl-kreatin" aria-pressed="${ok}">${ok ? '✓ genommen' : 'Kreatin ✓'}</button>${md ? '' : `<button class="klein still" data-a="bl-morgendrink">Morgendrink</button>`}</span></div></section>`; }
+    const s = e.kreatin_seit; const frist = s && tag >= s && tag <= plusTage(s, 20) ? ` · <span class="bl-kreatin-seit">seit ${s.slice(8, 10)}.${s.slice(5, 7)}. · Schonfrist bis ${plusTage(s, 20).slice(8, 10)}.${plusTage(s, 20).slice(5, 7)}.</span>` : '';
+    html += `<section class="karte heute-kreatin" aria-label="Kreatin"><div class="hw-zeile"><span><b>Kreatin</b> <span class="klein leise">3–5 g, Zeitpunkt egal${frist}</span></span><span class="knopfreihe" style="margin:0"><button class="klein${ok ? '' : ' haupt'}" data-a="bl-kreatin" aria-pressed="${ok}">${ok ? '✓ genommen' : 'Kreatin ✓'}</button>${md ? '' : `<button class="klein still" data-a="bl-morgendrink">Morgendrink</button>`}</span></div></section>`; }
   return html;
 }
 // Eine Zeile 60–90 Min. vor dem Training (Regel 2 der Jetzt-Karte)

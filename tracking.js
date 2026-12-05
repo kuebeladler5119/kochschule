@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051026 */
+/* Fitomat-Build 202612051235 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -412,29 +412,31 @@ const ekPName = p => (p.zutat && Z[p.zutat] ? Z[p.zutat].name : '') || String(p.
 const ekSuess = p => EK_SUESS.test(String(p.name || '')) || !!(p.zutat && Z[p.zutat] && EK_SUESS.test(Z[p.zutat].name));
 // Summe eines Einkaufs: Bon-Summe, sonst Schätzung aus den Preisen der Posten (Preis je Packung × Packungen); Posten ohne Preis werden gezählt
 function ekSumme(e) {
-  if (Number(e.bon) > 0) return { wert: Number(e.bon), art: 'bon', offen: 0 };
+  if (Number(e.bon) > 0) return { wert: Number(e.bon), art: 'bon', offen: 0, ca: !!e.bon_ca };   // 2.48: „ca.“-Bon (ungefähre Angabe)
   let s = 0, offen = 0; arr(e.posten).forEach(p => { const pr = Number(p.preis) || 0; if (pr > 0) s += pr * (Number(p.packungen) || 1); else offen++; });
   return { wert: Math.round(s * 100) / 100, art: 'schaetzung', offen };
 }
 function ekGegesseneZutaten(tage = 120) { const ab = plusTage(heute(), -tage); const z = {}; arr(D.tagebuch).forEach(e => { if (e.geplant || e.datum < ab || e.datum > heute()) return; const k = eintragZutat(e); if (k) z[k] = (z[k] || 0) + 1; }); return z; }
 function ekAuswertung() {
   const l = ekEinkaeufe(); const h = {};
-  l.forEach(e => { const gesehen = new Set(); arr(e.posten).forEach(p => { const k = ekPKey(p); const sp = p.herkunft === 'spontan'; if (gesehen.has(k + sp)) return; gesehen.add(k + sp);
+  // 2.48: Posten „für andere“ (z. B. Snacks für die Freundin) zählen zu den Ausgaben, nicht zu deinem Kaufverhalten bzw. „magst du“
+  l.forEach(e => { const gesehen = new Set(); arr(e.posten).forEach(p => { if (p.fuer_andere) return; const k = ekPKey(p); const sp = p.herkunft === 'spontan'; if (gesehen.has(k + sp)) return; gesehen.add(k + sp);
     const x = h[k] = h[k] || { key: k, name: ekPName(p), zutat: p.zutat || null, n: 0, spontan: 0, suess: ekSuess(p) }; x.n++; if (sp) x.spontan++; }); });
   const alle = Object.values(h); const gg = ekGegesseneZutaten();
   const haeufig = alle.slice().sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'de')).slice(0, 10);
   const spontan = alle.filter(x => x.spontan > 0).sort((a, b) => b.spontan - a.spontan || a.name.localeCompare(b.name, 'de')).slice(0, 8);
   // „magst du“: mindestens 3× gekauft und im Tagebuch als gegessen bestätigt – Süßigkeiten/Snacks, die spontan dazukamen, werden nicht gewertet
   const magst = new Set(alle.filter(x => x.zutat && x.n >= 3 && gg[x.zutat] > 0 && !(x.suess && x.spontan > 0)).map(x => x.zutat));
+  arr(D.einstellungen.gerne).forEach(z => magst.add(z));   // 2.48: „gerne gekauft“ (Profil) zählt wie „magst du“
   const wochen = {}, monate = {};
   l.forEach(e => { const s = ekSumme(e); const wk = typeof bgKW === 'function' ? bgKW(e.datum).key : e.datum.slice(0, 7);
-    [[wochen, wk], [monate, e.datum.slice(0, 7)]].forEach(([o, k]) => { const x = o[k] = o[k] || { k, summe: 0, bon: 0, n: 0, geschaetzt: false, offen: 0 }; x.summe += s.wert; x.n++; if (s.art === 'bon') x.bon++; else x.geschaetzt = true; x.offen += s.offen; }); });
+    [[wochen, wk], [monate, e.datum.slice(0, 7)]].forEach(([o, k]) => { const x = o[k] = o[k] || { k, summe: 0, bon: 0, n: 0, geschaetzt: false, offen: 0 }; x.summe += s.wert; x.n++; if (s.art === 'bon') { x.bon++; if (s.ca) x.ca = true; } else x.geschaetzt = true; x.offen += s.offen; }); });
   const abgelaufen = arr(D.vorrat).filter(v => (v.verbrauchsdatum && v.verbrauchsdatum < heute()) || (v.mhd && v.mhd < heute())).length;
   const verworfen = arr(D.restportionen).filter(r => Number(r.verworfen) > 0).length;
   return { l, haeufig, spontan, magst, wochen: Object.values(wochen).sort((a, b) => b.k.localeCompare(a.k)).slice(0, 6), monate: Object.values(monate).sort((a, b) => b.k.localeCompare(a.k)).slice(0, 4), abgelaufen, verworfen };
 }
 let ekMagCache = null;
-function ekMagstDu() { const sig = arr(D.einkaeufe).length + '|' + arr(D.tagebuch).length + '|' + heute(); if (ekMagCache && ekMagCache.sig === sig && ekMagCache.d === D) return ekMagCache.set; let set = new Set(); try { set = ekAuswertung().magst; } catch (e) { /* */ } ekMagCache = { sig, d: D, set }; return set; }
+function ekMagstDu() { const sig = arr(D.einkaeufe).length + '|' + arr(D.tagebuch).length + '|' + heute() + '|' + arr(D.einstellungen.gerne).join(','); if (ekMagCache && ekMagCache.sig === sig && ekMagCache.d === D) return ekMagCache.set; let set = new Set(); try { set = ekAuswertung().magst; } catch (e) { /* */ } ekMagCache = { sig, d: D, set }; return set; }
 const ekMagZutat = zid => !!zid && ekMagstDu().has(zid);
 const ekMagVorlage = m => { const s = ekMagstDu(); return s.size > 0 && arr(m && m.eintraege).some(e => s.has(eintragZutat(e))); };
 const EK_MAG_CHIP = ' <span class="chip ek-mag" title="mindestens 3× gekauft und gegessen">magst du</span>';
@@ -447,8 +449,10 @@ function ekFuerClaude() {
     x.anzahl++; x.tage.add(e.datum); if (e.einheit === 'Portion') x.portionen += Number(e.portionen) || 1; else { x.menge += Number(e.gramm) || 0; x.einheit = x.einheit || e.einheit || 'g'; } });
   const haeufig = Object.values(ess).sort((a, b) => b.anzahl - a.anzahl || a.name.localeCompare(b.name, 'de')).slice(0, 30)
     .map(x => ({ name: x.name, zutat: x.zutat, anzahl: x.anzahl, tage: x.tage.size, menge: x.menge ? Math.round(x.menge) : null, einheit: x.menge ? x.einheit : null, portionen: x.portionen || null }));
-  const einkaeufe = ekEinkaeufe().map(e => ({ id: e.id, datum: e.datum, zeit: e.zeit || null, laden: e.laden || null, bon: Number(e.bon) > 0 ? Number(e.bon) : null, geschaetzt: e.geschaetzt ?? null,
-    posten: arr(e.posten).map(p => ({ name: p.name, zutat: p.zutat || null, ref: p.ref || null, herkunft: p.herkunft || 'plan', packungen: p.packungen ?? null, packung: p.packung ?? null, menge: p.menge ?? null, einheit: p.einheit || 'g', preis: p.preis ?? null, preis_art: p.preis_art || null })) }));
+  // 2.48: Notiz, „ca.“-Bon und je Posten „für andere“, „Vorrat“, Angebot und Notiz reisen mit (nur Lebensmittelangaben, keine Namen)
+  const einkaeufe = ekEinkaeufe().map(e => Object.assign({ id: e.id, datum: e.datum, zeit: e.zeit || null, laden: e.laden || null, bon: Number(e.bon) > 0 ? Number(e.bon) : null, geschaetzt: e.geschaetzt ?? null }, e.bon_ca ? { bon_ca: true } : {}, e.notiz ? { notiz: e.notiz } : {}, {
+    posten: arr(e.posten).map(p => Object.assign({ name: p.name, zutat: p.zutat || null, ref: p.ref || null, herkunft: p.herkunft || 'plan', packungen: p.packungen ?? null, packung: p.packung ?? null, menge: p.menge ?? null, einheit: p.einheit || 'g', preis: p.preis ?? null, preis_art: p.preis_art || null },
+      p.fuer_andere ? { fuer_andere: true } : {}, p.vorrat ? { vorrat: true } : {}, p.angebot ? { angebot: true } : {}, p.pfand ? { pfand: p.pfand } : {}, p.notiz ? { notiz: p.notiz } : {})) }));
   const dz = x => x == null || x === '' ? '' : String(x).replace('.', ',');
   const preise_zeilen = preise().filter(p => !p.ersetzt && preisAktuell(p) && Number(p.preis) > 0 && Number(p.packung) > 0 && (p.zutat || p.ref))
     .map(p => [(Z[p.zutat] || {}).name || '', p.name || '', p.haendler || '', dz(p.preis), dz(p.packung), p.einheit || 'g', p.datum || '', p.quelle || '', p.angebot ? (p.gueltig_bis || '') : '', p.bedingung || '', dz(p.pfand), '', p.ref || ''].map(x => String(x).replace(/;/g, ',')).join('; '));
@@ -470,11 +474,12 @@ function vEinkaeufe() {
   if (!l.length) return `${kopf}<p class="leer">Noch keine abgeschlossenen Einkäufe. Im Einkaufsmodus „Einkauf abschließen → in den Vorrat“ tippen – dann erscheinen sie hier mit Auswertung.</p>${ekTeilenHtml()}`;
   const kw = k => { const m = /^(\d{4})-W(\d{2})$/.exec(k); return m ? `KW ${Number(m[2])}` : k; };
   const monat = k => new Date(k + '-15T12:00:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
-  const betrag = x => `${x.geschaetzt ? (x.bon ? 'ca. ' : 'geschätzt ') : ''}${eur(x.summe)}${x.offen ? ` <span class="leise">(+ ${x.offen} ohne Preis)</span>` : ''}`;
+  const betrag = x => `${x.geschaetzt ? (x.bon ? 'ca. ' : 'geschätzt ') : x.ca ? 'ca. ' : ''}${eur(x.summe)}${x.offen ? ` <span class="leise">(+ ${x.offen} ohne Preis)</span>` : ''}`;
   const chip = (x, z) => `<li>${esc(x.name)} <b>${z}×</b>${x.zutat && a.magst.has(x.zutat) ? EK_MAG_CHIP : ''}</li>`;
   const eintrag = e => { const s = ekSumme(e); const n = arr(e.posten).length, sp = arr(e.posten).filter(p => p.herkunft === 'spontan').length;
-    return `<li class="ek-verlauf-e"><details><summary><b>${esc(datumDE(e.datum))}</b>${e.zeit ? ' ' + esc(e.zeit) : ''}${e.laden ? ` · ${esc((typeof HAENDLER_KURZ !== 'undefined' && HAENDLER_KURZ[e.laden]) || e.laden)}` : ''} · ${n} Posten${sp ? ` (${sp} spontan)` : ''} · ${s.art === 'bon' ? 'Bon ' + eur(s.wert) : (s.offen ? 'mind. ' : 'ca. ') + eur(s.wert)}</summary>
-      <ul class="eintraege klein">${arr(e.posten).map(p => `<li><span>${esc(p.name)} <span class="chip">${esc(EK_HERKUNFT[p.herkunft] || 'Plan')}</span></span><span class="leise">${p.menge ? esc(zahlDE(p.menge)) + ' ' + esc(p.einheit || 'g') : ''}${Number(p.preis) > 0 ? ' · ' + eur(Number(p.preis) * (Number(p.packungen) || 1)) : ''}</span></li>`).join('')}</ul>
+    return `<li class="ek-verlauf-e"><details><summary><b>${esc(datumDE(e.datum))}</b>${e.zeit ? ' ' + esc(e.zeit) : ''}${e.laden ? ` · ${esc((typeof HAENDLER_KURZ !== 'undefined' && HAENDLER_KURZ[e.laden]) || e.laden)}` : ''} · ${n} Posten${sp ? ` (${sp} spontan)` : ''} · ${s.art === 'bon' ? 'Bon ' + (s.ca ? 'ca. ' : '') + eur(s.wert) : (s.offen ? 'mind. ' : 'ca. ') + eur(s.wert)}</summary>
+      ${e.notiz ? `<p class="leise klein" style="margin:4px 0">${esc(e.notiz)}</p>` : ''}
+      <ul class="eintraege klein">${arr(e.posten).map(p => `<li><span>${esc(p.name)} <span class="chip">${esc(EK_HERKUNFT[p.herkunft] || 'Plan')}</span>${p.fuer_andere ? ' <span class="chip">für andere</span>' : ''}${p.vorrat ? ' <span class="chip">Vorrat</span>' : ''}${p.angebot ? ' <span class="chip">Angebot</span>' : ''}${p.notiz ? `<br><span class="leise">${esc(p.notiz)}</span>` : ''}</span><span class="leise">${p.menge ? esc(zahlDE(p.menge)) + ' ' + esc(p.einheit || 'g') : ''}${Number(p.preis) > 0 ? ' · ' + eur(Number(p.preis) * (Number(p.packungen) || 1)) : ''}</span></li>`).join('')}</ul>
       ${Number(e.bon) > 0 && e.geschaetzt ? `<p class="leise klein">Bon ${eur(Number(e.bon))} · aus Preisen geschätzt ${eur(Number(e.geschaetzt))}</p>` : ''}
       <div class="knopfreihe"><button class="klein still" data-a="ek-verlauf-weg" data-v="${esc(e.id)}">Aus dem Verlauf entfernen</button></div></details></li>`; };
   return `${kopf}
@@ -1196,7 +1201,8 @@ document.addEventListener('submit', ev => { const f = ev.target; if (f.id !== 'v
 // 2.34: Einzelteile einer Vorlage nur vorschlagen, wenn man sie allein sinnvoll isst – nie Öl, Fett, Honig, Sirup, Zucker, Gewürze, Saucen
 const TEIL_NIE = /(öl\b|öl[ ,(]|oel|fett|butter|margarine|honig|sirup|zucker|salz|pfeffer|gewürz|gewuerz|sauce|soße|sosse|dressing|ketchup|senf|essig|brühe|bruehe|würz|wuerz)/i;
 const TEIL_ALLEIN = /(banane|apfel|birne|beere|skyr|quark|joghurt|hüttenkäse|huettenkaese|milch|shake|riegel|ei\b|eier)/i;
-function teilAlleinSinnvoll(e) { const n = `${e.titel || ''} ${e.zutat ? ((typeof Z !== 'undefined' && Z[e.zutat]) || {}).name || e.zutat : ''}`; if (TEIL_NIE.test(n)) return false; return (Number(e.naehr && e.naehr.protein) || 0) >= 5 || TEIL_ALLEIN.test(n); }
+function teilAlleinSinnvoll(e) { const n = `${e.titel || ''} ${e.zutat ? ((typeof Z !== 'undefined' && Z[e.zutat]) || {}).name || e.zutat : ''}`; if (TEIL_NIE.test(n)) return false;
+  if ((D.einstellungen.nur_topping || {})[eintragZutat(e)]) return false; /* 2.48: z. B. Knusper-Müsli nur als Topping – keine eigene Portion vorschlagen */ return (Number(e.naehr && e.naehr.protein) || 0) >= 5 || TEIL_ALLEIN.test(n); }
 function wasFehltKandidaten(restK, restP) {
   const k = []; const gesehen = new Set();
   arr(D.mahlzeiten).forEach(m => { const w = vorlageWerte(m); k.push({ art: 'mz', id: m.id, name: m.name, kcal: w.kcal, protein: w.protein, kosten: vorlageKosten(m), mag: typeof ekMagVorlage === 'function' && ekMagVorlage(m) });
@@ -1265,10 +1271,13 @@ function wocheFuellen(o) {
   const kMin = R0.kcal_spanne ? Number(R0.kcal_spanne[0]) : K0 * 0.95, kMax = R0.kcal_spanne ? Number(R0.kcal_spanne[1]) : K0 * 1.05; const kMitte = (kMin + kMax) / 2;
   const tage = [...Array(o.tage || 7)].map((_, i) => plusTage(heute(), i)).filter(t => !D.tagebuch.some(e => e.datum === t));
   const train = trainingstage(); const nur = o.nurHaendler || (o.nurRewe ? 'rewe' : undefined); const fuenf = fuenfMahlzeiten();
-  const V = (o.vorlagen || arr(D.mahlzeiten)).filter(m => !o.erlaubt || o.erlaubt.includes(m.id)).filter(m => !arr(m.eintraege).some(e => { const z = eintragZutat(e); return z && Number(abn[z]) >= 2; }))
+  const topG = D.einstellungen.nur_topping || {};   // 2.48: „nur als Topping“ – Vorlagen mit deutlich mehr als der Topping-Menge nicht vorschlagen
+  const V = (o.vorlagen || arr(D.mahlzeiten)).filter(m => !o.erlaubt || o.erlaubt.includes(m.id)).filter(m => !arr(m.eintraege).some(e => { const z = eintragZutat(e); return z && (Number(abn[z]) >= 2 || (topG[z] && e.einheit !== 'Portion' && Number(e.gramm) > topG[z] * 1.5)); }))
     .map(m => { const w = vorlageWerte(m); const c = vorlageKosten(m, nur); const gramm = {}; const haupt = new Set();
       arr(m.eintraege).forEach(e => { const z = eintragZutat(e); if (!z) return; if (e.einheit !== 'Portion') gramm[z] = (gramm[z] || 0) + (Number(e.gramm) || 0); if ((Number(e.naehr && e.naehr.protein) || 0) >= 10) haupt.add(z); });
-      return { m, mag: typeof ekMagVorlage === 'function' && ekMagVorlage(m) ? 1 : 0, kcal: w.kcal, protein: w.protein, fett: w.fett, bal: w.ballaststoffe, k: c.k, offen: c.offen, shake: istShake(m), slots: vorlageSlots(m), fest: mengeFest(m), mit: istMitnehmen(m), gramm, haupt: [...haupt], gruppe: m.gruppe || m.id }; });
+      // 2.48: „seltener“ (z. B. Brokkoli bis 19.12.) – herabgestuft bis zum Datum, nicht ausgeschlossen
+      const selten = arr(m.eintraege).map(e => seltenerBis(eintragZutat(e))).filter(Boolean).sort().pop() || '';
+      return { m, selten, mag: typeof ekMagVorlage === 'function' && ekMagVorlage(m) ? 1 : 0, kcal: w.kcal, protein: w.protein, fett: w.fett, bal: w.ballaststoffe, k: c.k, offen: c.offen, shake: istShake(m), slots: vorlageSlots(m), fest: mengeFest(m), mit: istMitnehmen(m), gramm, haupt: [...haupt], gruppe: m.gruppe || m.id }; });
   if (!V.length) return { fehler: 'Keine Vorlage ausgewählt.' };
   const proG = V.filter(v => !v.offen && v.protein > 0 && v.k > 0).map(v => v.k / v.protein).sort((a, b) => a - b); const med = proG.length ? proG[Math.floor(proG.length / 2)] : 0.02;
   V.forEach(v => { v.kWahl = v.offen ? Math.max(v.k, med * v.protein) : v.k; });
@@ -1294,7 +1303,8 @@ function wocheFuellen(o) {
     const suche = (frei, fest) => {
       const slots = tagSlots.filter(s => !(fest >= 0 && s === festSlot));   // der feste Shake belegt seinen Slot
       // 2.36: je Mahlzeit höchstens 7 Kandidaten (zuerst seltener genutzte, dann günstig je g Protein) – hält die Suche auch mit vielen Vorlagen schnell
-      const rang = l => l.sort((a, b) => imFenster(a) - imFenster(b) || V[b].mag - V[a].mag || V[a].kWahl / Math.max(V[a].protein, 1) - V[b].kWahl / Math.max(V[b].protein, 1));
+      const seltenAm = i => V[i].selten && t <= V[i].selten ? 1 : 0;
+      const rang = l => l.sort((a, b) => seltenAm(a) - seltenAm(b) || imFenster(a) - imFenster(b) || V[b].mag - V[a].mag || V[a].kWahl / Math.max(V[a].protein, 1) - V[b].kWahl / Math.max(V[b].protein, 1));
       const listen = slots.map(s => rang(ids.filter(i => passtSlot(i, s))).slice(0, 7));
       const sn = snackMax ? rang(ids.filter(i => passtSlot(i, 'snack'))).slice(0, 6) : [];
       const wahl = []; const zaehl = {};
@@ -1845,7 +1855,7 @@ function bkGerichte(verf, slot) {
     if (e.passt && !e.passt.includes(b.id)) continue;
     const sossen = e.kalt ? [null] : [null, ...sos.filter(s => (!s.passt || s.passt.includes(b.id)) && s.zutat !== e.zutat && !(s.kalt && !b.kalt && s.id === 'skyr-kraeuter'))];
     for (const s of sossen) {
-      const g = gem.find(x => da(x) && (!x.kalt || b.kalt || e.kalt)) || null;
+      const gOk = x => da(x) && (!x.kalt || b.kalt || e.kalt); const g = gem.find(x => gOk(x) && !seltenerBis(x.zutat)) || gem.find(gOk) || null;   // 2.48: „seltener“-Gemüse nur, wenn nichts anderes da ist
       const teile = [b, e, s, g].filter(Boolean); const fehlt = teile.filter(t => !da(t));
       if (fehlt.length > 1 || (!da(b) && !da(e))) continue;
       const mag = typeof ekMagZutat === 'function' && (ekMagZutat(e.zutat) || ekMagZutat(b.zutat)); kand.push({ b, e, s, g, fehlt, mag, score: fehlt.length * 10 - (s && da(s) ? 3 : 0) - (g ? 1 : 0) - (mag ? 1.5 : 0) });
