@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051235 */
+/* Fitomat-Build 202612051319 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -22,6 +22,8 @@ function kuechenErweitert(auswahl) { const s = new Set(); auswahl.forEach(k => {
 function istProteinreich(r) { const p = r.naehrwerte.pro_portion; return p.kcal > 0 && p.protein != null && p.protein * 4 / p.kcal >= 0.2; }
 // Vegan: alle notwendigen Zutaten vegan; optionale nicht-vegane Zutaten werden im Hinweis genannt (rezeptInfo.veganOhne)
 function istZumMitnehmen(r, i) { const k = i ? i.kat : arr(r.meta.kategorien); return k.includes('arbeit') || (k.includes('mitnehmen') && (k.includes('kalt') || r.meta.vorkochen_kuehlschrank === 'ja')); }
+const REIS_ROH_IDS = ['zut-reis', 'zut-naturreis-trocken', 'zut-parboiled-reis-trocken', 'zut-klebreis', 'zut-wildreis-trocken'];
+function istAllesReiskocher(r) { return !!r && arr(r.meta.garweise).includes('reiskocher') && arr(r.meta.zubereitung).includes('reiskocher') && arr(r.zutaten).some(z => REIS_ROH_IDS.includes(z.zutat)); }
 function istVegan(r) { const zs = r.zutaten.filter(z => z.zutat && z.bedarf !== 'optional'); return zs.length > 0 && zs.every(z => Z[z.zutat] && Z[z.zutat].vegan === true); }
 const EIGENSCHAFTEN = [
   ['schnell', 'schnell (≤ 30 Min.)', (r, i) => i.gesamt != null && i.gesamt <= 30],
@@ -40,7 +42,9 @@ const EIGENSCHAFTEN = [
   ['ein-topf', 'One-Pot (ein Topf)', r => arr(r.meta.zubereitung).includes('one_pot')],
   ['eine-pfanne', 'One-Pan (eine Pfanne)', r => arr(r.meta.zubereitung).includes('one_pan')],
   ['ein-blech', 'Blechgericht', r => arr(r.meta.zubereitung).includes('blech')],
-  ['reiskocher', 'Reiskocher-Gericht', r => arr(r.meta.zubereitung).includes('reiskocher')],
+  // 2.48 (B0): „Reiskocher“ = alles zusammen im Reiskocher – roher Reis UND Protein/Gemüse garen gemeinsam (Feld `zubereitung: [reiskocher]`).
+  // Rezepte, bei denen nur der Beilagenreis im Reiskocher gart (garweise reiskocher, Rest in Topf/Pfanne), zählen nicht.
+  ['reiskocher', 'Reiskocher', r => istAllesReiskocher(r)],
   ['wenig-abwasch', 'wenig Abwasch', r => rezeptGefaesse(r).length <= 1 && arr(r.meta.geraete_noetig).length <= 5],
   ['wenige-zutaten', 'wenige Zutaten', r => r.zutaten.filter(z => z.bedarf !== 'grundvorrat' && z.bedarf !== 'optional').length <= 7],
   ['mehrere-portionen', 'gut für mehrere Portionen', r => Number(r.meta.portionen) >= 4 && r.meta.vorkochen_kuehlschrank === 'ja'],
@@ -287,9 +291,9 @@ const SAMMLUNGEN = [
   ['anspruchsvoll', 'Anspruchsvoller kochen', { richtung: ['anspruchsvoll'] }],
   ['vegetarisch', 'Vegetarisch', { richtung: ['vegetarisch'] }],
   ['one-pot', 'One-Pot', { richtung: ['ein-topf'] }],
-  ['reiskocher', 'Aus dem Reiskocher', { richtung: ['reiskocher'] }]
+  ['reiskocher', 'Alles in den Reiskocher', { richtung: ['reiskocher'] }]
 ];
-const SCHNELLFILTER = ['schnell_einfach', 'nachspeise', 'snack', 'arbeit', 'eiweiss_preis','schnell', 'proteinreich', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
+const SCHNELLFILTER = ['schnell_einfach', 'nachspeise', 'snack', 'arbeit', 'eiweiss_preis','schnell', 'proteinreich', 'reiskocher', 'vegetarisch', 'vorkochen', 'deutsch', 'international'];
 function aktiveFilter(f) {
   const a = [];
   if (f.bereich) a.push(['bereich', BEREICH_NAME[f.bereich] || f.bereich, `data-a="bereich" data-v=""`]);

@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.48';
-const APP_BUILD = '202612051235';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.48.1';
+const APP_BUILD = '202612051319';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -713,6 +713,13 @@ function schrittFelder(mdText, f, r) {
   return { dl, rest, felder, fertig };
 }
 const ZUB_NAME = { one_pot: 'One-Pot', one_pan: 'One-Pan', blech: 'Blechgericht', reiskocher: 'Reiskocher-Gericht' };
+/* 2.48 (B0): Kasten „Reiskocher-Regeln“ auf Rezeptseiten der Alles-in-den-Reiskocher-Gerichte (Belege wie in den Reiskocher-Rezepten: BfR) */
+const REISKOCHER_REGELN = ['Reis waschen ([[Quellenverzeichnis#^q-bfr-arsen-reis|BfR]]).',
+  'Wasser bis zur Markierung auffüllen, dann so viel abnehmen, wie Sauce bzw. Sojasauce hinzukommt.',
+  'Fleisch oder Fisch **obenauf** legen, Stücke höchstens 2 cm.',
+  'Nach dem Programm prüfen, ob das Fleisch durch ist: kein Rosa, mind. 72 °C Kerntemperatur ([[Quellenverzeichnis#^q-bfr-vorkochen|BfR: 70 °C für 2 Min.]]). Sonst 10 Min. nachgaren.',
+  'Reste nicht stundenlang warmhalten, sondern schnell abkühlen; im Kühlschrank 1–2 Tage ([[Quellenverzeichnis#^q-rk-bfr-toxine|BfR]], [[Quellenverzeichnis#^q-bfr-bacillus|Bacillus cereus]]).'];
+function reiskocherRegelnHtml(r) { return typeof istAllesReiskocher === 'function' && istAllesReiskocher(r) ? `<div class="callout c-tip reiskocher-regeln"><div class="ct">Reiskocher-Regeln</div><div class="cb"><ol>${REISKOCHER_REGELN.map(t => `<li>${inline(t)}</li>`).join('')}</ol></div></div>` : ''; }
 /* ---------- 2.42 (B1): Kochanleitung „Kurz | Ausführlich“ ----------
    Wahl gilt geräteweit (localStorage); ohne Wahl: „Ausführlich“, solange das Rezept nie gekocht wurde, sonst „Kurz“.
    Kochmodus nutzt immer die ausführlichen Schritte. Geräteabhängige Hinweise (Reiskocher, Eierkocher) und BfR-Sicherheitshinweise. */
@@ -793,6 +800,7 @@ function vRezept(id) {
   ${ger && ger.length ? `<div class="hinweis warn">Laut deinen Einstellungen fehlt: ${esc(ger.map(g => GERAETE[g] || g).join(', '))}</div>` : ''}
   ${(() => { const h = (D.einstellungen.rezept_geraetehinweise || {})[r.id]; return h ? `<div class="hinweis klein"><b>Für dein Gerät</b> <span class="leise">(privat, aus deinem Profil)</span>: ${[h.programm ? 'Programm ' + esc(h.programm) : '', h.reis_g ? esc(h.reis_g) + ' g Reis' : '', h.fluessigkeit_ml ? esc(h.fluessigkeit_ml) + ' ml Flüssigkeit' : ''].filter(Boolean).join(' · ')}${h.hinweis ? `<br>${esc(h.hinweis)}` : ''}</div>` : ''; })()}
   ${ein.sicherheit.map(t => md(t)).join('')}${ab.sicherheit.map(a => `<div class="callout c-danger"><div class="ct">${inline(a.titel)}</div><div class="cb">${mdAnl(a.md)}</div></div>`).join('')}
+  ${reiskocherRegelnHtml(r)}
   ${fort ? `<div class="hinweis">Kochfortschritt gespeichert: Schritt ${fort.schritt + 1} von ${r.schritte.length} (${esc(fort.portionen)} Portionen). <a href="#/kochen/${esc(r.id)}">Weiter kochen</a> · <button class="klein" data-a="fortschritt-weg" data-v="${esc(r.id)}">verwerfen</button></div>` : ''}
   <div class="zweispaltig"><div class="seite">
     <div class="karte"><div class="zeile" style="justify-content:space-between"><strong>Portionen</strong>

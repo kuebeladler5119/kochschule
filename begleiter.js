@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051235 */
+/* Fitomat-Build 202612051319 */
 /* Fitomat 2.45 – Tagesbegleiter (lokal, regelbasiert, ohne KI, ohne Server):
    – Phase und Zieltempo (A), Gewichtstrend statt Tageswert (B), „Jetzt“-Karte auf Heute (C), Abend-Check (D),
      Wochenrückblick mit annehmbaren Anpassungen (E), Kalender-Erinnerungen als .ics (F).
