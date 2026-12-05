@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051405 */
+/* Fitomat-Build 202612051447 */
 /* Kochschule – Küchen, kombinierbare Filter und Mengen-Anpassung.
    Wird nach ernaehrung.js und vor app.js geladen; nutzt deren globale Funktionen erst zur Laufzeit.
    Datenmodell: Vault-Notiz „70 App/Küchen, Filter und Mengen-Anpassung – Datenmodell“. */
@@ -1205,7 +1205,7 @@ function kostenRechnung(liste, haendler, vorratAbziehen) {
   liste.forEach(({ rezept, portionen }) => { const r = R[rezept]; if (!r) return; const f = faktor(r, portionen);
     r.zutaten.forEach(z => { if (!z.zutat || z.menge == null || !/^(g|ml)$/.test(z.einheit)) return; if (z.bedarf === 'grundvorrat') { grundvorrat++; return; } if (z.bedarf === 'optional') return; const k = z.zutat + '|' + z.einheit; bedarf[k] = (bedarf[k] || 0) + z.menge * f; }); });
   const alle = Object.entries(bedarf).map(([k, menge]) => { const [zid, einheit] = k.split('|'); let m = menge;
-    if (vorratAbziehen) { const v = vorratMenge(zid); if (v.vorhanden && !v.unbekannt && vorratEinheit(zid) === einheit) m = Math.max(0, m - v.menge); }
+    if (vorratAbziehen) { const vi = vorratIn(zid, einheit); if (vi.ok) m = Math.max(0, m - vi.menge); } // 2.48.3 (C1): auch Stück ↔ g
     const p = preisFuer(zid, einheit, haendler, m); const pk =p ? Math.ceil(m / p.packung - 1e-9) : null; const ausVorrat = menge - m;
     return { zid, name: (Z[zid] || {}).name || zid, einheit, menge: m, bedarf: menge, ausVorrat, vorratWert: p && ausVorrat > 0 ? ausVorrat / p.packung * p.preis : null, p, packungen: pk, kosten: p && m > 0 ? pk * p.preis : p ? 0 : null, anteil: p ? m / p.packung * p.preis : null, pfand: p && p.pfand ? pk * p.pfand : 0, alt: p ? preisGueltig(p).alt : false, rest: p && m > 0 ? pk * p.packung - m : 0 }; });
   const posten = alle.filter(x => x.menge > 0); const vorrat = alle.filter(x => x.ausVorrat > 0);

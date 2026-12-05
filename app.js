@@ -3,8 +3,8 @@
    Modul ernaehrung.js (vorher geladen): Profile, Ersteinrichtung, Ziele, Tagebuch, Bilder. */
 'use strict';
 const K = window.KATALOG || { rezepte: [], techniken: [], zutaten: [], quellen: {}, naehrstoffe: {} };
-const APP_VERSION = '2.48.2';
-const APP_BUILD = '202612051405';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
+const APP_VERSION = '2.48.3';
+const APP_BUILD = '202612051447';   // wird von tools/build-katalog.ps1 gesetzt (gleich der Version in sw.js)
 const SCHEMA = 3;                   // Datenformat der persönlichen Daten; Änderungen nur über MIGRATIONEN unten
 // Getrennte Profile nutzen eigene Speicherschlüssel: ?profil=test (Tests) oder ein unter „Profile“ gewähltes Profil.
 const PROFIL = (new URLSearchParams(location.search).get('profil') || aktivesProfilId()).replace(/[^a-z0-9-]/gi, '').slice(0, 20);
@@ -668,7 +668,7 @@ function zutatenListe(r, p, mitStatus = true, anpassbar = false) {
     let status = '';
     if (mitStatus && z.zutat) {
       if (z.bedarf === 'grundvorrat') { const gv = D.einstellungen.grundvorrat; status = gv && gv.includes(z.zutat) ? '<span class="status-ja">Grundvorrat</span>' : '<span class="status-nein">Grundvorrat?</span>'; }
-      else if (D.vorrat.length) { const v = vorratMenge(z.zutat); status = v.vorhanden ? `<span class="status-ja">${v.unbekannt ? 'im Vorrat' : (z.menge != null && z.einheit === vorratEinheit(z.zutat) && v.menge < z.menge * f ? 'zu wenig' : 'im Vorrat')}</span>` : '<span class="status-nein">fehlt</span>'; }
+      else if (D.vorrat.length) { const v = vorratMenge(z.zutat); status = v.vorhanden ? `<span class="status-ja">${v.unbekannt ? 'im Vorrat' : (z.menge != null && (vi => vi.ok && vi.menge < z.menge * f)(vorratIn(z.zutat, z.einheit)) ? 'zu wenig' : 'im Vorrat')}</span>` : '<span class="status-nein">fehlt</span>'; }
     }
     const fz = f * (z._m || 1);   // Alltagsmaße gelten für das Original – bei anderer Menge als solche kennzeichnen
     const zus = quellKuerzelWeg([z.alltagsmass && z.alltagsmass !== z.menge_text ? (Math.abs(fz - 1) > 0.01 ? `im Original ${z.alltagsmass}` : z.alltagsmass) : '', z.zustand, z.vorbereitung, z.bedarf === 'optional' ? 'optional' : '', z.ersatz && z.ersatz !== '–' ? 'Ersatz: ' + z.ersatz : ''].filter(Boolean).join(' · '));
@@ -986,11 +986,13 @@ function einkaufsPosten() {
     }
   }
   return Object.values(posten).map(p => {
-    if (p.zutat) { const v = vorratMenge(p.zutat); const ve = vorratEinheit(p.zutat);
+    if (p.zutat) { const v = vorratMenge(p.zutat);
       p.vorrat = v; p.fehlt = p.menge;
-      if (v.vorhanden && !v.unbekannt && ve === p.einheit) p.fehlt = Math.max(0, p.menge - v.menge);
+      // 2.48.3 (C1): Vorrat in die Rezepteinheit umrechnen (Stück ↔ g, ml ↔ g); „prüfen“ nur ohne Umrechnungsweg
+      const vi = v.vorhanden && !v.unbekannt && p.menge > 0 ? vorratIn(p.zutat, p.einheit) : null;
+      if (vi && vi.ok) vorratVerrechnen(p, vi);
       if (v.vorhanden && v.reicht) p.fehlt = 0;
-      else if (v.vorhanden && (v.unbekannt || ve !== p.einheit)) p.pruefen = true; }
+      else if (v.vorhanden && !(vi && vi.ok)) p.pruefen = true; }
     else p.fehlt = p.menge;
     return p;
   });
@@ -999,10 +1001,11 @@ function einkaufsPosten() {
    Nur mit belegter Grundlage (USDA FoodData Central, SR Legacy – Portionsgewichte, abgerufen 2026-11-17) oder eigenem Stückgewicht.
    Schwankende Größen → Spanne bzw. „abwiegen“; keine Umrechnung zwischen Einheiten ohne Grundlage. */
 const STUECK_BELEG = {
-  'zut-ei': { min: 44, max: 56, wort: ['Ei', 'Eier'], quelle: 'USDA SR Legacy 171287: Ei ohne Schale M 44 g, L 50 g, XL 56 g' },
+  'zut-ei': { min: 44, max: 56, wort: ['Ei', 'Eier'], basis: 'ohne Schale', quelle: 'USDA SR Legacy 171287: Ei ohne Schale M 44 g, L 50 g, XL 56 g' },
+  'zut-banane': { min: 101, max: 136, mittel: 118, wort: ['Banane', 'Bananen'], basis: 'ohne Schale', quelle: 'USDA SR Legacy 173944: Banane ohne Schale klein 101 g, mittel 118 g, groß 136 g' },
   'zut-zwiebel': { min: 70, max: 150, wort: ['Zwiebel', 'Zwiebeln'], quelle: 'USDA SR Legacy 170000: klein 70 g, mittel 110 g, groß 150 g' },
   'zut-knoblauch': { min: 3, max: 3, wort: ['Zehe', 'Zehen'], quelle: 'USDA SR Legacy 169230: 1 Zehe ca. 3 g – Zehen schwanken stark' },
-  'zut-salatgurke': { min: 301, max: 301, wort: ['Gurke', 'Gurken'], quelle: 'USDA SR Legacy 168409 (FoodData Central): 1 Gurke mit Schale (21 cm) 301 g – deutsche Salatgurken sind oft größer, einmal abwiegen' }
+  'zut-salatgurke': { min: 301, max: 301, wort: ['Gurke', 'Gurken'], basis: 'mit Schale', quelle: 'USDA SR Legacy 168409 (FoodData Central): 1 Gurke mit Schale (21 cm) 301 g – deutsche Salatgurken sind oft größer, einmal abwiegen' }
 };
 const EI_TEIL = { 'zut-eigelb': { je: 17, rest: 'zut-eiweiss', restJe: 33, wort: 'Eigelb', restWort: 'Eiweiß' }, 'zut-eiweiss': { je: 33, rest: 'zut-eigelb', restJe: 17, wort: 'Eiweiß', restWort: 'Eigelb' } };
 const EI_TEIL_QUELLE = 'USDA SR Legacy 172184/172183: großes Ei – Eigelb 17 g, Eiweiß 33 g';
@@ -1012,6 +1015,54 @@ const frischKraut = id => { const z = Z[id]; return !!z && z.kategorie === 'gewu
 const stueckware = id => { const z = Z[id]; if (!z || !['gemuese', 'obst', 'ei'].includes(z.kategorie)) return false; const n = id + ' ' + z.name;
   return (id === 'zut-ei' || /zwiebel|schalotte|knoblauch|karotte|möhre|paprika|zucchini|aubergine|gurke|tomate|kartoffel|süßkartoffel|apfel|birne|banane|avocado|mango|lauch|porree|fenchel|kohlrabi|brokkoli|blumenkohl|kürbis|rote bete|pastinake|sellerieknolle|ingwer|chili|peperoni|pfirsich|nektarine|orange|grapefruit|kiwi/i.test(n)) && !/dose|passiert|tiefgek|getrocknet|mark|saft|püree|pulver|stück(e)? aus|konserve|eingelegt|cherry/i.test(n); };
 function eigenesStueck(zid) { const s = (D.stueckgewichte || {})[zid]; return s && s.g > 0 ? s : null; }
+/* 2.48.3 (C1): Vorrat in die Einheit des Bedarfs umrechnen. Stück ↔ g/ml über dein Stückgewicht, sonst das belegte Stückgewicht
+   (Mittelwert der Spanne, Basis wie im Rezept – Ei und Banane ohne Schale), sonst die Packungsgröße des Produkts am Vorratseintrag;
+   ml ↔ g nur über eine belegte Dichte. Gibt es für einen Eintrag keinen Weg, ist das Ergebnis nicht verrechenbar (→ „Menge prüfen“). */
+const einhNorm = e => { const s = String(e == null || e === '' ? 'g' : e).trim().toLowerCase(); return /^(stk|st\.?|stück|stueck)$/.test(s) ? 'stk' : s; };
+function stueckGewicht(zid, v) {
+  const eig = eigenesStueck(zid), sb = STUECK_BELEG[zid];
+  if (eig) return { g: eig.g, quelle: 'dein Stückgewicht', basis: sb && sb.basis, eigen: true };
+  if (sb) return { g: sb.mittel || (sb.min + sb.max) / 2, quelle: sb.quelle.split(':')[0], basis: sb.basis, spanne: sb.min !== sb.max };
+  const ref = v && (v.produkt || v.lebensmittel); const l = ref && ((D.lebensmittel || []).find(x => x.id === ref) || arr(K.produkte).find(x => x.id === ref));
+  const pk = l ? Number(String(l.packung == null ? '' : l.packung).replace(',', '.')) : 0; const pe = l && einhNorm(l.packung_einheit);
+  return pk > 0 && /^(g|ml)$/.test(pe) ? { g: pk, e: pe, quelle: 'Packungsgröße ' + [l.marke, l.name].filter(Boolean).join(' '), packung: true } : null;
+}
+function inEinheit(menge, von, nach, zid, v) {
+  const fakt = { kg: ['g', 1000], l: ['ml', 1000] }; von = einhNorm(von); nach = einhNorm(nach);
+  if (fakt[von]) { menge *= fakt[von][1]; von = fakt[von][0]; }
+  let teil = 1; if (fakt[nach]) { teil = fakt[nach][1]; nach = fakt[nach][0]; }
+  if (von === nach) return { menge: menge / teil };
+  const info = {}; const d = Number((Z[zid] || {}).dichte);
+  const gm = (m, a, b) => { if (a === b) return m; if (!(d > 0) || !/^(g|ml)$/.test(a) || !/^(g|ml)$/.test(b)) return null; info.dichte = d; return a === 'ml' ? m * d : m / d; };
+  if (von === 'stk' || nach === 'stk') { const s = stueckGewicht(zid, v); if (!s) return null; info.sg = s; const se = s.e || 'g';
+    if (von === 'stk') { info.stk = menge; const m = gm(menge * s.g, se, nach); return m == null ? null : Object.assign(info, { menge: m / teil }); }
+    const m = gm(menge, von, se); return m == null ? null : Object.assign(info, { menge: m / s.g }); }
+  const m = gm(menge, von, nach); return m == null ? null : Object.assign(info, { menge: m / teil });
+}
+// Vorrat einer Zutat in der Einheit `einheit`: { ok, menge, stk (Stück im Vorrat), sg (Stückgewicht), text („10 Stück ≈ 500 g“) }
+function vorratIn(zid, einheit) {
+  const v = vorratMenge(zid); if (!v.vorhanden || v.unbekannt) return { ok: false, v };
+  let menge = 0, stk = 0, sg = null, um = false; const orig = {};
+  for (const x of D.vorrat) {
+    if (x.zutat !== zid || x.menge == null || x.menge === '') continue; if (x.verbrauchsdatum && tageBis(x.verbrauchsdatum) < 0) continue;
+    const r = inEinheit(Number(x.menge), x.einheit, einheit, zid, x); if (!r) return { ok: false, v, ohneWeg: true };
+    menge += r.menge; const oe = einhNorm(x.einheit); orig[oe] = (orig[oe] || 0) + Number(x.menge);
+    if (r.stk != null) { stk += r.stk; sg = sg || r.sg; } if (oe !== einhNorm(einheit)) um = true; if (r.sg && !sg) sg = r.sg;
+  }
+  const eT = e => e === 'stk' ? 'Stück' : e;
+  const text = um ? `${Object.entries(orig).map(([e, m]) => zahlDE(m) + ' ' + eT(e)).join(' + ')} ≈ ${zahlDE(Math.round(menge * 10) / 10)} ${eT(einhNorm(einheit))}` : '';
+  const basis = sg ? `${sg.eigen ? 'dein Stückgewicht ' + zahlDE(sg.g) + ' g' + (sg.basis ? ' – Rezepte rechnen ' + sg.basis + ', bitte so gewogen' : '') : sg.packung ? sg.quelle : 'je Stück ca. ' + zahlDE(Math.round(sg.g)) + ' g' + (sg.basis ? ' ' + sg.basis : '') + ', ' + sg.quelle}` : '';
+  return { ok: true, menge, stk, sg, umgerechnet: um, text, basis, v };
+}
+// Bedarf gegen umgerechneten Vorrat: fehlt = Bedarf − Vorrat. Liegt der Vorrat in Stück vor und fehlt weniger als ein Viertel Stück
+// (geschätztes Stückgewicht; mit eigenem Stückgewicht ein Zehntel), gilt es als „knapp, reicht vermutlich“ statt als Kaufposten.
+function vorratVerrechnen(p, vi) {
+  p.fehlt = Math.max(0, p.menge - vi.menge); if (vi.umgerechnet) p.umrechnung = vi;
+  if (p.fehlt > 0 && vi.stk > 0 && vi.sg && einhNorm(p.einheit) !== 'stk') {
+    if (p.fehlt < (vi.sg.eigen ? 0.1 : 0.25) * vi.sg.g) { p.knapp = p.fehlt; p.fehlt = 0; }
+    else p.fehltStk = Math.ceil(p.fehlt / vi.sg.g - 1e-9); }
+  return p;
+}
 // Rezepte zur Resteverwertung: enthalten die Zutat, sind nicht schon ausgewählt; wenige Zutaten zuerst
 function resteRezepte(zid, n = 3) {
   const drin = new Set(D.auswahl.map(a => a.rezept));
@@ -1052,7 +1103,7 @@ function kaufHinweis(p, alle) {
   if (zid) { const andere = alle.filter(x => x !== p && x.zutat === zid && x.einheit !== p.einheit && !(ZITRUS[zid])); if (andere.length && alle.find(x => x.zutat === zid) === p) h.push(`auch als ${andere.map(x => x.menge ? fmtMenge(x.fehlt, x.einheit) + ' ' + esc(x.einheit || '') : esc(x.texte.join(', '))).join(' und ')} – ohne belegte Umrechnung nicht zusammengerechnet`); }
   // Eigenes Stückgewicht eintragen (Obst, Gemüse, Eier in g) – wird ab dann für die Spanne verwendet
   const stkFeld = zid && p.einheit === 'g' && f > 0 && stueckware(zid) && !ZITRUS[zid]
-    ? `<details class="stk-eigen"><summary>${eig ? `eigenes Stückgewicht: ${zahlDE(eig.g)} g – ändern` : 'eigenes Stückgewicht eintragen'}</summary><label class="feld"><span>1 Stück wiegt (g)</span><input type="number" inputmode="decimal" min="1" max="5000" data-stk-g="${esc(zid)}" value="${eig ? esc(eig.g) : ''}" style="width:6em"></label> <button type="button" class="klein" data-a="stk-speichern" data-v="${esc(zid)}">Speichern</button>${eig ? ` <button type="button" class="klein still" data-a="stk-weg" data-v="${esc(zid)}">entfernen</button>` : ''}<p class="leise klein">Einmal abwiegen genügt. Gilt nur auf diesem Gerät.</p></details>` : '';
+    ? `<details class="stk-eigen"><summary>${eig ? `eigenes Stückgewicht: ${zahlDE(eig.g)} g – ändern` : 'eigenes Stückgewicht eintragen'}</summary><label class="feld"><span>1 Stück wiegt (g)</span><input type="number" inputmode="decimal" min="1" max="5000" data-stk-g="${esc(zid)}" value="${eig ? esc(eig.g) : ''}" style="width:6em"></label> <button type="button" class="klein" data-a="stk-speichern" data-v="${esc(zid)}">Speichern</button>${eig ? ` <button type="button" class="klein still" data-a="stk-weg" data-v="${esc(zid)}">entfernen</button>` : ''}<p class="leise klein">Einmal abwiegen genügt${sb && sb.basis === 'ohne Schale' ? ' – ohne Schale wiegen, so rechnen die Rezepte' : ''}. Gilt nur auf diesem Gerät.</p></details>` : '';
   return h.length || stkFeld ? `<br><span class="kaufhinweis klein">${h.map(x => `<span>${x}</span>`).join('')}${stkFeld}</span>` : '';
 }
 /* 2.38: Warengruppen zuklappbar mit Anzahl. Ganz abgehakte Gruppen klappen von selbst zu (außer man öffnet sie wieder); Zustand gilt für die Sitzung. */
@@ -1083,7 +1134,7 @@ function vEinkauf() {
   const optional = posten.filter(p => p.bedarf === 'optional' && !(p.vorrat && p.vorrat.vorhanden && !p.pruefen && p.fehlt <= 0));
   const da = posten.filter(p => p.vorrat && p.vorrat.vorhanden && !p.pruefen && p.fehlt <= 0);
   const zeile = p => { const k = D.einkauf.abgehakt[p.key]; const menge = p.menge ? `${fmtMenge(p.fehlt, p.einheit)} ${esc(p.einheit)}` : ''; const txt = p.texte.length ? esc(p.texte.join(' + ')) : '';
-    return `<li class="${k ? 'erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><span>${esc(p.name)}<br><span class="leise klein">${esc(p.rezepte.join(', '))}${p.pruefen ? ' · im Vorrat, Menge prüfen' : ''}${p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? ` · ${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon da` : ''}</span>${packungsText(p)}${kaufHinweis(p, posten)}</span><span class="ekmenge">${menge}${menge && txt ? ' + ' : ''}${txt}</span></li>`; };
+    return `<li class="${k ? 'erledigt' : ''}"><input type="checkbox" data-a="abhaken" data-v="${esc(p.key)}" ${k ? 'checked' : ''} aria-label="${esc(p.name)} abhaken"><span>${esc(p.name)}<br><span class="leise klein">${esc(p.rezepte.join(', '))}${p.pruefen ? ' · im Vorrat, Menge prüfen' : ''}${p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? ` · ${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon da` : ''}${typeof ekVorratText === 'function' && ekVorratText(p) ? '<br>' + ekVorratText(p) : ''}</span>${packungsText(p)}${kaufHinweis(p, posten)}</span><span class="ekmenge">${menge}${menge && txt ? ' + ' : ''}${txt}</span></li>`; };
   const gruppiert = (liste, pre) => ekGruppenHtml(liste, zeile, pre);
   const abgehakt = kaufen.concat(optional).filter(p => D.einkauf.abgehakt[p.key]).length;
   return `<h1>Einkauf</h1>${typeof nachkaufenHtml === 'function' ? nachkaufenHtml() : ''}${ausPlan}<h2>Aus deinen Gerichten</h2><p class="leise">Aus ${D.auswahl.length} Gericht(en), inklusive Vorkoch-Portionen. Vorrat ist abgezogen, wo Einheit und Menge bekannt sind.</p>${einkaufKostenHtml(kaufen.concat(optional))}
@@ -1304,7 +1355,7 @@ const DATEN_BEREICHE = [
   ['einstellungen', 'Profil und Einstellungen', ['einstellungen'], true],
   ['ernaehrung', 'Ernährung: Tagebuch, Tage, eigene Lebensmittel, Mahlzeiten', ['tagebuch', 'tage', 'mahlzeiten', 'lebensmittel', 'standardprodukte'], true],
   ['kochen', 'Kochen: Kochbuch, Varianten, Kochprotokolle, Anpassungen', ['kochbuch', 'varianten', 'kochprotokolle', 'anpassungen', 'fortschritt', 'date'], true],
-  ['einkauf', 'Einkauf, Vorrat, Wochenplan, Reste', ['vorrat', 'auswahl', 'planung', 'einkauf', 'einkaeufe', 'restportionen', 'wochenplan', 'stueckgewichte'], true],
+  ['einkauf', 'Einkauf, Vorrat, Wochenplan, Reste', ['vorrat', 'auswahl', 'planung', 'einkauf', 'einkaeufe', 'restportionen', 'wochenplan', 'stueckgewichte', 'korrekturen'], true],
   ['preise', 'Preise', ['preise', 'preise_einst'], true],
   ['training', 'Training: Pläne, Einheiten, Körpergewicht', ['training'], true],
   ['mobility', 'Mobility', ['mobility'], true],
@@ -1379,6 +1430,12 @@ function importiere(obj) {
     const ekNeu = arr(obj.einkaeufe).filter(x => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(String(x.datum)) && Array.isArray(x.posten) && !arr(D.einkaeufe).some(y => y.id === x.id));
     const vorratNeu = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id || y.zutat === x.zutat));
     const vorratDa = arr(obj.vorrat).filter(x => x && x.id && x.zutat && !arr(D.vorrat).some(y => y.id === x.id) && arr(D.vorrat).some(y => y.zutat === x.zutat));
+    // 2.48.3 (C3): kleine Korrekturen an einem schon importierten Einkauf (Posten-Felder setzen) bzw. Vorrat um eine Menge erhöhen –
+    // jede Korrektur-id genau einmal (in D.korrekturen vermerkt), Doppelscan → „nichts Neues“. Bon und andere Posten bleiben unberührt.
+    const korPosten = (ek, k) => ek && k.posten ? arr(ek.posten).find(p => (k.posten.ref && p.ref === k.posten.ref) || (k.posten.name && p.name === k.posten.name)) || (k.posten.zutat ? arr(ek.posten).find(p => p.zutat === k.posten.zutat) : null) : null;
+    const korNeu = arr(obj.korrekturen).filter(k => k && k.id && !arr(D.korrekturen).some(x => x.id === k.id));
+    const korOk = korNeu.filter(k => k.art === 'einkauf_posten' ? !!korPosten(arr(D.einkaeufe).find(x => x.id === k.einkauf), k) && k.setzen && typeof k.setzen === 'object' : k.art === 'vorrat_plus' ? !!k.zutat && Number(k.plus) > 0 : false);
+    const korWartet = korNeu.filter(k => !korOk.includes(k));
     // 2.48 (Teil 0.3): Vorlieben – immer im Haus, seltener (bis Datum), gerne gekauft, nur als Topping, Snack-Portionen, Gerät ergänzen (nie ganze Liste ersetzen)
     const E0 = D.einstellungen; const zn = k => (typeof Z !== 'undefined' && Z[k]) ? Z[k].name : k;
     const gerDazu = arr(e.geraete_dazu).filter(g => typeof g === 'string' && !arr(E0.geraete).includes(g));
@@ -1407,6 +1464,8 @@ function importiere(obj) {
       toppingNeu.length ? `nur als Topping: ${toppingNeu.map(([k, v]) => `${zn(k)} (ca. ${v} g)`).join(', ')}` : '',
       snackNeu ? `Snacks zum Teilen: standardmäßig ${snackNeu} Portionen` : '',
       ekNeu.length ? `${ekNeu.length} ${ekNeu.length === 1 ? 'Einkauf' : 'Einkäufe'} im Verlauf (${tageText(ekNeu)})` : '',
+      korOk.length ? `Korrektur: ${korOk.map(k => k.text || (k.art === 'vorrat_plus' ? `Vorrat ${zn(k.zutat)} +${zahlDE(Number(k.plus))} ${k.einheit || 'g'}` : `Einkauf: ${(korPosten(arr(D.einkaeufe).find(x => x.id === k.einkauf), k) || {}).name || 'Posten'} angepasst`)).join('; ')}` : '',
+      korWartet.length ? `ACHTUNG: ${korWartet.length} ${korWartet.length === 1 ? 'Korrektur wartet' : 'Korrekturen warten'} auf den zugehörigen Einkauf – erst das Einkaufspaket scannen, dann diesen Code noch einmal` : '',
       lbNeu.length ? `Lieblingsliste: ${lbNeu.length} ${lbNeu.length === 1 ? 'Sache' : 'Sachen'} (${lbNeu.slice(0, 8).map(x => x.name).join(', ')}${lbNeu.length > 8 ? ' …' : ''})` : '',
       nicoNeu.length ? `Nico-Modus: ${nicoNeu.map(([k, v]) => ({ an: v ? 'einschalten' : 'aus', keine_kalten: v ? 'keine kalten Gerichte' : 'kalte Gerichte erlaubt', spass: v ? 'Spaß-Elemente an' : 'Spaß-Elemente aus' }[k] || k)).join(', ')}` : '',
       oelNeu ? `Bevorzugtes Öl: ${(Z[oelNeu] || {}).name || oelNeu}` : '',
@@ -1421,7 +1480,7 @@ function importiere(obj) {
     // 2.48.2: „x Produkte unbekannt“ ist ebenfalls nur ein Hinweis
     const istHinweis = s => (vorratDa.length && /Vorratsposten schon vorhanden/.test(s)) || / unbekannt \(ohne Werte/.test(s);
     const nurHinweis = teile.length > 0 && teile.every(istHinweis);
-    return { nichtsNeu: (!teile.length || nurHinweis) && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} ${planNeu.length || vorratNeu.length ? 'Vorhandene Tagebuch- und Vorratseinträge' : 'Vorrat, Tagebuch'}, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
+    return { nichtsNeu: (!teile.length || nurHinweis) && !personNeu && !(pe && pe.ziel && pe.ziel !== 'keins' && ziel0), text: `Profil-Import: ${teile.join(', ') || (personNeu ? 'Profilangaben' : 'nichts Neues – alles schon übernommen')}.${personNeu ? personText : ''}${personNeu && pe.protein_gkg ? ` Protein: ${String(pe.protein_gkg).replace('.', ',')} g/kg${pe.protein_bezug === 'aktuell' ? ' (aktuelles Körpergewicht)' : ''} – unter „Ziele“ erscheint dann eine Vorschau zum Übernehmen.` : ''} ${korOk.length ? 'Alle anderen Einkaufs-, Vorrats- und Tagebucheinträge' : planNeu.length || vorratNeu.length ? 'Vorhandene Tagebuch- und Vorratseinträge' : 'Vorrat, Tagebuch'}, Trainings, selbst festgelegte und bereits übernommene Ziele bleiben unverändert.`, anwenden: d => { if (e.ausschluesse) d.einstellungen.ausschluesse = e.ausschluesse; if (e.geraete) d.einstellungen.geraete = e.geraete; if (e.geraete_hinweise) d.einstellungen.geraete_hinweise = Object.assign({}, d.einstellungen.geraete_hinweise || {}, e.geraete_hinweise);
       if (rgh) d.einstellungen.rezept_geraetehinweise = Object.assign({}, d.einstellungen.rezept_geraetehinweise || {}, rgh);
       // Vorlagen und eigene Lebensmittel nur ergänzen, nie überschreiben (eigene Änderungen bleiben)
       mzNeu.forEach(m => { d.mahlzeiten = d.mahlzeiten || []; if (!d.mahlzeiten.some(x => x.id === m.id)) d.mahlzeiten.push(JSON.parse(JSON.stringify(m))); });
@@ -1444,6 +1503,13 @@ function importiere(obj) {
         const vorher = d.tagebuch.length; vorlageEinplanen(d, m, x.datum, x.mahlzeit || null, Number(x.f) || 1); d.tagebuch.slice(vorher).forEach(e => { e.plan_id = x.id; e.quelle_plan = 'import'; }); });
       vorratNeu.forEach(x => { d.vorrat = d.vorrat || []; if (d.vorrat.some(y => y.id === x.id || y.zutat === x.zutat)) return; const n = JSON.parse(JSON.stringify(x)); if (!n.lagerort) n.lagerort = lagerortFuer(n.zutat); if (!n.einheit) n.einheit = 'g'; n.erfasst = n.erfasst || heute(); d.vorrat.push(n); });
       ekNeu.forEach(x => { d.einkaeufe = arr(d.einkaeufe); if (!d.einkaeufe.some(y => y.id === x.id)) d.einkaeufe.push(JSON.parse(JSON.stringify(x))); });
+      korOk.forEach(k => { d.korrekturen = arr(d.korrekturen); if (d.korrekturen.some(x => x.id === k.id)) return;
+        if (k.art === 'einkauf_posten') { const p = korPosten(arr(d.einkaeufe).find(x => x.id === k.einkauf), k); if (!p) return; Object.entries(k.setzen).forEach(([f, w]) => { if (w === null) delete p[f]; else p[f] = JSON.parse(JSON.stringify(w)); }); }
+        else { const ve = einhNorm(k.einheit || 'g'); d.vorrat = arr(d.vorrat);
+          const v = d.vorrat.find(x => x.zutat === k.zutat && x.menge != null && x.menge !== '' && einhNorm(x.einheit) === ve && !(x.verbrauchsdatum && tageBis(x.verbrauchsdatum) < 0));
+          if (v) v.menge = Math.round((Number(v.menge) + Number(k.plus)) * 10) / 10;
+          else d.vorrat.push({ id: 'vor-' + k.id, zutat: k.zutat, menge: Number(k.plus), einheit: k.einheit || 'g', lagerort: lagerortFuer(k.zutat), mhd: null, verbrauchsdatum: null, prioritaet: 'normal', geoeffnet: false, erfasst: heute(), quelle: 'korrektur' }); }
+        d.korrekturen.push({ id: k.id, datum: heute() }); });
       const E = d.einstellungen;
       if (gerDazu.length) E.geraete = [...new Set([...arr(E.geraete), ...gerDazu])];
       if (immerNeu.length) E.immer_da = [...new Set([...arr(E.immer_da), ...immerNeu])];

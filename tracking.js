@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051405 */
+/* Fitomat-Build 202612051447 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -198,6 +198,30 @@ function einkaufKostenHtml(liste) {
    Vorrat wird abgezogen, wo Zutat und Einheit passen. Preise: eigenes Produkt (Packung + Preis) vor Preisbestand; unbekannte Preise zählen nie als 0. */
 let ekPlanTage = 7;
 const PREIS_ALT_TAGE = 60;
+/* 2.48.3 (C2): Ersatz aus dem Vorrat – feste kleine Tabelle, keine freien Annahmen.
+   Milch wird durch Proteinmilch, fettarme oder laktosefreie Milch gedeckt; Pflanzendrinks nur, wenn das Rezept vegan ist oder sie dort
+   ausdrücklich als Ersatz stehen. Nur kleine Mengen (bis 150 ml je Rezept) in Teigen, Shakes, Bowls u. Ä. – wo die Milch den Geschmack
+   trägt (Sauce, Milchreis, Pudding, Béchamel, Püree …), wird der Ersatz nur vorgeschlagen und die Milch bleibt auf der Liste. */
+const VORRAT_ERSATZ = { 'zut-milch': { durch: ['zut-proteinmilch', 'zut-fettarme-milch', 'zut-laktosefreie-milch-1-5-fett', 'zut-laktosefreie-milch-3-5-fett'],
+  pflanze: ['zut-haferdrink', 'zut-haferdrink-angereichert', 'zut-sojadrink', 'zut-sojadrink-angereichert'], pflanzeErlaubt: /hafer|soja|pflanzen/i, max: 150,
+  geschmack: /milchreis|sütlaç|béchamel|bechamel|grieß|pudding|panna cotta|brûlée|muhallebi|mishti|gratin|püree|purée|polenta|hünkar|porridge|kakao/i } };
+function vorratErsatz(liste) {
+  const genutzt = {};
+  liste.forEach(p => { const t = VORRAT_ERSATZ[p.zutat]; if (!t || !(p.fehlt > 0) || p.pruefen || !p.anteile) return;
+    const geschmack = a => a.komponente === 'sauce' || t.geschmack.test(a.titel) || !(a.menge <= t.max);
+    const vorschlag = p.anteile.some(geschmack);
+    for (const zid of [...t.durch, ...t.pflanze]) { if (!(p.fehlt > 0)) break;
+      const pflanze = t.pflanze.includes(zid);
+      let erlaubt = p.anteile.filter(a => !geschmack(a) && (!pflanze || a.vegan || t.pflanzeErlaubt.test(a.ersatz))).reduce((s, a) => s + a.menge, 0)
+        - (p.ersatz || []).reduce((s, x) => s + x.menge, 0);
+      const vi = vorratIn(zid, p.einheit); if (!vi.ok) continue;
+      let eigen = 0; for (const x of liste) { if (x.zutat !== zid || x === p) continue; const r = inEinheit(x.menge - x.fehlt, x.einheit, p.einheit, zid); if (!r) { eigen = Infinity; break; } eigen += r.menge; }
+      const deck = Math.min(p.fehlt, erlaubt, vi.menge - eigen - (genutzt[zid] || 0)); if (!(deck > 0)) continue;
+      p.fehlt = Math.max(0, p.fehlt - deck); genutzt[zid] = (genutzt[zid] || 0) + deck;
+      (p.ersatz = p.ersatz || []).push({ zutat: zid, name: (Z[zid] || {}).name || zid, menge: deck }); }
+    if (p.fehlt > 0 && vorschlag && !p.ersatzVorschlag) { const zid = t.durch.find(z => { const vi = vorratIn(z, p.einheit); return vi.ok && vi.menge - (genutzt[z] || 0) > 0; }); if (zid) p.ersatzVorschlag = (Z[zid] || {}).name || zid; }
+  });
+}
 function planEinkauf(n = ekPlanTage) {
   const h = heute(); const tage = new Set([...Array(n)].map((_, i) => plusTage(h, i)));
   const posten = {}; const tageMitPlan = new Set(); let protein = 0, kcal = 0, eintraege = 0, ohneBezug = 0;
@@ -207,7 +231,8 @@ function planEinkauf(n = ekPlanTage) {
     eintraege++; tageMitPlan.add(e.datum); if (e.naehr) { protein += Number(e.naehr.protein) || 0; kcal += Number(e.naehr.kcal) || 0; }
     const wo = kurztitel(e.titel || ''); const g = Number(e.gramm) || 0; const einh = e.einheit === 'ml' ? 'ml' : 'g';
     if (e.rezept && R[e.rezept] && !e.restportion) { const r = R[e.rezept]; const f = faktor(r, Number(e.portionen) || 1);
-      r.zutaten.forEach(z => { if (!z.zutat || z.menge == null || z.bedarf === 'optional') return; const p = zutatPosten(z.zutat, z.einheit, z.menge * f, kurztitel(r.titel)); if (z.bedarf === 'grundvorrat') p.grundvorrat = true; else p.notwendigFest = true; }); return; }
+      r.zutaten.forEach(z => { if (!z.zutat || z.menge == null || z.bedarf === 'optional') return; const p = zutatPosten(z.zutat, z.einheit, z.menge * f, kurztitel(r.titel)); if (z.bedarf === 'grundvorrat') p.grundvorrat = true; else p.notwendigFest = true;
+        (p.anteile = p.anteile || []).push({ rezept: e.rezept, titel: r.titel, menge: z.menge * f, komponente: z.komponente || '', ersatz: z.ersatz || '', text: z.text || '', vegan: arr((r.meta || {}).kategorien).includes('vegan') }); }); return; }
     if (e.zutat && g) { zutatPosten(e.zutat, einh, g, wo).notwendigFest = true; return; }
     if (e.lebensmittel && g) { const l = (D.lebensmittel || []).find(x => x.id === e.lebensmittel); const lz = lmZutatFuer(l || { id: e.lebensmittel, name: e.titel });
       if (lz) { const p = zutatPosten(lz, einh, g, wo); p.notwendigFest = true; if (!p.lebensmittel) p.lebensmittel = l ? l.id : e.lebensmittel; } // 2.48.2 (B1): unbekanntes Lebensmittel darf nicht abstürzen
@@ -218,12 +243,17 @@ function planEinkauf(n = ekPlanTage) {
   const liste = Object.values(posten).map(p => {
     if (p.grundvorrat && !p.notwendigFest) p.bedarf = 'grundvorrat';
     p.fehlt = p.menge;
-    if (p.zutat) { const v = vorratMenge(p.zutat); p.vorrat = v;
-      if (v.vorhanden && !v.unbekannt && vorratEinheit(p.zutat) === p.einheit) p.fehlt = Math.max(0, p.menge - v.menge); else if (v.vorhanden && v.reicht) p.fehlt = 0; else if (v.vorhanden) p.pruefen = true; }
+    // 2.48.3 (C1): Vorrat in die Planeinheit umrechnen (Stück ↔ g über Stückgewicht, ml ↔ g über Dichte) – „prüfen“ nur ohne Umrechnungsweg
+    if (p.zutat) { const v = vorratMenge(p.zutat); p.vorrat = v; const vi = v.vorhanden && !v.unbekannt ? vorratIn(p.zutat, p.einheit) : null;
+      if (vi && vi.ok) vorratVerrechnen(p, vi); else if (v.vorhanden && v.reicht) p.fehlt = 0; else if (v.vorhanden) p.pruefen = true; }
+    return p;
+  });
+  vorratErsatz(liste);
+  liste.forEach(p => {
     p.preis = planPreis(p);
     if (p.preis) { const pr = p.preis; p.packungen = p.fehlt > 0 ? Math.ceil(p.fehlt / pr.packung - 1e-9) : 0; p.kosten = p.packungen * pr.preis; p.verbraucht = p.menge / pr.packung * pr.preis; p.rest = p.packungen * pr.packung - p.fehlt; }
-    return p;
-  }).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  });
+  liste.sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const mit = liste.filter(p => p.preis), ohne = liste.filter(p => !p.preis);
   const zahlen = mit.filter(p => p.fehlt > 0).reduce((s, p) => s + p.kosten, 0), verbraucht = mit.reduce((s, p) => s + p.verbraucht, 0);
   return { n, liste, mit, ohne, zahlen, verbraucht, tage: tageMitPlan.size, protein, kcal, eintraege, ohneBezug, alt: mit.filter(p => p.preis.alt).length };
@@ -247,7 +277,7 @@ function planPreis(p, nurHaendler) {
   if (p.zutat) { (D.lebensmittel || []).filter(l => l.zutat === p.zutat && l.id !== p.lebensmittel).forEach(l => k.push(ausLm(l)));
     if (typeof preiseFuer === 'function') preiseFuer(p.zutat, p.einheit).forEach(q => k.push(ausP(q)));
     // Stückpreis (z. B. Eier 10er) für Mengen in Gramm: eigenes Stückgewicht vor belegtem Mittelwert
-    if (p.einheit === 'g' && typeof preise === 'function') { const eig = typeof eigenesStueck === 'function' ? eigenesStueck(p.zutat) : null; const sb = typeof STUECK_BELEG !== 'undefined' ? STUECK_BELEG[p.zutat] : null; const sg = eig ? eig.g : sb ? (sb.min + sb.max) / 2 : null;
+    if (p.einheit === 'g' && typeof preise === 'function') { const eig = typeof eigenesStueck === 'function' ? eigenesStueck(p.zutat) : null; const sb = typeof STUECK_BELEG !== 'undefined' ? STUECK_BELEG[p.zutat] : null; const sg = eig ? eig.g : sb ? sb.mittel || (sb.min + sb.max) / 2 : null;
       if (sg) preise().filter(q => q.zutat === p.zutat && q.einheit === 'stk' && preisGueltig(q).ok && preisAktuell(q) && Number(q.preis) > 0 && Number(q.packung) > 0).forEach(q => k.push(ausP(Object.assign({}, q, { packung: q.packung * sg }), `${zahlDE(q.packung)} Stück × ca. ${zahlDE(sg)} g ${eig ? '(dein Stückgewicht)' : '(Mittelwert ohne Schale, ' + sb.quelle.split(':')[0] + ')'}`))); } }
   // 2.41 (D1/D2): Mit Menge zählt der Gesamtpreis der nötigen Packungen (kleinste ausreichende Packung), sonst der Preis je Einheit.
   // Geplantes Produkt mit eigenem Preis bleibt gesetzt; ist eine andere Packung derselben Zutat günstiger, wird das als Tausch angeboten.
@@ -263,6 +293,16 @@ function planPreis(p, nurHaendler) {
   x.tage = x.datum ? Math.max(0, -tageBis(x.datum)) : null; x.alt = x.tage == null || x.tage > PREIS_ALT_TAGE; return x;
 }
 const eur = x => x.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+// 2.48.3 (C1/C2): kleine Zeile zur Umrechnung bzw. zum Ersatz aus dem Vorrat
+function ekVorratText(p) {
+  const u = p.umrechnung; const t = [];
+  if (u && u.text) t.push(`Vorrat: ${esc(u.text)}${u.basis ? ` <span class="leise">(${esc(u.basis)})</span>` : ''}`);
+  if (p.knapp) t.push(`knapp – rechnerisch fehlen ca. ${fmtMenge(p.knapp, p.einheit)} ${esc(p.einheit)}, das liegt im Rahmen des geschätzten Stückgewichts; reicht vermutlich (einmal abwiegen, dann rechnet die Liste genau)`);
+  if (p.fehltStk && p.fehlt > 0) t.push(`fehlt noch ca. ${p.fehltStk} Stück (${fmtMenge(p.fehlt, p.einheit)} ${esc(p.einheit)})`);
+  if (p.ersatz) t.push(`${esc(p.name)} – gedeckt durch ${esc(p.ersatz.map(x => x.name + (p.ersatz.length > 1 || p.fehlt > 0 ? ' ' + fmtMenge(x.menge, p.einheit) + ' ' + p.einheit : '')).join(' und '))} (Vorrat)`);
+  if (p.ersatzVorschlag && p.fehlt > 0) t.push(`Vorschlag: ${esc(p.ersatzVorschlag)} aus dem Vorrat – hier gibt die Milch den Geschmack oder es ist eine größere Menge, deshalb bleibt sie auf der Liste`);
+  return t.join('<br>');
+}
 // Packungsgröße kurz: 2000 g → 2 kg, 1000 ml → 1 l, 500 g → 500 g
 const kurzMenge = (m, e) => (e === 'g' || e === 'ml') && m >= 1000 ? zahlDE(m / 1000, 2) + (e === 'g' ? ' kg' : ' l') : e === 'stk' ? zahlDE(m) + ' Stück' : zahlDE(m) + ' ' + e;
 function planEinkaufHtml() {
@@ -274,9 +314,10 @@ function planEinkaufHtml() {
   // 2.39: eine Zeile je Artikel – „☐ Name Menge · Packung · Preis“; Details (Rest, Datum, Händler, Quelle) erst beim Antippen
   const zeile = p => { const k = D.einkauf.abgehakt[p.key]; const pr = p.preis;
     const packName = pr && pr.name && !pr.name.toLowerCase().startsWith(String(p.name).toLowerCase()) && !String(p.name).toLowerCase().includes(pr.name.toLowerCase()) ? pr.name : '';
-    const kurz = [p.pruefen ? 'Menge prüfen' : '', pr && p.packungen > 0 ? `${p.packungen} × ${/^[\d.,]+ Stück/.test(pr.umgerechnet || '') ? pr.umgerechnet.match(/^[\d.,]+ Stück/)[0] : kurzMenge(pr.packung, p.einheit)}` : '', pr && p.packungen > 0 ? eur(p.kosten) : pr ? 'im Vorrat' : 'kein Preis'].filter(Boolean).join(' · ');
+    const kurz = [p.pruefen ? 'Menge prüfen' : '', p.fehltStk && p.fehlt > 0 ? `noch ca. ${p.fehltStk} Stück` : '', pr && p.packungen > 0 ? `${p.packungen} × ${/^[\d.,]+ Stück/.test(pr.umgerechnet || '') ? pr.umgerechnet.match(/^[\d.,]+ Stück/)[0] : kurzMenge(pr.packung, p.einheit)}` : '', pr && p.packungen > 0 ? eur(p.kosten) : pr ? 'im Vorrat' : 'kein Preis'].filter(Boolean).join(' · ');
     const det = [packName ? esc(packName) : '', (() => { const r = p.rezepte.filter(x => x.toLowerCase() !== String(p.name).toLowerCase()); return r.length ? 'für ' + esc(r.slice(0, 4).join(', ')) + (r.length > 4 ? ' …' : '') : ''; })(),
-      p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen ? `${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon im Vorrat` : '', p.pruefen ? 'im Vorrat, Menge unbekannt – zu Hause prüfen' : '',
+      p.vorrat && p.vorrat.vorhanden && p.fehlt < p.menge && !p.pruefen && !p.ersatz ? `${fmtMenge(p.menge - p.fehlt, p.einheit)} ${esc(p.einheit)} schon im Vorrat` : '', ekVorratText(p),
+      p.pruefen ? (p.vorrat && p.vorrat.unbekannt ? 'im Vorrat, Menge unbekannt – zu Hause prüfen' : 'im Vorrat, aber ohne Umrechnung in ' + esc(p.einheit) + ' (kein Stückgewicht und keine Dichte hinterlegt) – zu Hause prüfen') : '',
       pr && p.rest > 0.5 ? `Rest ca. ${fmtMenge(p.rest, p.einheit)} ${esc(p.einheit)} für den Vorrat` : '', pr && !p.packungen ? `verbraucht ca. ${eur(p.verbraucht)}` : '',
       pr && pr.tausch ? `<button class="klein" data-a="ek-tausch" data-v="${esc(p.key)}">Tauschen: ${esc(pr.tausch.name)}${pr.tausch.haendler ? ' (' + esc(pr.tausch.haendler) + ')' : ''} – spart ${eur(pr.tausch.spart)}</button>` : '',
       pr && pr.getauscht ? `getauscht statt ${esc(pr.getauscht.von)}${pr.getauscht.spart > 0 ? ' – spart ' + eur(pr.getauscht.spart) : ''} <button class="klein still" data-a="ek-tausch-weg" data-v="${esc(p.key)}">zurück</button>` : '',
@@ -299,7 +340,7 @@ function planEinkaufHtml() {
     ${ekSparenHtml(e, kaufen)}
     ${kaufen.length ? gruppiert(kaufen) : '<p class="leise">Alles für den Plan ist im Vorrat.</p>'}
     ${grund.length ? `<details><summary>Grundzutaten aus Rezepten (${grund.length}) – meist vorhanden</summary><ul>${grund.map(zeile).join('')}</ul></details>` : ''}
-    ${da.length ? `<details><summary>Schon im Vorrat (${da.length})</summary><ul class="klein">${da.map(p => `<li>${esc(p.name)} · ${fmtMenge(p.menge, p.einheit)} ${esc(p.einheit)}</li>`).join('')}</ul></details>` : ''}
+    ${da.length ? `<details><summary>Schon im Vorrat (${da.length})</summary><ul class="klein">${da.map(p => `<li>${esc(p.name)}${p.ersatz ? ' – gedeckt durch ' + esc(p.ersatz.map(x => x.name).join(' und ')) + ' (Vorrat)' : ''} · ${fmtMenge(p.menge, p.einheit)} ${esc(p.einheit)}${ekVorratText(p) ? `<br><span class="leise">${ekVorratText(p)}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
     ${ekPreisAbfrage && abgehakt ? ekPreisAbfrageHtml(offen.filter(p => D.einkauf.abgehakt[p.key])) : `<div class="knopfreihe"><button class="haupt" data-a="ek-plan-gekauft" ${abgehakt ? '' : 'disabled'}>Gekauft (${abgehakt}) → in den Vorrat</button><button data-a="ek-plan-kopieren">Liste kopieren</button></div>`}</section>`;
 }
 /* 2.41 (D2–D4): Sparen – Tausch-Vorschläge (je Posten antippbar), Budget mit den größten Kostentreibern,
@@ -339,7 +380,7 @@ function ekModusHtml() {
   const summe = drin.reduce((s, p) => s + wert(p), 0) + extra.reduce((s, x) => s + (Number(x.preis) || 0), 0);
   const ohne = drin.some(p => !p.preis) || extra.some(x => !(Number(x.preis) > 0));
   const nameKurz = p => String(p.name).replace(/,?\s+\d[\d.,]*\s?(g|kg|ml|l)\b(,\s*\d+\s*Stück)?(,\s*tiefgekühlt)?(?=\s*\(|$)/i, '');
-  const info = p => { const pr = p.preis; return [p.pruefen ? 'Menge prüfen' : '', pr && p.packungen > 0 ? `${p.packungen} × ${/^[\d.,]+ Stück/.test(pr.umgerechnet || '') ? pr.umgerechnet.match(/^[\d.,]+ Stück/)[0] : kurzMenge(pr.packung, p.einheit)}` : `${fmtMenge(p.fehlt, p.einheit)} ${p.einheit}`, pr && p.packungen > 0 ? eur(p.kosten) : 'kein Preis'].filter(Boolean).join(' · '); };
+  const info = p => { const pr = p.preis; return [p.pruefen ? 'Menge prüfen' : '', p.fehltStk && p.fehlt > 0 ? `noch ca. ${p.fehltStk} Stück` : '', pr && p.packungen > 0 ? `${p.packungen} × ${/^[\d.,]+ Stück/.test(pr.umgerechnet || '') ? pr.umgerechnet.match(/^[\d.,]+ Stück/)[0] : kurzMenge(pr.packung, p.einheit)}` : `${fmtMenge(p.fehlt, p.einheit)} ${p.einheit}`, pr && p.packungen > 0 ? eur(p.kosten) : 'kein Preis'].filter(Boolean).join(' · '); };
   const zeile = (p, imWagen) => { const fehlt = !imWagen && nd[p.key]; const ers = fehlt && p.zutat ? ekmErsatz(p.zutat) : [];
     return `<li class="ekm-zeile${imWagen ? ' drin' : ''}${fehlt ? ' fehlt' : ''}"><button type="button" class="ekm-tipp" data-a="ekm-tipp" data-v="${esc(p.key)}" aria-pressed="${!!imWagen}"><span class="ekm-haken" aria-hidden="true">${imWagen ? '✓' : ''}</span><span class="ekm-text"><span class="ekm-n">${esc(nameKurz(p))}</span><span class="ekm-i">${esc(info(p))}</span>${fehlt ? `<span class="ekm-i ekm-nd">nicht da${ers.length ? ' – Vorschlag: ' + esc(ers.join(' oder ')) : ''}</span>` : ''}</span></button>${imWagen ? '' : `<button type="button" class="ekm-mehr still" data-a="ekm-nichtda" data-v="${esc(p.key)}" aria-label="${esc(nameKurz(p))}: ${fehlt ? 'doch da' : 'nicht da'}">${fehlt ? 'doch da' : 'nicht da'}</button>`}</li>`; };
   // 2.46 (A4b): spontane Posten mit optionaler Menge und optionalem Preis direkt am Posten – nie Pflicht
