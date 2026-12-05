@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612051350 */
+/* Fitomat-Build 202612051405 */
 /* Fitomat 2.43 – Trainings-Coach (lokal, regelbasiert, ohne KI):
    – Wochenvolumen je Muskel (bestätigt + noch geplant), Karte „Diese Woche je Muskel“
    – „Noch Zeit?“: Zusatzübung für die größte Lücke, mit Ausschlüssen und kurzer Begründung
