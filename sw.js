@@ -4,9 +4,9 @@
    - Die App startet immer aus dem Offline-Speicher dieser Version (schnell, offline, alle Dateien passen zusammen).
    - Eine neue Version wird im Hintergrund vollständig geladen und wartet dann. Aktiv wird sie erst,
      wenn die Seite „aktivieren“ schickt (Knopf „Jetzt aktualisieren“) oder wenn die App ganz geschlossen war. */
-const VERSION = '202612050930';
+const VERSION = '202612051026';
 const CACHE = 'kochschule-' + VERSION;
-const DATEIEN = ['./', 'index.html', 'app.css', 'ernaehrung.js', 'rezepte.js', 'tracking.js', 'training.js', 'coach.js', 'mentality.js', 'nico.js', 'begleiter.js', 'app.js', 'data/katalog.js', 'data/katalog-rezepte.js', 'data/katalog-rezepte-2.js', 'data/katalog-zutaten.js', 'data/baukasten.js', 'data/naehrstoff-wissen.js', 'data/auswaerts.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.svg'];
+const DATEIEN = ['./', 'index.html', 'app.css', 'ernaehrung.js', 'rezepte.js', 'tracking.js', 'training.js', 'coach.js', 'mentality.js', 'nico.js', 'begleiter.js', 'block.js', 'app.js', 'data/katalog.js', 'data/katalog-rezepte.js', 'data/katalog-rezepte-2.js', 'data/katalog-zutaten.js', 'data/baukasten.js', 'data/naehrstoff-wissen.js', 'data/auswaerts.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.svg'];
 // Rezeptfotos (vom Build eingetragen, nur mit Lizenznachweis). Sie werden NICHT alle vorab gespeichert, sondern beim Ansehen
 // bzw. für ausgewählte Rezepte in einem eigenen Bild-Speicher, der Updates überdauert.
 const BILD_CACHE = 'fitomat-bilder'; const BILD_MAX = 120;
@@ -25,7 +25,7 @@ self.addEventListener('install', e => {
     // und es wird später erneut versucht (z. B. solange eine Veröffentlichung noch in mehreren Schritten hochgeladen wird)
     const pruefe = async (d, kennung) => { const t = await (await c.match(d)).text(); if (!t.includes(kennung)) { await caches.delete(CACHE); throw new Error(d + ' gehört nicht zu Version ' + VERSION); } };
     await pruefe('app.js', "APP_BUILD = '" + VERSION + "'");
-    for (const m of ['ernaehrung.js', 'rezepte.js', 'tracking.js', 'training.js', 'coach.js', 'mentality.js', 'nico.js', 'begleiter.js']) await pruefe(m, '/* Fitomat-Build ' + VERSION + ' */');
+    for (const m of ['ernaehrung.js', 'rezepte.js', 'tracking.js', 'training.js', 'coach.js', 'mentality.js', 'nico.js', 'begleiter.js', 'block.js']) await pruefe(m, '/* Fitomat-Build ' + VERSION + ' */');
     await pruefe('data/katalog.js', '"version":"' + VERSION + '"');
     for (const k of ['data/katalog-rezepte.js', 'data/katalog-rezepte-2.js', 'data/katalog-zutaten.js']) await pruefe(k, '/* Fitomat-Katalog ' + VERSION + ' */');
   })());

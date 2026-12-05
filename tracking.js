@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612050930 */
+/* Fitomat-Build 202612051026 */
 /* Kochschule – Tagebuch-Erweiterungen: Mahlzeiten, eigene Mahlzeiten, Bearbeiten, Produktdatenbank.
    Wird nach rezepte.js und vor app.js geladen. Alle Daten liegen nur im lokalen Profil. */
 
@@ -1571,6 +1571,7 @@ function vHeute() {
   ${!nico && typeof bgWocheKarteHtml === 'function' ? bgWocheKarteHtml(jetzt) : ''}
   ${j.mahlzeit ? '' : naechsteMahlzeitHtml(tag)}
   ${wasserHtml(tag)}
+  ${typeof blHeuteHtml === 'function' ? blHeuteHtml(tag) : ''}
   ${j.training ? '' : tr.oben}
   ${nico ? nh.unten : ''}
   ${gesternOffenHtml()}

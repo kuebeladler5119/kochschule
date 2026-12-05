@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612050930 */
+/* Fitomat-Build 202612051026 */
 /* Fitomat – Trainingsprotokoll (eigenständig, lokal, ohne Gewichtsautomatik).
    Daten in D.training: uebungen (eigene), routinen, einheiten, aktiv, koerpergewicht.
    Übungsbibliothek aus dem Katalog (K.uebungen), sobald vorhanden. */
@@ -15,6 +15,8 @@ function trDaten() {
     arr(t.routinen).forEach(r => arr(r.uebungen).forEach(x => { if (falsch(x)) { delete x.je_seite; geaendert.add(ueb(x.uebung).name); } }));
     const akt = t.aktiv && arr(t.einheiten).find(e => e.id === t.aktiv); if (akt) arr(akt.uebungen).forEach(x => { if (falsch(x) && !arr(x.saetze).some(s => s.erledigt)) { delete x.je_seite; geaendert.add(ueb(x.uebung).name); } });
     if (geaendert.size) t.hinweis_seitenlogik = [...geaendert]; t.seiten_v = 2; }
+  // 2.47: aktiver Trainingsblock – Wochentage und Übungen der laufenden Woche (block.js)
+  if (typeof blSync === 'function') blSync(t);
   return t;
 }
 /* ---------- Pläne: mehrere Einheiten (Routinen), optional mit Wochentag, oder flexibel „nächste Einheit“ ---------- */
@@ -156,12 +158,13 @@ function vTraining(teil, id) {
   const heuteKarte = akt ? (() => { const ar = akt.uebungen.flatMap(u => u.saetze.filter(s => s.art === 'arbeit')); return `<section class="tr-heute tr-laeuft"><div><p class="leise klein" style="margin:0">Läuft seit ${esc(new Date(akt.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} · ${ar.filter(s => s.erledigt).length}/${ar.length} Sätze</p><p class="titel">${esc(akt.name)}</p></div><a class="knopf haupt" href="#/training/${akt.fuehrung ? 'fuehrung' : 'einheit'}">Fortsetzen</a></section>`; })()
     : fr ? `<section class="tr-heute"><p class="leise klein" style="margin:0">${fokus === heutig ? 'Heute laut Plan' : 'Als Nächstes im Plan'}</p><p class="titel">${esc(fr.name)}</p><p class="meta">${fr.uebungen.length} Übungen · ${esc(routineDauerText(fr))}${(() => { const l = letzteVon(fr.id); return l ? ' · zuletzt ' + esc(datumDE(tagVon(l.start))) : ''; })()}</p><div class="knopfreihe">${startKnopf(fokus, true)}<a class="knopf" href="#/training/routine/${esc(fr.id)}">Übungen</a></div></section>`
     : `<section class="tr-heute"><p class="titel">${ap ? 'Plan ohne Einheiten' : 'Noch kein Plan aktiv'}</p><p class="meta">Ein Plan fasst deine Einheiten zusammen – mit Wochentagen oder flexibel in Reihenfolge.</p><div class="knopfreihe"><a class="knopf haupt" href="#/training/plaene">Plan übernehmen oder anlegen</a><button data-a="tr-start" data-v="">Freie Einheit</button></div></section>`;
-  const inPlan = new Set(ap ? ap.einheiten.map(pe => pe.routine) : []); const andere = t.routinen.filter(r => !inPlan.has(r.id)); const weitere = t.plaene.filter(p => !p.aktiv && !p.archiviert);
+  const inPlan = new Set(ap ? ap.einheiten.map(pe => pe.routine) : []); const andere = t.routinen.filter(r => !inPlan.has(r.id) && !(r.block_plan && ap && ap.block)); const weitere = t.plaene.filter(p => !p.aktiv && !p.archiviert);
   const planArt = p => p.art === 'historisch' ? 'Original (historische Vorlage)' : /variante/i.test(p.name) ? 'Variante' : (PLAN_ART[p.art] || '');
   const planTitel = p => trPlanTitel(p, t);
   return `<div class="seitenkopf"><h1>Training</h1></div>
   ${t.hinweis_seitenlogik ? `<div class="hinweis klein"><b>Seitenlogik korrigiert:</b> ${esc(t.hinweis_seitenlogik.join(', '))} werden in deinen Routinen wieder beidseitig erfasst (das „je Seite“ stammte aus dem Namen einer einseitigen Variante). Bereits gespeicherte Einheiten sind unverändert. <button class="klein still" data-a="tr-hinweis-ok">Verstanden</button></div>` : ''}
   ${heuteKarte}
+  ${typeof blKopfHtml === 'function' ? blKopfHtml(ap) : ''}
   ${trWochenKachelnHtml(t, kg)}
   ${wochenVolumenKarteHtml()}
   ${ap ? `<div class="abschnitt-kopf"><h2 title="${esc(ap.name)}">${esc(planTitel(ap))}</h2><a href="#/training/plan/${esc(ap.id)}">Bearbeiten</a></div><p class="leise klein" style="margin:0 0 6px">${esc(planArt(ap))} · aktiv</p>
@@ -253,17 +256,23 @@ function progressionsVorschlag(u, eId) {
   const von = Number(u.wdh_von) || null, bis = Number(u.wdh_bis) || von; const eigenerSchritt = Number(u.schritt_kg) || Number(info.schritt_kg) || null; const schritt = eigenerSchritt || Number(info.gewichtsschritt_kg_vorschlag) || null;
   const zeitbasiert = istZeit(u) || /plank|halten|unterarmstütz/i.test(info.name + ' ' + info.id);
   if (zeitbasiert) return { art: 'manuell', titel: 'Zeitbasierte Übung – selbst entscheiden', begruendung: 'Für Halteübungen gibt es hier keine Steigerungsregel. Möglich: etwas länger halten oder eine schwerere Stufe wählen – nur, solange die Ausführung sauber bleibt.', daten: '', unsicherheit: 'Die gelesenen Quellen nennen keine Haltezeiten.' };
+  // 2.47: Block-Wochen mit Planlast (Wiedereinstieg, < 100 %) und Erholungswochen – keine Steigerung
+  if (typeof blVorschlag === 'function') { const bv = blVorschlag(u); if (bv) return bv; }
   if (!hist.length) return { art: 'start', titel: 'Noch keine eigene Leistung an diesem Gerät', begruendung: u.referenz_kg ? `Die Referenz ${kgText(u.referenz_kg)} ist eine alte Angabe, keine bestätigte Leistung. Mit einem vorsichtigen Satz beginnen und selbst einschätzen.` : 'Gewicht selbst wählen; ab der zweiten vergleichbaren Einheit gibt es Vorschläge.', daten: u.variante ? 'Variante: ' + u.variante : '', unsicherheit: 'Ohne Leistungsdaten keine Empfehlung.' };
   const l = hist[0]; const pause = tageZwischen(l.datum, heute());
   const akt = trDaten().einheiten.find(x => x.id === eId); const ck = (akt && akt.check) || {};
   if (ck.beschwerden === 'ja' || ck.kater === 'stark') return { art: 'halten', titel: 'Heute nicht steigern', begruendung: `Im Kurz-Check ${ck.beschwerden === 'ja' ? 'Beschwerden' : 'starker Muskelkater'} angegeben – Gewicht halten oder leichter; bei Schmerzen die Übung abbrechen.`, daten: 'Kurz-Check dieser Einheit', unsicherheit: '' };
   // Gestufter Wiedereinstieg je Übung (Trainingswissenschaft 14.9): nach 2–3 Wochen kaum Kraftverlust, danach zunehmend; keine belegten Prozentwerte
-  if (pause > 84) return { art: 'wiedereinstieg', titel: `Seit ${pause} Tagen nicht trainiert – Arbeitsgewicht neu ermitteln`, begruendung: 'Die alte Leistung ist nur noch eine Referenz. Mit einem sicher machbaren Gewicht beginnen und über einige Einheiten wieder aufbauen; keine Steigerung in dieser Einheit.', daten: 'Zuletzt ' + sitzungText(l), unsicherheit: 'Für die Lastreduktion nach langen Pausen gibt es keine belegten Prozentwerte.' };
-  if (pause > 27) return { art: 'wiedereinstieg', titel: `Seit ${pause} Tagen nicht trainiert – etwas leichter einsteigen`, begruendung: 'Etwas weniger Gewicht oder ein Satz weniger als zuletzt; über 2–4 Einheiten zurück zum alten Stand. Keine Steigerung in dieser Einheit.', daten: 'Zuletzt ' + sitzungText(l), unsicherheit: 'Wie viel leichter, ist nicht belegt – nach Gefühl und mit Reserve wählen.' };
-  if (pause > 14) return { art: 'wiedereinstieg', titel: `Seit ${pause} Tagen nicht trainiert – alte Last, mehr Reserve`, begruendung: 'Nach 2–4 Wochen Pause geht meist kaum Kraft verloren. Das letzte Gewicht ist ein guter Ausgangspunkt, aber heute mit etwa einer Wiederholung mehr Reserve und ohne Steigerung.', daten: 'Zuletzt ' + sitzungText(l), unsicherheit: 'Studien an Trainierten; einzelne Personen können abweichen.' };
+  // 2.47: Wechselübungen im Block kommen nur alle paar Wochen dran – bis ca. 9 Wochen Abstand gilt das nicht als Trainingspause
+  const blockRot = u.block_art === 'aufbau' && pause <= 63; if (blockRot) { /* normal weiter mit Steigerungsregeln */ }
+  else if (pause > 84) return { art: 'wiedereinstieg', titel: `Seit ${pause} Tagen nicht trainiert – Arbeitsgewicht neu ermitteln`, begruendung: 'Die alte Leistung ist nur noch eine Referenz. Mit einem sicher machbaren Gewicht beginnen und über einige Einheiten wieder aufbauen; keine Steigerung in dieser Einheit.', daten: 'Zuletzt ' + sitzungText(l), unsicherheit: 'Für die Lastreduktion nach langen Pausen gibt es keine belegten Prozentwerte.' };
+  if (!blockRot && pause > 27) return { art: 'wiedereinstieg', titel: `Seit ${pause} Tagen nicht trainiert – etwas leichter einsteigen`, begruendung: 'Etwas weniger Gewicht oder ein Satz weniger als zuletzt; über 2–4 Einheiten zurück zum alten Stand. Keine Steigerung in dieser Einheit.', daten: 'Zuletzt ' + sitzungText(l), unsicherheit: 'Wie viel leichter, ist nicht belegt – nach Gefühl und mit Reserve wählen.' };
+  if (!blockRot && pause > 14) return { art: 'wiedereinstieg', titel: `Seit ${pause} Tagen nicht trainiert – alte Last, mehr Reserve`, begruendung: 'Nach 2–4 Wochen Pause geht meist kaum Kraft verloren. Das letzte Gewicht ist ein guter Ausgangspunkt, aber heute mit etwa einer Wiederholung mehr Reserve und ohne Steigerung.', daten: 'Zuletzt ' + sitzungText(l), unsicherheit: 'Studien an Trainierten; einzelne Personen können abweichen.' };
   if (l.beschwerde) return { art: 'beschwerde', titel: 'Nicht steigern – zuletzt Beschwerden notiert', begruendung: 'Last halten oder senken bzw. eine schmerzfreie Alternative wählen. Bei anhaltenden Beschwerden ärztlich oder physiotherapeutisch abklären lassen.', daten: sitzungText(l), unsicherheit: '' };
   if (l.qualitaet === 'unsauber') return { art: 'halten', titel: 'Gewicht halten', begruendung: 'Ausführung zuletzt als unsauber markiert – erst die Technik festigen.', daten: sitzungText(l), unsicherheit: '' };
   if (!von) return { art: 'manuell', titel: 'Kein Wiederholungsbereich hinterlegt', begruendung: 'In der Routine „Wdh. von/bis“ eintragen, dann gibt es Vorschläge.', daten: sitzungText(l), unsicherheit: '' };
+  // 2.47: Schema Top-Satz + Back-off eigene Regel (Top-Satz an der Obergrenze mit RIR ≥ 1, Back-offs an ihrer Obergrenze)
+  if (u.schema === 'top_backoff' && typeof blTopBackoffVorschlag === 'function') { const tb = blTopBackoffVorschlag(u, l, schritt); if (tb) return tb; }
   const rirUnbekannt = l.saetze.every(s => !rirBestaetigt(s)); const nurZiel = l.saetze.some(s => s.rir_bestaetigt === false);
   const unsicher = (rirUnbekannt ? 'RIR nicht bestätigt – die Anstrengung ist unbekannt; der Vorschlag stützt sich nur auf Gewicht und Wiederholungen.' : 'RIR ist eine grobe Selbsteinschätzung (im Mittel etwa ±1 Wiederholung).') + (nurZiel ? ' Sätze ohne angetippte RIR (nur Zielwert vorbelegt) zählen als unbekannt.' : '');
   // 2.43 doppelte Progression: EINE Einheit reicht, wenn alle Arbeitssätze die Obergrenze mit eingetragener Reserve (RIR ≥ 1) erreichen
@@ -696,6 +705,8 @@ let trImportObj = null; let trImportCode = '';
 const PLANCODE_PREFIX = 'FITOMAT-PLAN1:';
 const AW_ERSTE = [{ pct: 50, wdh: '8–10' }, { pct: 70, wdh: '5' }, { pct: 80, wdh: '1–2' }], AW_WEITERE = [{ pct: 50, wdh: '6–8' }];
 function planKompaktErweitern(k) {
+  // 2.47: v2 = vollständige Plan-Datei (Trainingsblock mit Wochen, Wechselplätzen, Modi)
+  if (k && k.v === 2 && k.o && k.o.art === 'fitomat-trainingsplan') return k.o;
   if (!k || k.v !== 1 || !Array.isArray(k.d)) throw new Error('Unbekannter oder beschädigter Plan-Code.');
   return { art: 'fitomat-trainingsplan', schema: 1, import_id: k.id, unerwuenschte_uebungen: arr(k.x), plan: { name: k.n, art: k.a || 'eigen', hinweis: k.h || (k.a === 'historisch' ? 'Originalplan übernommen. Gewichte sind historische Startwerte, keine bestätigten Leistungen.' : '') },
     einstellungen: { aufwaermen_text: k.w || 'Erste Übung: ca. 50 % × 8–10, 70 % × 5, 80 % × 1–2. Weitere Übungen: ca. 50 % × 6–8. Persönliche Vorgehensweise; Gewichte werden auf die Gewichtsschritte des Geräts gerundet.' }, uebungen: [],
@@ -707,6 +718,7 @@ function planKompaktErweitern(k) {
 }
 // Umkehrung (für die lokale Erzeugung eines Codes aus einer Plan-Datei): eigene Übungen werden auf Bibliotheksübungen abgebildet
 function planKompakt(obj) {
+  if (obj && obj.plan && obj.plan.block) return { v: 2, o: obj };
   const map = trImportZuordnung(obj); const def = id => arr(obj.uebungen).find(u => u.id === id) || {};
   return Object.assign({ v: 1, id: obj.import_id, n: obj.plan.name, a: obj.plan.art, x: arr(obj.unerwuenschte_uebungen) }, obj.plan.hinweis && obj.plan.art !== 'historisch' ? { h: obj.plan.hinweis } : {}, {
     d: obj.routinen.map(r => [r.key, r.name, r.uebungen.map(x => { const d = def(x.uebung); const fl = (x.je_seite ? 1 : 0) | (arr(x.aufwaerm_schema).length > 1 ? 2 : 0) | (x.optional ? 4 : 0); const awStd = fl & 2 ? 3 : 1; const aw = x.aufwaerm == null ? awStd : Number(x.aufwaerm);
@@ -716,13 +728,34 @@ function planKompakt(obj) {
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function planCodeErzeugen(obj) { const daten = new TextEncoder().encode(JSON.stringify(planKompakt(obj))); const z = new Uint8Array(await new Response(new Blob([daten]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); let s = ''; for (let i = 0; i < z.length; i += 8192) s += String.fromCharCode(...z.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 async function planCodeLesen(text) {
-  const t = String(text || '').trim(); if (t.startsWith('{')) { const o = JSON.parse(t); return o.v === 1 ? planKompaktErweitern(o) : o; }
-  const m = t.match(/(?:FITOMAT-PLAN1:|plan-import\/)([A-Za-z0-9_-]+)/) || t.match(/^([A-Za-z0-9_-]{40,})$/); if (!m) throw new Error('Kein Plan-Code gefunden.');
+  const t = String(text || '').trim(); if (t.startsWith('{')) { const o = JSON.parse(t); return o.v === 1 || o.v === 2 ? planKompaktErweitern(o) : o; }
+  // 2.47: große Pläne kommen in mehreren Teilen (2.<Teil>.<Anzahl>.<Kennung>.<Daten>); Teile werden bis zum letzten nur vorübergehend gemerkt
+  const tl = planTeileSammeln(t); if (tl && tl.fehlt) { const e = new Error(`Teil ${tl.da} von ${tl.n} gelesen`); e.teil = tl; throw e; }
+  const m = tl ? [null, tl.code] : t.match(/(?:FITOMAT-PLAN1:|plan-import\/)([A-Za-z0-9_-]+)/) || t.match(/^([A-Za-z0-9_-]{40,})$/); if (!m) throw new Error('Kein Plan-Code gefunden.');
   if (!('DecompressionStream' in window)) throw new Error('Dieser Browser kann den Plan-Code nicht entpacken (auf dem iPhone ab iOS 16.4).');
   const b = m[1].replace(/-/g, '+').replace(/_/g, '/'); const bin = Uint8Array.from(atob(b + '==='.slice((b.length + 3) % 4)), c => c.charCodeAt(0));
   const txt = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
   trImportCode = m[1]; return planKompaktErweitern(JSON.parse(txt));
 }
+const PLANTEILE_KEY = 'fitomat-planteile';
+const planCodeKennung = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+// Code in Teile zerlegen, die jeweils sicher in einen QR-Code passen (kleine Codes bleiben ein Teil)
+function planCodeTeile(code, max = 1800) { if (code.length <= 2300) return [code]; const n = Math.ceil(code.length / max); const g = Math.ceil(code.length / n); const k = planCodeKennung(code);
+  return [...Array(n)].map((_, i) => `2.${i + 1}.${n}.${k}.${code.slice(i * g, (i + 1) * g)}`); }
+function planTeileSammeln(text) {
+  const re = /(?:^|[\/:\s])2\.(\d+)\.(\d+)\.([a-z0-9]+)\.([A-Za-z0-9_-]+)/g; let m; const neu = [];
+  while ((m = re.exec(text))) neu.push({ i: Number(m[1]), n: Number(m[2]), k: m[3], c: m[4] });
+  if (!neu.length) return null;
+  let s = {}; try { s = JSON.parse(localStorage.getItem(PLANTEILE_KEY) || '{}') || {}; } catch (e) { s = {}; }
+  if (s.k !== neu[0].k || !s.t) s = { k: neu[0].k, n: neu[0].n, t: {} };
+  neu.filter(x => x.k === s.k && x.i >= 1 && x.i <= s.n).forEach(x => { s.t[x.i] = x.c; });
+  const offen = [...Array(s.n)].map((_, i) => i + 1).filter(i => !s.t[i]);
+  if (offen.length) { try { localStorage.setItem(PLANTEILE_KEY, JSON.stringify(Object.assign(s, { zeit: Date.now() }))); } catch (e) { /* nur Komfort */ } return { fehlt: true, da: s.n - offen.length, n: s.n, offen }; }
+  try { localStorage.removeItem(PLANTEILE_KEY); } catch (e) { /* egal */ }
+  const code = [...Array(s.n)].map((_, i) => s.t[i + 1]).join(''); if (planCodeKennung(code) !== s.k) throw new Error('Die Teile passen nicht zusammen – bitte alle Teile neu scannen.');
+  return { code };
+}
+const planTeilText = e => `Plan-Code: ${e.teil.da} von ${e.teil.n} Teilen gelesen – noch Teil ${e.teil.offen.join(' und ')} scannen. Gespeichert wird erst nach der Vorschau.`;
 /* ---------- QR-Code (eigene Umsetzung nach ISO/IEC 18004, Byte-Modus, Fehlerkorrektur L/M) – läuft nur lokal, ohne fremde Dienste ---------- */
 const QR_ECC = { L: [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30], M: [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28] };
 const QR_BLOECKE = { L: [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25], M: [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49] };
@@ -784,7 +817,18 @@ function qrPruefen(q, stufe) {
 function qrSvg(q, rand = 4) { const n = q.module.length; let p = ''; q.module.forEach((z, y) => z.forEach((d, x) => { if (d) p += `M${x + rand},${y + rand}h1v1h-1z`; })); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * rand} ${n + 2 * rand}" shape-rendering="crispEdges" role="img" aria-label="QR-Code"><rect width="100%" height="100%" fill="#fff"/><path d="${p}" fill="#000"/></svg>`; }
 // Gespeicherten Plan als Übergabe-Objekt (für QR/Plan-Code) – nur lokal, nichts wird gesendet
 function planAlsUebergabe(p) {
-  const t = trDaten(); const rs = p.einheiten.map((pe, i) => ({ pe, r: t.routinen.find(x => x.id === pe.routine), i })).filter(x => x.r);
+  const t = trDaten();
+  // 2.47: Trainingsblock vollständig übergeben (Vorlagen statt der gerade gültigen Woche, Wochen, Modi, Feiertage, Uhrzeiten)
+  if (p.block && p.block.start && typeof blRoutinenIds === 'function') { const ids = [...blRoutinenIds(p)]; const sch = p.block.schluessel || {};
+    const key = id => Object.keys(sch).find(k => sch[k] === id) || ('r' + (ids.indexOf(id) + 1)); const tg = l => arr(l).map(x => ({ tag: x.tag, routine: key(x.routine) }));
+    const rs = ids.map(id => t.routinen.find(r => r.id === id)).filter(Boolean); const eig = new Set(rs.flatMap(r => arr(r.block_vorlage || r.uebungen).flatMap(x => [x.uebung, ...arr(x.optionen).map(o => o.uebung)])));
+    const modi = {}; Object.entries(p.block.modi || {}).forEach(([m, l]) => { modi[m] = tg(l); });
+    return { art: 'fitomat-trainingsplan', schema: 1, import_id: p.import_id || ('plan-' + p.id), plan: { name: p.name, art: p.art || 'eigen', hinweis: p.hinweis || '', schwerpunkte: arr(p.schwerpunkte), bewusst_weniger: arr(p.bewusst_weniger),
+      block: { start: p.block.start, nummer: p.block.nummer, frei: arr(p.block.frei), uhrzeiten: Object.assign({}, p.block.uhrzeiten), naechster: p.block.naechster || null, wochen: arr(p.block.wochen).map(w => Object.assign({}, w, w.tage ? { tage: tg(w.tage) } : {})), modi } },
+      unerwuenschte_uebungen: arr((t.einrichtung || {}).unerwuenscht), einstellungen: { aufwaermen_text: (t.einstellungen || {}).aufwaermen_text || '', vorher: Object.assign({}, (D.einstellungen || {}).vorher) },
+      uebungen: arr(t.uebungen).filter(u => eig.has(u.id)).map(u => JSON.parse(JSON.stringify(u))),
+      routinen: rs.map(r => ({ key: key(r.id), name: r.name, uebungen: JSON.parse(JSON.stringify(r.block_vorlage || r.uebungen)) })), einheiten: tg(p.einheiten) }; }
+  const rs = p.einheiten.map((pe, i) => ({ pe, r: t.routinen.find(x => x.id === pe.routine), i })).filter(x => x.r);
   return { art: 'fitomat-trainingsplan', import_id: p.import_id || ('plan-' + p.id), plan: { name: p.name, art: p.art || 'eigen' }, unerwuenschte_uebungen: arr((t.einrichtung || {}).unerwuenscht), uebungen: [],
     routinen: rs.map(({ pe, r, i }) => ({ key: pe.tag || ('e' + (i + 1)), name: r.name, uebungen: r.uebungen.map(x => Object.assign({}, x, { referenz_kg: x.referenz_kg || x.start_kg || 0 })) })), einheiten: [] };
 }
@@ -796,7 +840,7 @@ planImportAusAdresse();
 async function planImportAusAdresse() { const h = location.hash; if (!h.startsWith('#/plan-import/')) return; const code = h.slice('#/plan-import/'.length);
   history.replaceState(null, '', location.pathname + location.search + '#/training/plaene');
   await new Promise(r => document.readyState === 'complete' ? r() : addEventListener('load', r, { once: true }));   // App vollständig geladen
-  try { trImportObj = await planCodeLesen('plan-import/' + code); trainingsplanImport(trImportObj); } catch (err) { trImportObj = null; trImportCode = ''; setTimeout(() => toast('Plan-Code nicht lesbar: ' + err.message), 500); }
+  try { trImportObj = await planCodeLesen('plan-import/' + code); trainingsplanImport(trImportObj); } catch (err) { trImportObj = null; trImportCode = ''; setTimeout(() => toast(err.teil ? planTeilText(err) : 'Plan-Code nicht lesbar: ' + err.message), 500); }
   if (typeof route === 'function') route(); setTimeout(() => { const k = document.getElementById('tr-import'); if (k) k.scrollIntoView({ block: 'start' }); }, 300); }
 function trImportVorschauHtml(obj) {
   let plan; try { plan = trainingsplanImport(obj); } catch (err) { return `<p class="hinweis warn klein">${esc(err.message)}</p>`; }
@@ -1238,11 +1282,14 @@ function trainingsplanImport(obj) {
   }
   const map = trImportZuordnung(obj);
   const neueUeb = arr(obj.uebungen).filter(u => !map[u.id] && !alleUebungen().some(x => x.id === u.id));
-  return { text: `${obj.routinen.length} Einheiten, ${obj.routinen.reduce((s, r) => s + r.uebungen.length, 0)} Übungseinträge${Object.keys(map).length ? `, ${Object.keys(map).length} Übungen aus der Bibliothek zugeordnet` : ''}${neueUeb.length ? `, ${neueUeb.length} als eigene Übung angelegt` : ''}. Startgewichte sind historische Angaben – sie werden vorausgefüllt, aber nicht als Leistung gespeichert. Vorhandene Pläne, Trainings, Mahlzeiten und Vorräte bleiben unverändert.`,
+  return { text: `${obj.plan.block ? `Trainingsblock ab ${datumDE(obj.plan.block.start)} mit ${arr(obj.plan.block.wochen).length} Wochen (wird aktiv; ${(trDaten().plaene || []).some(p => arr(obj.plan.ersetzt_import_id).includes(p.import_id) && !p.archiviert) ? 'dein bisheriger Plan wird archiviert und bleibt erhalten' : 'der bisher aktive Plan bleibt erhalten'}). ` : ''}${obj.routinen.length} Einheiten, ${obj.routinen.reduce((s, r) => s + r.uebungen.length, 0)} Übungseinträge${Object.keys(map).length ? `, ${Object.keys(map).length} Übungen aus der Bibliothek zugeordnet` : ''}${neueUeb.length ? `, ${neueUeb.length} als eigene Übung angelegt` : ''}. Startgewichte sind historische Angaben – sie werden vorausgefüllt, aber nicht als Leistung gespeichert. Vorhandene Pläne, Trainings, Mahlzeiten und Vorräte bleiben unverändert.`,
     anwenden: d => { const t = d.training || (d.training = { uebungen: [], routinen: [], einheiten: [], aktiv: null, koerpergewicht: [] }); t.plaene = t.plaene || []; t.einstellungen = t.einstellungen || { auto_pause: true, ton: true };
       neueUeb.forEach(u => t.uebungen.push(JSON.parse(JSON.stringify(u))));
       const ids = {}; obj.routinen.forEach(r => { const id = uid('rou'); ids[r.key] = id; t.routinen.push({ id, name: r.name, historisch: obj.plan.art === 'historisch', import_id: obj.import_id, uebungen: JSON.parse(JSON.stringify(r.uebungen)).map(x => { const def = arr(obj.uebungen).find(u => u.id === x.uebung); if (map[x.uebung]) { if (!x.variante && def && def.bibliothek_variante) x.variante = def.bibliothek_variante; x.uebung = map[x.uebung]; } return x; }) }); });
-      t.plaene.push({ id: uid('plan'), import_id: obj.import_id, name: obj.plan.name, art: obj.plan.art || 'eigen', hinweis: obj.plan.hinweis || '', aktiv: !t.plaene.some(p => p.aktiv), erstellt: heute(), einheiten: arr(obj.einheiten).filter(pe => ids[pe.routine]).map(pe => ({ routine: ids[pe.routine], tag: pe.tag || '' })) });
+      const neuPlan = { id: uid('plan'), import_id: obj.import_id, name: obj.plan.name, art: obj.plan.art || 'eigen', hinweis: obj.plan.hinweis || '', aktiv: !t.plaene.some(p => p.aktiv), erstellt: heute(), einheiten: arr(obj.einheiten).filter(pe => ids[pe.routine]).map(pe => ({ routine: ids[pe.routine], tag: pe.tag || '' })) };
+      t.plaene.push(neuPlan);
+      // 2.47: Trainingsblock (Wochen, Wechselplätze, Modi) – der Block wird aktiv, der bisherige Plan bleibt erhalten
+      if (obj.plan.block && typeof blImportAnwenden === 'function') blImportAnwenden(d, obj, ids, neuPlan);
       if (obj.einstellungen && obj.einstellungen.aufwaermen_text) t.einstellungen.aufwaermen_text = obj.einstellungen.aufwaermen_text;
       // Persönliche Abneigungen (z. B. Überkopf-Trizeps) für Vorschläge übernehmen, ohne vorhandene Angaben zu löschen
       if (arr(obj.unerwuenschte_uebungen).length) { t.einrichtung = Object.assign({}, t.einrichtung); t.einrichtung.unerwuenscht = [...new Set([...arr(t.einrichtung.unerwuenscht), ...arr(obj.unerwuenschte_uebungen)])]; } } };
@@ -1267,7 +1314,8 @@ function trPlanHtml(id) {
   <label class="feld"><span>Name des Plans</span><input data-tr-plan-name="${esc(p.id)}" value="${esc(p.name)}"></label>
   ${p.hinweis && String(p.hinweis).length > 70 ? `<details class="leise klein plan-hinweis"><summary>${esc(PLAN_ART[p.art] || '')}${p.aktiv ? ' · aktiv' : ''} · Hinweis zum Plan</summary><p>${esc(p.hinweis)}</p></details>` : `<p class="leise klein">${esc(PLAN_ART[p.art] || '')}${p.aktiv ? ' · aktiv' : ''}${p.hinweis ? ' · ' + esc(p.hinweis) : ''}</p>`}
   ${planPruefungHtml(p)}
-  <h2>Einheiten</h2>
+  ${typeof blPlanTabelleHtml === 'function' ? blPlanTabelleHtml(p) : ''}
+  <h2>Einheiten</h2>${p.block ? `<p class="leise klein">Trainingsblock: Die Tage unten gelten für die laufende Woche (${esc(typeof blKurzText === 'function' && p.aktiv ? blKurzText() : '')}). Sie ergeben sich aus dem Block und dem Schalter „5 · 4 · 3 Tage · Erholung“ in der Training-Übersicht; Uhrzeiten bleiben je Wochentag gespeichert.</p>` : ''}
   ${(() => { const rs = p.einheiten.map(pe => t.routinen.find(r => r.id === pe.routine)).filter(Boolean); const ohne = rs.flatMap(r => r.uebungen).filter(x => (x.referenz_kg || x.start_kg) && !vergleichbareEinheiten(x.uebung, x.variante, null).length).length; const offen = rs.flatMap(r => r.uebungen.filter(x => x.saetze_offen && !(Number(x.saetze) > 0)).map(x => r.name + ': ' + ueb(x.uebung).name)); const unklar = rs.flatMap(r => r.uebungen.filter(x => x.gewicht_hinweis && !vergleichbareEinheiten(x.uebung, x.variante, null).length).map(x => r.name.split(' – ')[0] + ': ' + ueb(x.uebung).name));
     return ohne || offen.length || unklar.length ? `<details class="hinweis klein vor-start"><summary><b>Vor dem ersten Training prüfen</b> <span class="leise">(${[ohne ? `${ohne} Startgewichte` : '', offen.length ? `${offen.length} offene Satzzahl${offen.length === 1 ? '' : 'en'}` : '', unklar.length ? `${unklar.length} unklare Gewichtsangabe${unklar.length === 1 ? '' : 'n'}` : ''].filter(Boolean).join(', ')})</span></summary><ul>${ohne ? `<li>${ohne} Startgewichte sind ${p.art === 'historisch' ? 'historische Angaben' : 'Startwerte'}: vorausgefüllt, jederzeit änderbar, nicht als Leistung gespeichert. Gesteigert wird erst nach deinen eigenen bestätigten Einheiten.</li>` : ''}${offen.length ? `<li>Satzanzahl offen: ${esc(offen.join(', '))} – wird vor der Übung abgefragt.</li>` : ''}${unklar.length ? `<li>Gewichtsangabe unklar (gesamt oder je Seite, Kabelübersetzung): ${esc(unklar.join(', '))}.</li>` : ''}</ul></details>` : ''; })()}
   ${p.einheiten.length ? `<p class="leise klein" title="Schätzung aus Sätzen, Pausen, Aufwärmsätzen, Seitenwechsel und ca. 2 Min. Gerätewechsel je Übung, plus 5 Min. allgemeines Aufwärmen">Dauer geschätzt (Sätze, Pausen, Wechsel, Aufwärmen) – keine Messung.</p><ol class="tr-liste plan-einheiten">${p.einheiten.map((pe, i) => `<li class="karte"><div class="zeile" style="justify-content:space-between;align-items:center"><b><a href="#/training/routine/${esc(pe.routine)}">${esc(rn(pe.routine))}</a>${(() => { const r0 = t.routinen.find(r => r.id === pe.routine); return r0 ? `<br><span class="leise klein" style="font-weight:400">${esc(routineDauerText(r0))}</span>` : ''; })()}</b>
@@ -1284,7 +1332,7 @@ function trPlanHtml(id) {
   <div class="knopfreihe"><button data-a="tr-plan-kopie" data-v="${esc(p.id)}">Duplizieren (eigene Variante)</button><button data-a="tr-plan-qr" data-v="${esc(p.id)}">Auf anderes Gerät übertragen (QR)</button>${p.archiviert ? `<button data-a="tr-plan-zurueck" data-v="${esc(p.id)}">Aus dem Archiv holen</button>` : `<button data-a="tr-plan-archiv" data-v="${esc(p.id)}">Archivieren</button>`}<button class="still" data-a="tr-plan-weg" data-v="${esc(p.id)}">✕ Plan löschen</button></div>
   ${trQrAnzeige && trQrAnzeige.id === p.id ? `<section class="karte" id="tr-qr"><h2 style="margin-top:0">Auf anderes Gerät übertragen</h2>
     <p class="hinweis warn klein"><b>Privat:</b> Der Code enthält diesen Plan mit Startgewichten. Nur mit dem eigenen Gerät scannen, nicht fotografieren oder teilen.</p>
-    <div class="qr-gross">${trQrAnzeige.svg}</div>
+    ${trQrAnzeige.html ? `<p class="klein">Der Plan ist zu groß für einen Code: alle Teile nacheinander scannen (Reihenfolge egal). Erst nach dem letzten Teil erscheint die Vorschau.</p>${trQrAnzeige.html}` : `<div class="qr-gross">${trQrAnzeige.svg}</div>`}
     <p class="klein">Mit der Kamera des anderen Geräts scannen → Fitomat öffnet sich mit einer Vorschau unter Training → Pläne. Der Plan steht nur im Teil der Adresse nach „#“, der nicht an den Server gesendet wird.</p>
     <div class="knopfreihe"><button class="klein" data-a="tr-qr-kopieren">Plan-Code kopieren</button><button class="klein still" data-a="tr-qr-zu">Ausblenden</button></div></section>` : ''}
   <p class="leise klein">Die Kopie bekommt eigene Einheiten (Routinen); Änderungen daran lassen das Original und alle gespeicherten Trainings unverändert. Beim Löschen eines Plans bleiben Routinen und Trainingsverlauf erhalten.</p></details>`;
@@ -1342,7 +1390,7 @@ function trEinheitHtml() {
     <details class="karte klein" id="tr-coach-tabelle"${coachZ && coachZ.ort === 'tabelle' ? ' open' : ''}><summary><b>Noch Zeit?</b> <span class="leise">Zusatzübung vorschlagen</span></summary>${coachInhaltHtml(e, 'tabelle')}</details>
   </div>
   ${e.uebungen.map((u, ui) => { const info = ueb(u.uebung); const l = letzteLeistung(u.uebung, e.id, u.variante);
-    return `<section class="karte tr-uebung"><div class="zeile" style="justify-content:space-between;align-items:baseline"><h2 style="margin:0">${esc(info.name)}</h2>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
+    return `<section class="karte tr-uebung"><div class="zeile" style="justify-content:space-between;align-items:baseline"><h2 style="margin:0">${esc(info.name)}${typeof blWechselChip === 'function' ? blWechselChip(u) : ''}</h2>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
       ${u.variante ? `<p class="klein" style="margin:.1em 0">${esc(u.variante)}</p>` : ''}
       <p class="leise klein" style="margin:.2em 0 .6em"><b>${esc(istZeit(u) ? 'Haltezeit in Sekunden; Zusatz-kg nur bei Gewicht' : u.je_seite ? gewichtSeiteText(info) : gewichtArt(info))}</b> · ${istZeit(u) ? `${zielKurz(u) === 'Haltezeit' ? 'Haltezeit selbst wählen' : 'Ziel ' + esc(zielKurz(u))}${u.je_seite ? ' je Seite' : ''} · ` : u.wdh_von ? `Ziel ${u.wdh_von}${u.wdh_bis && u.wdh_bis !== u.wdh_von ? '–' + u.wdh_bis : ''} Wdh.${u.je_seite ? ' je Seite' : ''} · ` : u.je_seite ? 'je Seite · ' : ''}${u.ziel_rir && !istZeit(u) ? `Ziel-RIR ${esc(u.ziel_rir)} · ` : ''}${l ? `Letztes Mal (${esc(datumDE(l.datum))}): ${esc(l.saetze.map(satzText).join(', ') || 'keine Arbeitssätze')}` : 'Noch keine frühere Leistung'}${u.referenz_kg ? ` · Referenz (historisch): ${esc(kgText(u.referenz_kg))}` : ''}${u.ersetzt ? ` · ersetzt ${esc(ueb(u.ersetzt).name)}` : ''}</p>
       ${u.aufwaerm_schema && u.saetze.some(s => s.art === 'aufwaerm') ? `<p class="leise klein" style="margin:-.3em 0 .5em">Aufwärmen (deine Regel): ${esc(aufwaermText(u))} – Gewichte als Vorschlag im Feld, bezogen auf ${l && l.saetze.length ? 'den letzten Arbeitssatz' : u.referenz_kg ? 'das Referenzgewicht' : 'dein Arbeitsgewicht'}.</p>` : ''}
@@ -1391,7 +1439,7 @@ const GEFUEHL = [['deutlich', 'deutlich'], ['etwas', 'etwas'], ['kaum', 'kaum']]
 function trSchritt(u) { const i = ueb(u.uebung); return Number(u.schritt_kg) || Number(i.schritt_kg) || Number(i.gewichtsschritt_kg_vorschlag) || 2.5; }
 const trRund = (kg, u) => { const s = trSchritt(u); return Math.round(Math.round(Number(kg) / s) * s * 100) / 100; };
 const trOffen = s => !s.erledigt && !s.uebersprungen;
-function satzLabel(u, si) { const s = u.saetze[si]; if (!s) return ''; if (s.art === 'aufwaerm') { const k = u.saetze.slice(0, si + 1).filter(x => x.art === 'aufwaerm').length; return `Aufwärmsatz ${k} von ${u.saetze.filter(x => x.art === 'aufwaerm').length}`; } return `Arbeitssatz ${u.saetze.slice(0, si + 1).filter(x => x.art === 'arbeit').length} von ${u.saetze.filter(x => x.art === 'arbeit').length}${s.optional ? ' (optional – wenn Zeit ist)' : ''}`; }
+function satzLabel(u, si) { const s = u.saetze[si]; if (!s) return ''; if (s.art === 'aufwaerm') { const k = u.saetze.slice(0, si + 1).filter(x => x.art === 'aufwaerm').length; return `Aufwärmsatz ${k} von ${u.saetze.filter(x => x.art === 'aufwaerm').length}`; } return `Arbeitssatz ${u.saetze.slice(0, si + 1).filter(x => x.art === 'arbeit').length} von ${u.saetze.filter(x => x.art === 'arbeit').length}${typeof blSatzZusatz === 'function' ? blSatzZusatz(s) : ''}${s.optional ? ' (optional – wenn Zeit ist)' : ''}`; }
 // Nächster offener Satz ab Position (ui, si); Übungen mit offener Satzanzahl melden sich mit si = -1
 function trNaechsterOffen(e, ui, si) {
   for (let i = ui; i < e.uebungen.length; i++) { const u = e.uebungen[i]; if (u.heute_ausgelassen) continue;
@@ -1412,7 +1460,7 @@ function trSoll(e, ui, si) {
   const u = e.uebungen[ui]; const s = u.saetze[si] || { art: 'arbeit' }; const info = ueb(u.uebung);
   const hist = vergleichbareEinheiten(u.uebung, u.variante, e.id); const l = hist[0]; const vs = progressionsVorschlag(u, e.id);
   let basis = null, herkunft = '';
-  if (u.soll_kg != null && u.soll_kg !== '') { basis = Number(u.soll_kg); herkunft = 'für heute gewählt'; }
+  if (u.soll_kg != null && u.soll_kg !== '') { basis = Number(u.soll_kg); herkunft = u.block_kg != null && Number(u.block_kg) === basis && typeof blHerkunft === 'function' ? blHerkunft(u) : 'für heute gewählt'; }
   else if (l && l.top > 0) { basis = l.top; herkunft = `wie zuletzt (${datumDE(l.datum)})${vs.art === 'wiedereinstieg' ? ' – ' + vs.titel : ''}`;
     if (trDaten().einstellungen.vorschlag_vorausfuellen && ['steigern', 'reduzieren'].includes(vs.art) && vs.kg != null) { basis = vs.kg; herkunft = 'Vorschlag, laut deiner Einstellung vorausgefüllt'; } }
   else if (u.start_kg) { basis = Number(u.start_kg); herkunft = u.start_quelle ? `Startwert, bitte prüfen – abgeleitet aus „${u.start_quelle}“ (ca. 80 %)` : 'Startgewicht aus dem Plan'; }
@@ -1420,6 +1468,8 @@ function trSoll(e, ui, si) {
   const von = Number(u.wdh_von) || null, bis = Number(u.wdh_bis) || von; let ziel = von && bis && von !== bis ? `${von}–${bis}` : String(bis || von || ''); let wdh = bis || von || '';
   let kg = basis; let zusatz = '';
   if (s.art === 'arbeit') { const vor = u.saetze.slice(0, si).filter(x => x.art === 'arbeit' && x.erledigt && x.kg !== '' && x.kg != null).pop(); if (vor) { kg = Number(vor.kg); herkunft = 'wie dein letzter Satz heute'; } }
+  // 2.47: Top-Satz (eigener Wdh.-Bereich) und Back-off (ca. −10 % vom Top-Satz)
+  if (s.art === 'arbeit' && (s.top || s.backoff) && typeof blSatzSoll === 'function') { const b = blSatzSoll(u, s, si, basis); if (b) { if (b.kg != null) kg = b.kg; if (b.herkunft) herkunft = b.herkunft; if (b.ziel) { ziel = b.ziel; wdh = b.wdh; } } }
   if (s.plan_kg != null && s.plan_kg !== '') { kg = Number(s.plan_kg); herkunft = 'in der Pause für diesen Satz geändert'; }
   else if (s.art !== 'arbeit') { const k = u.saetze.slice(0, si + 1).filter(x => x.art === 'aufwaerm').length - 1; const sch = arr(u.aufwaerm_schema)[k];
     if (sch) { kg = basis ? trRund(basis * sch.pct / 100, u) : null; ziel = String(sch.wdh); wdh = Number((String(sch.wdh).match(/\d+/) || [''])[0]) || ''; zusatz = `ca. ${sch.pct} % des Arbeitsgewichts, auf ${zahlDE(trSchritt(u), 2)}-kg-Schritte gerundet`; }
@@ -1427,7 +1477,7 @@ function trSoll(e, ui, si) {
   const idx = u.saetze.slice(0, si + 1).filter(x => x.art === s.art).length - 1;
   const letzter = s.art === 'arbeit' && l ? l.saetze[idx] || null : null;
   if (istZeit(u)) { const z = sekZiel(u); ziel = zielKurz(u); wdh = (letzter && Number(letzter.sek)) || Number(z.bis || z.von) || ''; }
-  return { kg: kg == null || isNaN(kg) ? '' : kg, wdh, ziel, rir: s.art === 'arbeit' && !istZeit(u) ? (u.ziel_rir || '') : '', herkunft: s.art === 'arbeit' ? herkunft : zusatz, letzte: l, letzter, vs, einheit: gewichtArt(info) };
+  return { kg: kg == null || isNaN(kg) ? '' : kg, wdh, ziel, rir: s.art === 'arbeit' && !istZeit(u) ? (s.versagen ? '0' : u.ziel_rir || '') : '', herkunft: s.art === 'arbeit' ? herkunft : zusatz, letzte: l, letzter, vs, einheit: gewichtArt(info) };
 }
 function trEntwurf(e, f) {
   const key = f.ui + '-' + f.si; if (f.entwurf && f.entwurf.key === key) return f.entwurf;
@@ -1474,17 +1524,20 @@ function trStartHtml(rid) {
     ...r.uebungen.filter(x => x.saetze_offen && !(Number(x.saetze) > 0)).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> Satzanzahl offen – du legst sie vor dieser Übung fest.</li>`),
     ...neuU.filter(x => x.gewicht_hinweis).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> ${esc(x.gewicht_hinweis)}</li>`),
     ...neuU.filter(x => /offen/i.test(x.variante || '')).map(x => `<li><b>${esc(ueb(x.uebung).name)}:</b> Variante „${esc(x.variante)}“ – bei Bedarf in der Routine genauer eintragen.</li>`)].filter(Boolean);
-  const startZeile = x => { const h = histVon(x)[0]; const kg = x.start_kg || x.referenz_kg;
-    if (!h || !h.saetze.length) return kg ? ` · Start ${esc(kgText(kg))}` : '';
+  const startZeile = x => { const h = histVon(x)[0]; const kg = x.start_kg || x.referenz_kg; const bk = typeof blSollKg === 'function' ? blSollKg(x) : null;
+    const plan = bk != null ? ` · <b>heute ${esc(kgText(bk))}</b> <span class="leise">(${esc(zahlDE(Number(x.block_pct), 1))} %${x.schema === 'top_backoff' ? ', Back-off ca. −10 %' : ''})</span>` : '';
+    if (!h || !h.saetze.length) return plan || (kg ? ` · Start ${esc(kgText(kg))}` : '');
     const vs = progressionsVorschlag(x, null); const vsT = ['steigern', 'reduzieren'].includes(vs.art) && vs.kg != null ? kgText(vs.kg) : vs.art === 'steigern' ? 'steigern' : ['halten', 'aufbauen'].includes(vs.art) ? 'Gewicht halten' : '';
-    return `<br><span class="leise">Letztes Mal: ${esc(leistungKurz(h.saetze))}${vsT ? ` · Vorschlag: <b>${esc(vsT)}</b>` : ''}</span>`; };
+    const wo = Math.round(tageZwischen(h.datum, heute()) / 7);
+    return `${plan}<br><span class="leise">Letztes Mal${wo >= 2 ? ` vor ${wo} Wochen` : ''}: ${esc(leistungKurz(h.saetze))}${vsT && !plan ? ` · Vorschlag: <b>${esc(vsT)}</b>` : ''}</span>`; };
   const min = Math.round(r.uebungen.reduce((s, x) => s + (Number(x.aufwaerm) || 0) * 105 + (Number(x.saetze) || 0) * (45 + (Number(x.pause_s) || 90)), 0) / 60);
   const fehler = routineProbleme(r);
+  const blZ = r.block_vorlage && typeof blKurzText === 'function' ? blKurzText() : '';
   return `<p class="klein"><a class="knopf still klein" href="javascript:history.back()">${ico('zurueck', 'klein')} zurück</a></p><h1>${esc(r.name)}</h1>
-  <p class="leise klein">${r.uebungen.length} Übungen · ca. ${min} Min. (grob geschätzt)</p>
+  <p class="leise klein">${blZ ? `${esc(blZ)} · ` : ''}${r.uebungen.length} Übungen · ca. ${min} Min. (grob geschätzt)</p>
   ${fehler.length ? `<div class="hinweis warn klein"><b>Start nicht möglich – Angaben unvollständig:</b><ul>${fehler.map(t => `<li>${esc(t)}</li>`).join('')}</ul><a class="knopf klein" href="#/training/routine/${esc(r.id)}">Routine korrigieren</a></div>` : ''}
   ${pruefen.length ? `<div class="hinweis klein"><b>Vor dem ersten Start prüfen</b><ul>${pruefen.join('')}</ul></div>` : ''}
-  <ol class="fz-vorschau">${r.uebungen.map(x => { const n = Number(x.saetze) || 0; const kg = x.start_kg || x.referenz_kg; return `<li><span><b>${esc(ueb(x.uebung).name)}</b>${x.variante ? ` <span class="leise klein">· ${esc(x.variante)}</span>` : ''}${x.optional ? ' <span class="chip">optional</span>' : ''}<br><span class="klein">${x.aufwaerm ? x.aufwaerm + ' Aufwärm + ' : ''}${n ? n + ' × ' : 'Sätze offen × '}${esc(zielKurz(x))}${x.je_seite ? ' je Seite' : ''}${startZeile(x)}${x.ziel_rir && !istZeit(x) ? ` · Ziel-RIR ${esc(x.ziel_rir)}` : ''}</span></span>${anleitungsKnopf('tr', x.uebung, x.variante, true)}</li>`; }).join('')}</ol>
+  <ol class="fz-vorschau">${r.uebungen.map(x => { const n = Number(x.saetze) || 0; const kg = x.start_kg || x.referenz_kg; return `<li><span><b>${esc(ueb(x.uebung).name)}</b>${x.variante ? ` <span class="leise klein">· ${esc(x.variante)}</span>` : ''}${x.optional ? ' <span class="chip">optional</span>' : ''}${typeof blWechselChip === 'function' ? blWechselChip(x) : ''}<br><span class="klein">${x.aufwaerm ? x.aufwaerm + ' Aufwärm + ' : ''}${x.schema === 'top_backoff' && n >= 2 ? `1 Top-Satz × ${esc((x.wdh_top_von || 6) + '–' + (x.wdh_top_bis || 8))} + ${n - 1} Back-off × ` : x.einzelsatz_versagen ? '1 Einzelsatz bis zum Versagen × ' : n ? n + ' × ' : 'Sätze offen × '}${esc(zielKurz(x))}${x.je_seite ? ' je Seite' : ''}${startZeile(x)}${x.ziel_rir && !istZeit(x) ? ` · Ziel-RIR ${esc(x.ziel_rir)}` : ''}</span></span>${anleitungsKnopf('tr', x.uebung, x.variante, true)}</li>`; }).join('')}</ol>
   <button class="haupt fz-ok" data-a="tr-f-start" data-v="${esc(r.id)}" ${fehler.length ? 'disabled' : ''}>▶ Training starten</button>
   <div class="knopfreihe"><a class="knopf still klein" href="#/training/routine/${esc(r.id)}">Übungen und Startwerte bearbeiten</a><button class="still klein" data-a="tr-start-tabelle" data-v="${esc(r.id)}" ${fehler.length ? 'disabled' : ''}>Ohne Führung (Tabelle)</button></div>`;
 }
@@ -1549,7 +1602,7 @@ function trFuehrungHtml() {
   const zielKg = so.kg !== '' ? zahlDE(Number(so.kg), 2) + ' kg' : istZeit(u) ? '' : 'Gewicht frei';
   return `<div class="fz">${uebersicht}${kopf}
     ${(() => { const vt = u.variante ? varianteText(u.variante) : ''; return vt && (info.name + vt).length <= 26 ? `<h1 class="fz-titel">${esc(info.name)} <span class="fz-var-inline">${esc(vt)}</span></h1>` : `<h1 class="fz-titel">${esc(info.name)}</h1>${vt ? `<p class="fz-var">${esc(vt)}</p>` : ''}`; })()}
-    <div class="fz-zeile"><span class="fz-satz">${esc(satzLabel(u, f.si))}</span>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
+    <div class="fz-zeile"><span class="fz-satz">${esc(satzLabel(u, f.si))}${typeof blWechselChip === 'function' ? blWechselChip(u) : ''}</span>${anleitungsKnopf('tr', u.uebung, u.variante)}</div>
     ${punkte}
     <div class="fz-ziel"><span class="leise">Ziel</span><b>${esc([zielKg, istZeit(u) ? (so.ziel || '') : (so.ziel ? '× ' + so.ziel : '')].filter(Boolean).join(' '))}</b><span class="leise">${u.je_seite ? 'je Seite' : ''}${so.rir ? `${u.je_seite ? ' · ' : ''}RIR ${esc(so.rir)}` : ''}</span></div>
     ${s.art !== 'arbeit' ? '' : so.letzter ? `<p class="fz-vorher">Letztes Mal: ${esc(satzText(so.letzter))}</p>` : so.letzte ? `<p class="fz-vorher">${esc(datumDE(so.letzte.datum))}: ${esc(so.letzte.saetze.slice(0, 3).map(satzText).join(', '))}</p>` : ''}${vsZeile}
@@ -1896,13 +1949,18 @@ function trVorher(u, l, si, feld) {
 function trEinheit() { const t = trDaten(); return t.einheiten.find(e => e.id === t.aktiv); }
 function trSpeichernStill(fn) { fn(D); speichern(); }   // Eingaben in der Einheit ohne Neuzeichnen (Fokus bleibt)
 function trNeueSaetze(x) { const s = []; const n = x.saetze_offen && !(Number(x.saetze) > 0) ? 0 : (Number(x.saetze) || 3); for (let i = 0; i < (Number(x.aufwaerm) || 0); i++) s.push({ art: 'aufwaerm', kg: '', wdh: '', rir: '', erledigt: false }); const opt = Math.min(Math.max(0, Number(x.saetze_optional) || 0), Math.max(0, n - 1)); for (let i = 0; i < n; i++) s.push(Object.assign({ art: 'arbeit', kg: '', wdh: '', rir: '', erledigt: false }, i >= n - opt ? { optional: true } : {})); return s; }
-const ROUTINE_FELDER = ['messung', 'sek_von', 'sek_bis', 'wdh_von', 'wdh_bis', 'pause_s', 'je_seite', 'referenz_kg', 'ziel_rir', 'variante', 'aufwaerm_schema', 'schritt_kg', 'saetze_offen', 'gewicht_hinweis', 'start_kg', 'optional', 'seiten_pause_s', 'seite_start', 'nur_lang', 'saetze_optional'];
+const ROUTINE_FELDER = ['messung', 'sek_von', 'sek_bis', 'wdh_von', 'wdh_bis', 'pause_s', 'je_seite', 'referenz_kg', 'ziel_rir', 'variante', 'aufwaerm_schema', 'schritt_kg', 'saetze_offen', 'gewicht_hinweis', 'start_kg', 'optional', 'seiten_pause_s', 'seite_start', 'nur_lang', 'saetze_optional',
+  // 2.47 Trainingsblock
+  'schema', 'wdh_top_von', 'wdh_top_bis', 'einzelsatz_versagen', 'dropsatz', 'letzter_versagen', 'wechsel', 'wechsel_opt', 'neu_diese_woche', 'block_nr', 'block_art', 'block_pct', 'block_start'];
 // Die Einheit bekommt eine Kopie der Routine – spätere Planänderungen verändern gespeicherte Trainings nicht
 function trEinheitAnlegen(d, r, plan, pe, gefuehrt) {
   trDaten(); const id = uid('tre');
-  d.training.einheiten.push({ id, routine: r ? r.id : null, plan, plan_eintrag: plan ? pe : null, name: r ? r.name : 'Freie Einheit', start: new Date().toISOString(), ende: null, notiz: '',
+  const e = { id, routine: r ? r.id : null, plan, plan_eintrag: plan ? pe : null, name: r ? r.name : 'Freie Einheit', start: new Date().toISOString(), ende: null, notiz: '',
     uebungen: (r ? r.uebungen : []).map(x => Object.assign({ uebung: x.uebung }, Object.fromEntries(ROUTINE_FELDER.filter(k => x[k] != null && x[k] !== '').map(k => [k, JSON.parse(JSON.stringify(x[k]))])), x.notiz ? { plan_notiz: x.notiz } : {}, { saetze: trNeueSaetze(x), notiz: '', beschwerde: false })),
-    fuehrung: gefuehrt ? { ui: 0, si: 0, phase: 'satz' } : undefined });
+    fuehrung: gefuehrt ? { ui: 0, si: 0, phase: 'satz' } : undefined };
+  d.training.einheiten.push(e);
+  // 2.47: Planlast der Blockwoche als Soll, Top-Satz/Back-off/Versagen markieren
+  if (typeof blEinheitNachbereiten === 'function') blEinheitNachbereiten(e, plan);
   d.training.aktiv = id; return id;
 }
 function naechsterSatzText(e, ui, si) {
@@ -1997,14 +2055,15 @@ document.addEventListener('click', ev => {
     case 'tr-plan-inaktiv': aendere('Plan deaktiviert – er bleibt gespeichert', d => { d.training.plaene.forEach(p => { if (p.id === v) p.aktiv = false; }); }); break;
     case 'tr-import-text': { const tx = ($('#tr-import-text') || {}).value || ''; (async () => { try { trImportCode = ''; trImportObj = await planCodeLesen(tx); trainingsplanImport(trImportObj); } catch (err) { trImportObj = null; toast('Nicht lesbar: ' + err.message); } route(); })(); break; }
     case 'tr-code-einfuegen': (async () => { let tx = ''; try { tx = await navigator.clipboard.readText(); } catch (err) { toast('Kein Zugriff auf die Zwischenablage – Code bitte unten von Hand einfügen'); const d = $('#tr-import details'); if (d) d.open = true; return; }
-      try { trImportCode = ''; trImportObj = await planCodeLesen(tx); trainingsplanImport(trImportObj); } catch (err) { trImportObj = null; toast('In der Zwischenablage ist kein gültiger Plan-Code'); } route(); })(); break;
+      try { trImportCode = ''; trImportObj = await planCodeLesen(tx); trainingsplanImport(trImportObj); } catch (err) { trImportObj = null; toast(err.teil ? planTeilText(err) : 'In der Zwischenablage ist kein gültiger Plan-Code'); } route(); })(); break;
     case 'tr-code-kopieren': (async () => { try { await navigator.clipboard.writeText(PLANCODE_PREFIX + trImportCode); toast('Plan-Code kopiert – jetzt Fitomat vom Home-Bildschirm öffnen'); } catch (err) { toast('Kopieren nicht möglich'); } })(); break;
     case 'tr-import-ab': trImportObj = null; trImportCode = ''; route(); break;
     case 'tr-import-ok': { const obj = trImportObj; if (!obj) return; let plan; try { plan = trainingsplanImport(obj); } catch (err) { toast(err.message); return; } trImportObj = null; trImportCode = ''; zwischenstand('vor Plan-Import');
       aendere(plan.doppelt ? 'Ergänzungen übernommen' : `„${obj.plan.name}“ importiert – Rückgängig möglich`, plan.anwenden, { neuZeichnen: false });
       const p = trDaten().plaene.find(x => x.import_id === obj.import_id); location.hash = p ? '#/training/plan/' + p.id : '#/training/plaene'; route(); break; }
-    case 'tr-plan-qr': { const p = trDaten().plaene.find(x => x.id === v); if (!p) return; (async () => { try { const code = await planCodeErzeugen(planAlsUebergabe(p)); const url = location.origin + location.pathname + '#/plan-import/' + code; const q = qrErzeugen(url, 'L'); const pr = qrPruefen(q, 'L'); if (!pr.syndromOk || pr.text !== url) throw new Error('Gegenprobe fehlgeschlagen');
-      trQrAnzeige = { id: p.id, svg: qrSvg(q), code }; route(); setTimeout(() => { const k = $('#tr-qr'); if (k) k.scrollIntoView({ block: 'start' }); }, 100); } catch (err) { toast('QR-Code nicht möglich: ' + err.message); } })(); break; }
+    case 'tr-plan-qr': { const p = trDaten().plaene.find(x => x.id === v); if (!p) return; (async () => { try { const code = await planCodeErzeugen(planAlsUebergabe(p)); const teile = planCodeTeile(code);
+      const svgs = teile.map(c => { const url = location.origin + location.pathname + '#/plan-import/' + c; const q = qrErzeugen(url, 'L'); const pr = qrPruefen(q, 'L'); if (!pr.syndromOk || pr.text !== url) throw new Error('Gegenprobe fehlgeschlagen'); return qrSvg(q); });
+      trQrAnzeige = { id: p.id, svg: svgs[0], html: svgs.length > 1 ? svgs.map((s, i) => `<p class="klein" style="margin:12px 0 0"><b>Teil ${i + 1} von ${svgs.length}</b></p><div class="qr-gross">${s}</div>`).join('') : '', code }; route(); setTimeout(() => { const k = $('#tr-qr'); if (k) k.scrollIntoView({ block: 'start' }); }, 100); } catch (err) { toast('QR-Code nicht möglich: ' + err.message); } })(); break; }
     case 'tr-qr-zu': trQrAnzeige = null; route(); break;
     case 'tr-qr-kopieren': (async () => { try { await navigator.clipboard.writeText(PLANCODE_PREFIX + trQrAnzeige.code); toast('Plan-Code kopiert'); } catch (err) { toast('Kopieren nicht möglich'); } })(); break;
     case 'tr-plan-archiv': aendere('Plan archiviert – unter „Archivierte Pläne“', d => { const p = d.training.plaene.find(x => x.id === v); if (p) { p.archiviert = true; p.aktiv = false; } }); break;
@@ -2068,7 +2127,9 @@ document.addEventListener('change', ev => {
   if (d.trRCheck === 'zeit') { const rid = location.hash.split('/')[3]; aendere(null, () => { const x = trDaten().routinen.find(r => r.id === rid).uebungen[Number(d.i)]; x.messung = el.checked ? 'zeit' : 'wdh'; }); return; }
   if (d.trRCheck) { const rid = location.hash.split('/')[3]; trSpeichernStill(() => { trDaten().routinen.find(r => r.id === rid).uebungen[Number(d.i)][d.trRCheck] = el.checked; }); return; }
   if (d.trPeTag != null) { const pid = location.hash.split('/')[3]; trSpeichernStill(() => { trDaten().plaene.find(x => x.id === pid).einheiten[Number(d.trPeTag)].tag = el.value; }); return; }
-  if (d.trPeZeit != null) { const pid = location.hash.split('/')[3]; const v = /^\d{2}:\d{2}$/.test(el.value) ? el.value : ''; trSpeichernStill(() => { const pe = trDaten().plaene.find(x => x.id === pid).einheiten[Number(d.trPeZeit)]; if (v) pe.uhrzeit = v; else delete pe.uhrzeit; }); return; }
+  if (d.trPeZeit != null) { const pid = location.hash.split('/')[3]; const v = /^\d{2}:\d{2}$/.test(el.value) ? el.value : ''; trSpeichernStill(() => { const pl = trDaten().plaene.find(x => x.id === pid); const pe = pl.einheiten[Number(d.trPeZeit)]; if (v) pe.uhrzeit = v; else delete pe.uhrzeit;
+      // 2.47: im Trainingsblock gilt die Uhrzeit je Wochentag für alle Blockwochen
+      if (pl.block && pe.tag) { const uz = pl.block.uhrzeiten = Object.assign({}, pl.block.uhrzeiten); if (v) uz[pe.tag] = v; else delete uz[pe.tag]; } }); return; }
   if (d.trEinst) { trSpeichernStill(() => { trDaten().einstellungen[d.trEinst] = el.checked; }); return; }
   if (d.trCheck) { aendere(null, () => { const e = trEinheit(); e.check = Object.assign({}, e.check || {}, { [d.trCheck]: el.value }); }); return; }
   if (d.trUQual != null) { trSpeichernStill(() => { trEinheit().uebungen[Number(d.trUQual)].qualitaet = el.value; }); return; }
@@ -2108,7 +2169,7 @@ function heuteTrainingInfo() {
   if (!ap || !ap.einheiten.length) return { oben: '', unten: `<section class="karte heute-ruhe" aria-label="Training"><p class="ht-kopf">${ico('hantel', 'klein')} Training</p><p class="klein" style="margin:0">${ap ? 'Der aktive Plan hat noch keine Einheiten.' : 'Noch kein Trainingsplan aktiv.'}</p><div class="knopfreihe"><a class="knopf" href="#/training">Zum Training</a>${mobility}</div></section>` };
   const mitTagen = ap.einheiten.some(pe => pe.tag); const heutig = ap.einheiten.findIndex(pe => pe.tag === heuteTag());
   const karte = (i, kopf) => { const pe = ap.einheiten[i]; const r = t.routinen.find(x => x.id === pe.routine); if (!r) return '';
-    return `<section class="karte heute-training" aria-label="Training"><p class="ht-kopf">${ico('hantel', 'klein')} ${kopf}</p><p class="ht-titel">${esc(r.name)}</p><p class="leise klein" style="margin:0">${r.uebungen.length} Übungen · ${esc(routineDauerText(r))}</p>
+    return `<section class="karte heute-training" aria-label="Training"><p class="ht-kopf">${ico('hantel', 'klein')} ${kopf}</p><p class="ht-titel">${esc(r.name)}</p>${typeof blTrainingZeile === 'function' && blTrainingZeile(r) ? `<p class="klein" style="margin:0">${blTrainingZeile(r)}</p>` : ''}<p class="leise klein" style="margin:0">${r.uebungen.length} Übungen · ${esc(routineDauerText(r))}</p>
       <div class="knopfreihe"><button class="haupt" data-a="tr-start" data-v="${esc(pe.routine)}" data-plan="${esc(ap.id)}" data-pe="${i}">Training starten</button><a class="knopf" href="#/training/routine/${esc(pe.routine)}">Übungen</a></div></section>`; };
   if (heutig >= 0) return { oben: karte(heutig, 'Heute laut Plan'), unten: '' };
   if (!mitTagen) { const n = planNaechste(ap); return { oben: n != null ? karte(n, 'Als Nächstes im Plan (ohne feste Tage)') : '', unten: '' }; }

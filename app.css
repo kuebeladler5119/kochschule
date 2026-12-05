@@ -1520,3 +1520,15 @@ body.ek-modus .inhalt { padding-bottom: calc(24px + env(safe-area-inset-bottom))
 .ek-verlauf { list-style: none; padding: 0; margin: 0; }
 .ek-verlauf-e { border-bottom: 1px solid var(--linie); padding: 6px 0; }
 .ek-verlauf-e summary { cursor: pointer; min-height: 40px; }
+
+/* 2.47 Trainingsblock, Wechselübungen, Morgendrink/Kreatin */
+.bl-kopf { border-left: 3px solid var(--akzent, #2f7d4f); }
+.bl-kopf .bl-zeile { margin: 0 0 6px; }
+.bl-modus { display: flex; flex-wrap: wrap; gap: 6px; }
+.bl-modus .filterchip { min-height: 40px; }
+.bl-kopf details { margin-top: 6px; }
+.bl-chip { font-size: .75em; padding: 1px 6px; border-radius: 10px; background: var(--flaeche-2, #eef4f0); border: 1px solid var(--linie); white-space: nowrap; vertical-align: middle; }
+.bl-wieder { border-left: 3px solid var(--akzent, #2f7d4f); }
+.bl-tabelle table { width: 100%; }
+.bl-vorher label { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0; }
+.heute-kreatin .hw-zeile { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }.bg-jetzt-klein a, .bl-kopf a, .bl-vorher a, .bl-wieder a { overflow-wrap: anywhere; }

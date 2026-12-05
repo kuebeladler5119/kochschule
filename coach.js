@@ -1,4 +1,4 @@
-/* Fitomat-Build 202612050930 */
+/* Fitomat-Build 202612051026 */
 /* Fitomat 2.43 – Trainings-Coach (lokal, regelbasiert, ohne KI):
    – Wochenvolumen je Muskel (bestätigt + noch geplant), Karte „Diese Woche je Muskel“
    – „Noch Zeit?“: Zusatzübung für die größte Lücke, mit Ausschlüssen und kurzer Begründung
@@ -201,8 +201,9 @@ function planVerbesserungen(p) {
   if (!rs.length) return { v: {}, liste: [] };
   const v = planVolumen(rs.map(o => ({ uebungen: o.r.uebungen.filter(x => !x.optional).map(x => Object.assign({}, x, { saetze: kernSaetze(x) })) })));
   const tagN = o => o.pe.tag ? (WOCHENTAGE.find(w => w[0] === o.pe.tag) || [])[1] : routineKurz(o.r.name); const liste = [];
+  const weniger = arr(p.bewusst_weniger); // 2.47: bewusst weniger trainierte Muskeln (z. B. Beine 1×/Woche) lösen keinen Lückenalarm aus
   ZIEL_MUSKELN.forEach(m => { const o = v[m] || { d: 0, i: 0 }; const wert = o.d + o.i; const z = volZiel(m);
-    if (wert < z.von) { let fehlt = Math.ceil(z.von - wert); const aend = []; const tr = [];
+    if (wert < z.von && !weniger.includes(m)) { let fehlt = Math.ceil(z.von - wert); const aend = []; const tr = [];
       rs.forEach(ro => ro.r.uebungen.forEach((x, xi) => { if (!x.optional && arr(ueb(x.uebung).muskeln_haupt).includes(m) && (istIsoUeb(x) || !arr(ueb(x.uebung).geraet).includes('langhantel'))) tr.push({ ro, xi, x, iso: istIsoUeb(x) }); }));
       tr.sort((a, b) => (b.iso ? 1 : 0) - (a.iso ? 1 : 0) || (Number(a.x.saetze) || 0) - (Number(b.x.saetze) || 0));
       for (const x of tr) { if (fehlt <= 0) break; const n = Math.min(fehlt, 2, 5 - (Number(x.x.saetze) || 0)); if (n > 0) { aend.push({ typ: 'satz', rid: x.ro.r.id, xi: x.xi, uebung: x.x.uebung, n, tag: tagN(x.ro) }); fehlt -= n; } }
@@ -220,7 +221,7 @@ const planVerbessertVon = (t, p) => t.plaene.find(x => x.kopie_von === p.id && x
 function planPruefungHtml(p) {
   const t = trDaten(); const { v, liste } = planVerbesserungen(p); if (!Object.keys(v).length) return '';
   const kopie = p.verbessert ? p : planVerbessertVon(t, p); const ang = new Set(arr(kopie && kopie.verbessert_angenommen));
-  const zeilen = ZIEL_MUSKELN.map(m => { const o = v[m] || { d: 0, i: 0 }; const z = volZiel(m); const wert = o.d + o.i; return { m, z, best: wert, gepl: 0, wert, luecke: Math.max(0, z.von - wert) }; }).sort((a, b) => b.luecke - a.luecke || a.wert - b.wert);
+  const zeilen = ZIEL_MUSKELN.map(m => { const o = v[m] || { d: 0, i: 0 }; const z = volZiel(m); const wert = o.d + o.i; return { m, z, best: wert, gepl: 0, wert, luecke: arr(p.bewusst_weniger).includes(m) ? 0 : Math.max(0, z.von - wert) }; }).sort((a, b) => b.luecke - a.luecke || a.wert - b.wert);
   // 2.44.1: zugeklappt nur die 3 größten Lücken (wie die Übersicht); „Meinen Plan verbessern“ als eigene zugeklappte Karte, je Vorschlag eine Zeile
   const top = zeilen.filter(z => z.luecke > 0).slice(0, 3);
   return `<section class="karte vol-karte plan-vol"><div class="zeile" style="justify-content:space-between;align-items:baseline"><b>Wochensätze je Muskel</b><span class="leise klein">${top.length ? 'größte Lücken' : 'alles im Zielbereich'}</span></div>
